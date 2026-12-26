@@ -19,6 +19,7 @@ import { webhook } from "./features/webhooks.ts";
 import { moderate, moderateName } from "./features/automod.ts";
 import { integrationChanged } from "./features/community.ts";
 import { endEventsOf, runEvents, scheduledEvent } from "./features/scheduled.ts";
+import { newFace, newLook } from "./looks.ts";
 import { findEmoji } from "./features/expressions.ts";
 import { endStage, endStages } from "./features/stage.ts";
 import { syncLinks } from "./features/oauth.ts";
@@ -618,12 +619,18 @@ export class World {
   ownerOf(_: App): User { return [...this.users.values()].find((u) => !u.bot)!; }
 
   /** Fills a server with new members who look as if they were always there. */
+  names(): Set<string> { return new Set([...this.users.values()].map((u) => u.username)); }
+  /** Gives a person a new random name and picture. */
+  randomLook(id: ID): User {
+    this.users.set(id, { ...this.requireUser(id), ...newLook(this.names()), avatar: newFace() });
+    return this.editUser(id, {});
+  }
   populate(guildId: ID, count: number): void {
     this.guild(SYSTEM, guildId);
     int(count, "count", 1, 5000);
-    const a = ["sunny", "quiet", "brave", "lucky", "rusty", "tiny", "swift", "mellow", "cosmic", "salty"], b = ["fox", "otter", "panda", "robin", "tiger", "whale", "koala", "raven", "gecko", "moose"];
+    const taken = this.names();
     this.atomic(() => {
-      for (let i = 0; i < count; i++) this.join(guildId, this.createUser(`${a[i % 10]}_${b[Math.floor(i / 10) % 10]}${this.users.size}`).id, true);
+      for (let i = 0; i < count; i++) { const { username, ...look } = newLook(taken); this.join(guildId, this.createUser(username, look).id, true); }
     });
     this.emit({ t: "FAKECORD_REFRESH", guild_id: guildId, only_app: "", d: {} });
   }

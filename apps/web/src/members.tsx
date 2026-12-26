@@ -26,6 +26,7 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
   return [
     { label: "Profile", onClick: () => showProfile(user) },
     ...(!user.bot && !self ? [{ label: `Act as ${name}`, onClick: () => become(user.id) }] : []),
+    ...(!user.bot ? [{ label: "New random look", onClick: () => control("look", { user_id: user.id }) }] : []),
     ...(!self ? [{ label: "Message", onClick: () => openDm(user.id) }] : []), "-",
     ...appItems(2, user.id),
     ...(m && (self ? may(P.CHANGE_NICKNAME) : may(P.MANAGE_NICKNAMES) && above) ? [{ label: "Change nickname", onClick: () => ask("Change nickname", [{ name: "nick", label: "Nickname", value: m.nick ?? "", max: 32, placeholder: user.username }], "Save", (v) => as("PATCH", self && !s.power ? `/guilds/${guild!.id}/members/@me` : path, { nick: v.nick || null })) }] : []),

@@ -1,3 +1,4 @@
+import { newLook } from "./looks.ts";
 import { Hono } from "hono";
 import { answerOnboarding, askToJoin } from "./features/community.ts";
 import { setInterest } from "./features/scheduled.ts";
@@ -74,7 +75,8 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   post("/join", (b) => {
     if (b.invite) findInvite(world, String(b.invite));
     else world.guild(SYSTEM, id(b, "guild_id"));
-    const userId = b.user_id ?? world.createUser(String(b.username || `user${Math.floor(Math.random() * 10000)}`), b.id ? { id: String(b.id) } : {}).id;
+    const { username, ...look } = b.username ? { username: String(b.username) } : newLook(world.names());
+    const userId = b.user_id ?? world.createUser(username, { ...look, ...(b.id ? { id: String(b.id) } : {}) }).id;
     return wire.member(world, b.invite ? useInvite(world, String(b.invite), userId) : world.join(b.guild_id, userId));
   });
   post("/leave", (b) => world.leave(id(b, "guild_id"), id(b, "user_id")));
@@ -101,6 +103,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   post("/voice", (b) => world.setVoice(id(b, "user_id"), id(b, "guild_id"), b));
   post("/presence", (b) => world.setPresence(id(b, "user_id"), b));
   post("/user", (b) => wire.user(b.user_id ? world.editUser(id(b, "user_id"), b) : world.createUser(b.username, b.global_name ? { global_name: String(b.global_name) } : {})));
+  post("/look", (b) => wire.user(world.randomLook(id(b, "user_id"))));
   post("/guild", (b) => wire.guild(world, b.template ? guildFromTemplate(world, String(b.template), b.name, id(b, "owner_id")) : world.createGuild(b.name, id(b, "owner_id"))));
   post("/event/interest", (b) => setInterest(world, id(b, "user_id"), id(b, "event_id"), b.on !== false, b.exception_id));
   /** A new member answers the questions of the server. */

@@ -1,0 +1,41 @@
+// Names and pictures of made-up people.
+import { expect, test } from "bun:test";
+import { faces, newLook } from "../src/looks.ts";
+import { setup } from "./helpers.ts";
+
+test("names look real, fit Discord's rules and never repeat", () => {
+  const taken = new Set<string>(), all = Array.from({ length: 5000 }, () => newLook(taken));
+  expect(new Set(all.map((x) => x.username)).size).toBe(5000);
+  for (const x of all) {
+    expect(x.username).toMatch(/^(?!.*\.\.)[a-z0-9._]{2,32}$/);
+    if (x.global_name !== null) expect(x.global_name.length).toBeWithin(1, 33);
+  }
+  expect(all.filter((x) => x.global_name).length).toBeWithin(3000, 4800);
+  expect(all.filter((x) => x.avatar).length).toBeWithin(3800, 4800); // Some people have no picture, as in real life.
+});
+
+test("a filled server has these people, and a bot can load their pictures", async () => {
+  const s = setup();
+  try {
+    s.world.populate(s.guildId, 40);
+    const people = s.world.membersOf(s.guildId).map((m) => s.world.users.get(m.user_id)!).filter((u) => u.avatar);
+    expect(people.length).toBeGreaterThan(20);
+    for (const u of people.slice(0, 5)) {
+      const r = await fetch(`${s.url}/cdn/avatars/${u.id}/${u.avatar}.png?size=128`);
+      expect([r.status, r.headers.get("content-type"), Buffer.from(await r.arrayBuffer()).subarray(1, 4).toString()]).toEqual([200, "image/png", "PNG"]);
+    }
+    expect(faces.size).toBeGreaterThan(100);
+  } finally { await s.stop(); }
+});
+
+test("one person gets a new random look, and bots hear about it", async () => {
+  const s = setup(), bob = s.userId("bob"), seen: string[] = [];
+  s.world.onEvent((e) => seen.push(e.t));
+  try {
+    const r = await fetch(`${s.url}/fakecord/look`, { method: "POST", body: JSON.stringify({ user_id: bob }) });
+    expect(r.status).toBe(200);
+    expect(s.world.users.get(bob)!.username).not.toBe("bob");
+    expect(s.world.users.get(bob)!.avatar).toMatch(/^[0-9a-f]{32}$/);
+    expect(seen).toContain("GUILD_MEMBER_UPDATE");
+  } finally { await s.stop(); }
+});

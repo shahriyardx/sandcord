@@ -148,7 +148,7 @@ function People({ server }: { server: Server }) {
       { name: "Name", sort: (u) => u.username.toLowerCase(), cell: (u) => <Who user={u} note={u.username} /> }, { name: "ID", cell: (u) => <span className="font-mono text-xs text-muted-foreground">{u.id}</span>, className: "max-lg:hidden" },
       { name: "Servers", sort: (u) => inside.get(u.id)?.length ?? 0, cell: (u) => { const list = inside.get(u.id) ?? []; return <span className="flex flex-wrap gap-1">{list.slice(0, 2).map((n, i) => <Badge key={i} variant="secondary">{n}</Badge>)}{list.length > 2 && <Badge variant="outline">+{list.length - 2}</Badge>}{!list.length && <span className="text-muted-foreground">None</span>}</span>; } },
       { name: "Created", sort: (u) => made(u.id), cell: (u) => <span className="text-muted-foreground">{day(made(u.id))}</span>, className: "max-md:hidden" }]}
-    menu={(u) => [...(u.bot ? [{ label: "Open bot", onClick: () => { location.href = `/developers#bots/${u.id}`; } }] : [{ label: "Act as this person", onClick: () => be(u) }]), "-", { label: "Copy user ID", onClick: () => copy(u.id) }]} /></Card>;
+    menu={(u) => [...(u.bot ? [{ label: "Open bot", onClick: () => { location.href = `/developers#bots/${u.id}`; } }] : [{ label: "Act as this person", onClick: () => be(u) }, { label: "New random look", onClick: () => control("look", { user_id: u.id }) }]), "-", { label: "Copy user ID", onClick: () => copy(u.id) }]} /></Card>;
 }
 
 function Settings({ server }: { server: Server }) {
