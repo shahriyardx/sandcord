@@ -1,6 +1,6 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, FolderPlus, Headphones, HeadphoneOff, IdCard, Link2, LogOut, MessageCircle, Mic, MicOff, Plus, PlusCircle, Settings, Shield, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound, Wrench, EyeOff, Gamepad, Pencil, Search, Swap } from "./icons.tsx";
+import { Logo, Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, FolderPlus, Headphones, HeadphoneOff, IdCard, Link2, LogOut, MessageCircle, Mic, MicOff, Plus, PlusCircle, Settings, Shield, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound, Wrench, EyeOff, Gamepad, Pencil, Search, Swap } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, linkTo, openGuild, useLoad } from "./api.ts";
@@ -88,7 +88,7 @@ function Rail() {
   };
   return (
     <nav className="rail" aria-label="Servers"><ul>
-      {item("home", "Direct messages", s.view!.dms.map((c) => c.id), <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden><path d="M21.4 11.4C20.3 9.8 18.4 9 16.1 9c-3 0-5.1 1.4-5.1 3.6 0 4.9 10.8 2 10.8 6.9 0 2.2-2.3 3.6-5.5 3.6-2.6 0-4.7-.9-5.9-2.6" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>)}
+      {item("home", "Direct messages", s.view!.dms.map((c) => c.id), <Logo size={28} />)}
       <hr />
       {s.view!.guilds.map((g) => item(g.id, g.name, g.channels.map((c) => c.id), <GuildIcon guild={g} />, guildMenu(g, true)))}
       <li><button className="server add" aria-label="Add a server" title="Add a server" onClick={(e) => openMenu(e, [{ label: "Create a Server…", onClick: newGuild }, { label: "Create from a Template…", onClick: fromTemplate }, { label: "Join with an Invite…", onClick: useAnInvite }])}><Plus size={24} /></button></li>

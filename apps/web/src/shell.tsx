@@ -8,6 +8,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { Mark } from "./icons.tsx";
 import { type MenuItem, useStore } from "./store.ts";
 import { openMenu } from "./ui.tsx";
 
@@ -34,7 +35,6 @@ export function useRoute(first: string): [page: string, item: string | undefined
   return [page!, item, (to) => { location.hash = to; }];
 }
 
-export const Mark = ({ size = 28 }: { size?: number }) => <svg className="shrink-0" width={size} height={size} viewBox="0 0 32 32" aria-hidden><rect width="32" height="32" rx="9" fill="#5865f2" /><path d="M21.4 11.4C20.3 9.8 18.4 9 16.1 9c-3 0-5.1 1.4-5.1 3.6 0 4.9 10.8 2 10.8 6.9 0 2.2-2.3 3.6-5.5 3.6-2.6 0-4.7-.9-5.9-2.6" stroke="#fff" strokeWidth="3.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 const Group = ({ title, base, pages, here }: { title: string; base: string; pages: Page[]; here: string }) => (
   <div className="mt-5 first:mt-0 max-md:mt-0 max-md:flex"><h2 className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase max-md:hidden">{title}</h2>
     {pages.map(({ id, name, icon: Icon }) => { const on = here === `${base}#${id}`; return <a key={id} href={`${base}#${id}`} aria-current={on ? "page" : undefined} className={cn("my-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground no-underline hover:bg-muted hover:text-foreground hover:no-underline", on && "bg-accent text-accent-foreground hover:bg-accent")}><Icon className={cn("size-4", on && "text-primary")} />{name}</a>; })}</div>
