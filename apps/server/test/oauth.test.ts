@@ -192,3 +192,19 @@ test("the server list of the old API has a number and permissions_new", async ()
   // An address with no version is version 6. Its number holds only the first 31 rights, so it fits a 32-bit column.
   for (const path of ["", "/v6"]) expect(await get(path)).toMatchObject({ permissions: Number(BigInt(now.permissions) & 0x7fffffffn), permissions_new: now.permissions });
 });
+
+test("the developer page saves what the app says about itself, and a short invite link uses its default rights", async () => {
+  const save = (more: object) => control("app/settings", { app_id: BOT, ...more });
+  await save({ description: "Helps", tags: ["fun", " fun ", "", "mod"], install_params: { scopes: ["bot"], permissions: "8" } });
+  const bot = ((await (await fetch(`${s.url}/sandcord/state`)).json()) as any).bots.find((b: any) => b.id === BOT);
+  expect(bot).toMatchObject({ description: "Helps", tags: ["fun", "mod"], install_params: { scopes: ["bot"], permissions: "8" } });
+  const short = (await control("oauth2/authorize", { check: true, user_id: you, client_id: BOT })).body;
+  expect([short.scopes, short.permissions]).toEqual([["bot"], "8"]);
+  // The address wins over the default.
+  const own = (await control("oauth2/authorize", { check: true, user_id: you, client_id: BOT, scope: "bot applications.commands", permissions: "2048" })).body;
+  expect([own.scopes, own.permissions]).toEqual([["bot", "applications.commands"], "2048"]);
+  expect((await save({ description: "x".repeat(401) })).status).toBe(400);
+  expect((await save({ install_params: { scopes: ["nonsense"], permissions: "0" } })).status).toBe(400);
+  await save({ install_params: null });
+  expect((await control("oauth2/authorize", { check: true, user_id: you, client_id: BOT })).body.scopes).toEqual(["bot", "applications.commands"]);
+});

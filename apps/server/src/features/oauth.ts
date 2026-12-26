@@ -66,7 +66,7 @@ export function authorize(w: World, b: Fields) {
   const app = w.apps.get(String(b.client_id)), user = w.requireUser(String(b.user_id));
   if (!app) throw unknown("Application", 10002);
   if (user.bot) throw bad("user_id", "A bot cannot log in.");
-  const scopes = [...new Set(String(b.scope || "bot applications.commands").split(/[\s+]+/).filter(Boolean))], has = (s: string) => scopes.includes(s);
+  const scopes = [...new Set(String(b.scope || app.about?.install_params?.scopes.join(" ") || "bot applications.commands").split(/[\s+]+/).filter(Boolean))], has = (s: string) => scopes.includes(s);
   for (const s of scopes) if (!SCOPES.includes(s)) throw bad("scope", `Unknown scope "${s}".`);
   const type = b.response_type || (scopes.every((s) => s === "bot" || s === "applications.commands") ? null : "code");
   if (type && type !== "code" && type !== "token") throw bad("response_type", "Value must be one of ('code', 'token').");
@@ -74,7 +74,8 @@ export function authorize(w: World, b: Fields) {
   if (redirect && (saved.length ? !saved.includes(redirect) : !/^https?:/.test(redirect))) throw bad("redirect_uri", `"${redirect}" is not in the list of redirect addresses of this app. Add it on the developer page.`);
   if (b.code_challenge && b.code_challenge_method !== "S256") throw bad("code_challenge_method", "Value must be S256.");
   if (has("role_connections.write") && (b.code_challenge || type === "token")) throw bad("scope", "role_connections.write needs the code login with a client secret.");
-  const permissions = /^\d{1,20}$/.test(String(b.permissions ?? "0")) ? BigInt(b.permissions ?? 0) : null;
+  // An address with only the ID of the app uses the default rights of the app.
+  const asked = b.permissions ?? (b.scope ? 0 : app.about?.install_params?.permissions ?? 0), permissions = /^\d{1,20}$/.test(String(asked)) ? BigInt(asked) : null;
   if (permissions === null) throw bad("permissions", "Must be a number.");
 
   const back = (values: Fields, hash = false) => {

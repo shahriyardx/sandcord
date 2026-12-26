@@ -79,6 +79,7 @@ function Profile({ id, fallback, by }: { id: string; fallback: User; by?: DOMRec
       <h2>{nameOf(user, guild)} <Tag user={user} /></h2>
       <p>{user.username}{m?.activities[0] && <> • {doing(m.activities[0])}</>}</p>
       {!self && !user.bot && <Button variant="secondary" className="mx-4 mt-3" onClick={() => { set({ modal: null }); void become(id); }}>Act as {nameOf(user, guild)}</Button>}
+      {user.bot && (() => { const about = s.server?.bots.find((b) => b.id === id)?.description; return about && <><h3>About Me</h3><p>{about}</p></>; })()}
       {m && guild && <>
         <h3>Member since</h3><p>{time(Date.parse(m.joined_at), "D")}</p>
         <h3>Roles</h3><ProfileRoles g={guild} m={m} />

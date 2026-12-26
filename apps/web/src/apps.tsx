@@ -113,28 +113,13 @@ export function ShopCard({ bot, server }: { bot: Bot; server: Server }) {
 }
 
 // ---- Login with Discord ----
-const PICK = ["identify", "email", "guilds", "guilds.join", "guilds.members.read", "connections", "role_connections.write", "openid", "bot", "applications.commands", "webhook.incoming"];
-export const loginAddress = (origin: string, id: string, scopes: string[], redirect: string) => {
+export const loginAddress = (origin: string, id: string, scopes: string[], redirect: string, permissions = "8") => {
   const q = new URLSearchParams({ client_id: id }), more = scopes.some((s) => s !== "bot" && s !== "applications.commands");
   if (more) { q.set("response_type", "code"); q.set("redirect_uri", redirect); }
   q.set("scope", scopes.join(" "));
-  if (scopes.includes("bot")) q.set("permissions", "8");
+  if (scopes.includes("bot")) q.set("permissions", permissions);
   return `${origin}/oauth2/authorize?${q}`;
 };
-export function LoginCard({ bot }: { bot: Bot }) {
-  const saved = bot.redirect_uris.join("\n"), [text, setText] = useState(saved), [verify, setVerify] = useState(bot.role_connections_verification_url ?? ""), [scopes, setScopes] = useState(["identify"]);
-  const first = text.split("\n")[0]?.trim() || "http://localhost:3000/callback", address = loginAddress(location.origin, bot.id, scopes, first), changed = text !== saved || verify !== (bot.role_connections_verification_url ?? "");
-  return <Card title="Log in with Discord" about="For websites that let people log in with Discord. Use any client secret: sandcord accepts all.">
-    <FieldRow field={{ name: "r", label: "Redirect addresses", type: "textarea", placeholder: "http://localhost:3000/callback", hint: "One on each line. If this is empty, every http address is good." }} value={text} onChange={setText} />
-    <FieldRow field={{ name: "v", label: "Linked roles page", placeholder: "http://localhost:3000/linked-role", hint: "Where a person goes to connect their account for a linked role." }} value={verify} onChange={setVerify} />
-    <Button disabled={!changed} onClick={() => control("app/settings", { app_id: bot.id, redirect_uris: text.split("\n").map((x) => x.trim()).filter(Boolean), role_connections_verification_url: verify || null }).then(() => toast("Saved."), () => {})}>Save</Button>
-    <h3>Make an address</h3>
-    <div className="row">{PICK.map((s) => <Tick key={s} on={scopes.includes(s)} onChange={() => setScopes(scopes.includes(s) ? scopes.filter((x) => x !== s) : [...scopes, s])}>{s}</Tick>)}</div>
-    {scopes.length > 0 && <><pre>{address}</pre><div className="row"><Button variant="secondary" onClick={() => copy(address)}><Copy size={16} /> Copy</Button><Button asChild variant="secondary"><a href={address} target="_blank" rel="noreferrer">Try it</a></Button></div></>}
-    <p><small>In your website, use {location.origin} in place of https://discord.com for the login page, and {location.origin}/api for the API.</small></p>
-    {bot.role_metadata.length > 0 && <><h3>Linked role data</h3><ul className="plainlist">{bot.role_metadata.map((m) => <li key={m.key}><b>{m.name}</b> <small>{m.key} • {m.description}</small></li>)}</ul></>}
-  </Card>;
-}
 
 // ---- Linked roles ----
 const RULE = ["", "at most", "at least", "exactly", "not", "at least this many days ago", "at most this many days ago", "is", "is not"];

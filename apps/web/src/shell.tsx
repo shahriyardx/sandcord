@@ -28,11 +28,11 @@ export const DEVELOPER: Page[] = [
 ];
 
 /** The page is in the address (/admin#servers), so a reload and a link keep it. The rest after "/" is the thing that is open. */
-export function useRoute(first: string): [page: string, item: string | undefined, go: (to: string) => void] {
+export function useRoute(first: string): [page: string, item: string | undefined, go: (to: string) => void, part: string | undefined] {
   const read = () => location.hash.slice(1) || first, [hash, setHash] = useState(read);
   useEffect(() => { const on = () => setHash(read()); addEventListener("hashchange", on); return () => removeEventListener("hashchange", on); }, []);
-  const [page, item] = hash.split("/");
-  return [page!, item, (to) => { location.hash = to; }];
+  const [page, item, part] = hash.split("/");
+  return [page!, item, (to) => { location.hash = to; }, part];
 }
 
 const Group = ({ title, base, pages, here }: { title: string; base: string; pages: Page[]; here: string }) => (
