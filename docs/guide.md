@@ -149,6 +149,10 @@ Keep your client ID. Any client secret is good: sandcord does not check or store
 it. On the login page you choose which person you are. The developer page can
 make a login address for you, and it holds the list of redirect addresses.
 
+If the server of your website uses `@discordjs/rest`, give it the address too:
+`new REST({ version: "10", api: "http://localhost:4500/api" })`. In Next.js this is the
+only way, because Next.js packs the library into its own files.
+
 If your website logs people in from the browser, with no server of its own, save
 its redirect address on the developer page. sandcord blocks all other websites.
 

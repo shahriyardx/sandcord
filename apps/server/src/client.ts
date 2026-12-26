@@ -194,7 +194,7 @@ export async function command(name: string, words: string[], flags: Any, print: 
     }
     case "commands": {
       const list: Any[] = await call("GET", `/commands/${room(words[0] ?? flags.channel).id}?user=${me().id}`);
-      const walk = (c: Any, path: string): Any[] => c.options?.some((o: Any) => o.type <= 2) ? c.options.flatMap((o: Any) => walk(o, `${path} ${o.name}`)) : [{ path, description: c.description, options: (c.options ?? []).map((o: Any) => ({ name: o.name, type: o.choices ? o.choices.map((x: Any) => x.name).join("|") : OPTION[o.type], ...(o.required ? { required: true } : {}), description: o.description })) }];
+      const walk = (c: Any, path: string): Any[] => c.options?.some((o: Any) => o.type <= 2) ? c.options.flatMap((o: Any) => walk(o, `${path} ${o.name}`)) : [{ path, description: c.description, options: (c.options ?? []).map((o: Any) => ({ name: o.name, type: o.choices?.length ? o.choices.map((x: Any) => x.name).join("|") : OPTION[o.type], ...(o.required ? { required: true } : {}), description: o.description })) }];
       const all: Any[] = list.flatMap((c): Any[] => c.type === 1 ? walk(c, `/${c.name}`).map((x) => ({ ...x, bot: c.bot.username })) : c.type <= 3 ? [{ path: c.name, on: c.type === 2 ? "person" : "message", options: [], bot: c.bot.username }] : []);
       show(all as Any, all.length ? all.map((c) => `${[c.path, ...c.options.map((o: Any) => (o.required ? `${o.name}:<${o.type}>` : `[${o.name}:<${o.type}>]`))].join(" ")}${c.on ? ` (on a ${c.on}: --target)` : ""}  ${c.description ?? ""} (${c.bot})`) : [`${me().username} can use no command here.`]);
       return 0;

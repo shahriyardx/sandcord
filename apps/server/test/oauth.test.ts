@@ -171,3 +171,24 @@ test("an invite for chosen people", async () => {
   expect((await fetch(`${s.url}/sandcord/as/${ann}/invites/${code}`)).status).toBe(404);
   expect((await fetch(`${s.url}/sandcord/as/${alice}${base}`)).status).toBe(403);
 });
+
+test("libraries that write @me as %40me get the same answer", async () => {
+  const t = await login("identify guilds"), get = (path: string) => fetch(`${s.url}/api${path}`, { headers: { authorization: `Bearer ${t.access_token}` } });
+  expect(await (await get("/users/%40me")).json()).toMatchObject({ id: bob });
+  expect((await get("/users/%40me/guilds")).status).toBe(200);
+  const bot = await fetch(`${s.url}/api/v10/users/%40me/guilds`, { headers: { authorization: `Bot ${TOKEN}` } });
+  expect(await bot.json()).toBeArray();
+});
+test("login tokens have no rate limit headers, as in Discord", async () => {
+  const r = await fetch(`${s.url}/api/v10/oauth2/token`, { method: "POST", body: new URLSearchParams({ grant_type: "client_credentials", scope: "identify" }), headers: basic });
+  expect(r.status).toBe(200);
+  expect(r.headers.get("x-ratelimit-bucket")).toBeNull();
+});
+test("the server list of the old API has a number and permissions_new", async () => {
+  const t = await login("guilds", { user_id: you }), get = async (path: string) => (await (await fetch(`${s.url}/api${path}/users/@me/guilds`, { headers: { authorization: `Bearer ${t.access_token}` } })).json() as any)[0];
+  const now = await get("/v10");
+  expect(now.permissions).toBeString();
+  expect(now.permissions_new).toBeUndefined();
+  // An address with no version is version 6. Its number holds only the first 31 rights, so it fits a 32-bit column.
+  for (const path of ["", "/v6"]) expect(await get(path)).toMatchObject({ permissions: Number(BigInt(now.permissions) & 0x7fffffffn), permissions_new: now.permissions });
+});

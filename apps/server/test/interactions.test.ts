@@ -35,6 +35,8 @@ test("a slash command reaches the bot, and the answer shows in the channel", asy
   const r = await answer(i, 4, { content: "hello" }, "?with_response=true");
   expect(r.body).toMatchObject({ interaction: { id: i.id, type: 2, response_message_loading: false }, resource: { type: 4, message: { content: "hello", type: 20, webhook_id: BOT, interaction_metadata: { user: { id: alice } }, interaction: { name: "hi" } } } });
   expect((await done).body).toEqual({ result: "message", id: i.id, message_id: r.body.resource.message.id });
+  // Discord sends no rate limit headers here. hikari writes an error when it sees one.
+  expect(r.headers.get("x-ratelimit-bucket")).toBeNull();
   void run(c, { options: [{ name: "text", value: "yo" }] });
   expect((await answer(await next(2), 5, {}, "?with_response=1")).body.interaction.response_message_loading).toBe(true);
   expect((await answer(i, 4, { content: "again" })).body.code).toBe(40060);

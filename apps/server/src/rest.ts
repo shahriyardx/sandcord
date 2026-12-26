@@ -55,6 +55,8 @@ async function readBody(req: Request): Promise<{ body: any; uploads: Upload[] }>
 function fromForm(fields: Record<string, any>): any { return fields.payload_json ? parse(String(fields.payload_json)) : fields; }
 /** These addresses hold their own secret or read it from the body. They do not look at the Authorization header as a token. */
 export const NO_TOKEN = /^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)|^\/guilds\/\d+\/widget\.(json|png)$|^\/oauth2\/(token(\/revoke)?|keys)$|^\/partner-sdk\/(token|provisional-accounts\/unmerge)$/;
+/** Discord gives these no rate limit headers. */
+const NO_LIMIT = /^\/interactions\/\d+\/[^/]+\/callback$|^\/oauth2\/token(\/revoke)?$/;
 /** Takes the secrets out of what we write in the log. */
 const hidePath = (path: string) => path.replace(/^(\/(?:webhooks|interactions)\/\d+\/)[^/]+/, "$1(hidden)");
 const SECRET = new Set(["access_token", "refresh_token", "client_secret", "code_verifier", "id_token", "external_auth_token", "secret"]);
@@ -175,13 +177,16 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     }
     if (as) return;
 
-    const wait = limit?.wait ?? 1;
-    c.header("x-ratelimit-limit", String(limit?.limit ?? 50));
-    c.header("x-ratelimit-remaining", String(limit?.left ?? 49));
-    c.header("x-ratelimit-reset", (Date.now() / 1000 + wait).toFixed(3));
-    c.header("x-ratelimit-reset-after", wait.toFixed(3));
-    c.header("x-ratelimit-bucket", new Bun.CryptoHasher("md5").update(bucket).digest("hex"));
-    if (c.res.status === 429) { c.header("retry-after", String(Math.ceil(wait))); const all = !!(failed?.extra as { global?: boolean } | undefined)?.global; c.header("x-ratelimit-scope", all ? "global" : "user"); if (all) c.header("x-ratelimit-global", "true"); }
+    // Discord puts no limit on these, and hikari writes an error when it sees the headers here.
+    if (!NO_LIMIT.test(path)) {
+      const wait = limit?.wait ?? 1;
+      c.header("x-ratelimit-limit", String(limit?.limit ?? 50));
+      c.header("x-ratelimit-remaining", String(limit?.left ?? 49));
+      c.header("x-ratelimit-reset", (Date.now() / 1000 + wait).toFixed(3));
+      c.header("x-ratelimit-reset-after", wait.toFixed(3));
+      c.header("x-ratelimit-bucket", new Bun.CryptoHasher("md5").update(bucket).digest("hex"));
+    }
+    if (c.res.status === 429) { c.header("retry-after", String(Math.ceil(limit?.wait ?? 1))); const all = !!(failed?.extra as { global?: boolean } | undefined)?.global; c.header("x-ratelimit-scope", all ? "global" : "user"); if (all) c.header("x-ratelimit-global", "true"); }
     // The gateway address can hold the password, so it stays out of the log.
     const response = !path.startsWith("/gateway") && c.res.headers.get("content-type") === "application/json" ? await c.res.clone().json() : undefined;
     log.add({ kind: "rest", app_id: c.get("app")?.id ?? c.get("login")?.app_id ?? null, method: c.req.method, path: hidePath(path), status: c.res.status, request: hide(c.get("body")), response: hide(response) });
@@ -246,9 +251,12 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   });
   r.get("/users/@me/guilds", (c) => {
     const before = idOf(c, "before"), after = idOf(c, "after");
+    // ponytail: only this answer has the old form (an address with no version is version 6), because websites still use it. Add others when an app needs them.
+    const old = !/^\/api\/v([89]|\d\d)\//.test(c.req.path);
+    const rights = (all: bigint) => (old ? { permissions: Number(all & 0x7fffffffn), permissions_new: all.toString() } : { permissions: all.toString() });
     return json(world.guildsOf(self(c)).filter((g) => (!before || BigInt(g.id) < BigInt(before)) && (!after || BigInt(g.id) > BigInt(after))).slice(0, limitOf(c, 200, 200)).map((g) => ({
       id: g.id, name: g.name, icon: g.icon ?? null, banner: g.banner ?? null, owner: g.owner_id === me(c), features: [],
-      permissions: world.permissions(me(c), g.id).toString(),
+      ...rights(world.permissions(me(c), g.id)),
       ...(yes(c, "with_counts") ? counts(g.id) : {}),
     })));
   });
@@ -542,7 +550,6 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     world.react(self(c), c.req.param("channel"), c.req.param("message"), c.req.param("emoji"), false, target(c)); return none();
   });
 
-  api.route("/api/v10", r);
-  api.route("/api", r);
+  for (const version of ["/v10", "/v9", "/v6", ""]) api.route(`/api${version}`, r);
   return api;
 }

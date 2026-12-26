@@ -109,6 +109,8 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
 
       // Bots use the Authorization header for their token. So with a password, their address is http://host:port/PASSWORD.
       let { prefix, path } = cut(url.pathname);
+      // Some libraries write "@me" as "%40me". Only this code is decoded here, the router does the others.
+      path = path.replaceAll("%40", "@");
       // Many apps open the login page at this address.
       if (/^\/api(\/v\d+)?\/oauth2\/authorize$/.test(path) && req.method === "GET") path = "/oauth2/authorize";
       const isBot = path.startsWith("/api/") || path.startsWith("/.well-known/") || path === "/gateway" || path === "/gateway/";

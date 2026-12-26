@@ -48,6 +48,9 @@ test("join: the welcome message, the reaction and the new role are all in the re
 test("run, click, submit and choose: the whole way of a panel", async () => {
   const list = await run("commands");
   expect(list.out).toContain("/panel topic:<text> who:<user>");
+  // hikari sends an empty list of choices for an option with none.
+  await run("api", "POST", `/applications/${(await ask("status")).bots[0].id}/commands`, '{"name":"empty","description":"x","options":[{"type":4,"name":"n","description":"x","choices":[]}]}', "--as", "bot-1111");
+  expect((await run("commands")).out).toContain("/empty [n:<number>]");
   const panel = await ask("run", "/panel", "topic:Big news", "who:alice", "--as", "bob");
   expect(said(panel)).toEqual(["Big news alice", "followed"]);
   expect(panel.messages[0].components).toEqual([{ button: "Open", id: "open" }, { menu: "pick", options: ["A", "B"], id: "pick" }]);
