@@ -106,23 +106,10 @@ your bot, and a command fails if the bot does not answer.
 The guide has [all commands](docs/guide.md#test-from-the-terminal) and a ready text for
 [AI agents](docs/guide.md#for-an-ai-agent).
 
-## Work on sandcord
+## Contributing
 
-You need [Bun](https://bun.sh).
-
-```bash
-bun install
-bun run dev      # the server and the page, with live reload
-bun run setup    # one time, before the tests
-bun run test
-```
-
-| Folder | What it is |
-|---|---|
-| [`apps/server`](apps/server) | The sandbox: Bun, Hono, SQLite |
-| [`apps/web`](apps/web) | The pages: React, Vite, Tailwind, shadcn/ui |
-| [`packages`](packages) | What goes to npm and PyPI |
-| [`e2e`](e2e) | Tests with real bots |
+Bug reports, ideas and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) tells
+you how to set up the project and run the tests.
 
 ---
 
