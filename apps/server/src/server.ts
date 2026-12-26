@@ -2,6 +2,7 @@ import type { ServerWebSocket } from "bun";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createControl } from "./control.ts";
 import { Gateway, type GatewayData } from "./gateway.ts";
+import { Interactions } from "./interactions.ts";
 import { Log } from "./log.ts";
 import { defaultAvatar } from "./files.ts";
 import { pages } from "./pages.ts";
@@ -28,7 +29,8 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
   const db = openDb(dbPath);
   const world = new World(db), log = new Log(), limits = new Limits();
   const gateway = new Gateway(world, log, limits);
-  const rest = createRest(world, log, limits), control = createControl(world, gateway, log, limits);
+  const interactions = new Interactions(world, gateway, log);
+  const rest = createRest(world, log, limits, interactions), control = createControl(world, gateway, log, limits, interactions);
   const secret = crypto.randomUUID();
   world.sign = (path) => `?hm=${createHash("sha256").update(secret + path).digest("hex")}`;
 
@@ -108,5 +110,5 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
   });
   const origin = `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${server.port}`;
   world.baseUrl = origin;
-  return { url: origin, world, log, gateway, limits, stop: async () => { gateway.stop(); await server.stop(true); db.close(); } };
+  return { url: origin, world, log, gateway, limits, interactions, stop: async () => { gateway.stop(); await server.stop(true); db.close(); } };
 }

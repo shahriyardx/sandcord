@@ -6,7 +6,24 @@ export interface User {
   dms_open?: boolean;
 }
 /** A bot application. Its id is also the id of its bot user, as on modern Discord. */
-export interface App { id: ID; privileged_intents: number; commands: Command[]; description?: string }
+export interface App { id: ID; privileged_intents: number; commands: Command[]; description?: string;
+  /** Who can use which command. The key is "server:command", or "server:bot" for all commands of the bot. */
+  command_permissions?: Record<string, CommandPermission[]>;
+  interactions_endpoint_url?: string | null;
+  /** The secret that signs requests to the bot's web address, and its public half. */
+  key?: string; public_key?: string;
+}
+/** Types: 1 role, 2 user, 3 channel. */
+export interface CommandPermission { id: ID; type: 1 | 2 | 3; permission: boolean }
+/** Why a bot wrote a message: which command, button or form a person used. */
+export interface InteractionInfo {
+  id: ID; type: number; user_id: ID; name?: string; command_type?: number; target_user?: ID; target_message?: ID;
+  /** The message with the button. */
+  source?: ID;
+  /** What opened the form. */
+  parent?: InteractionInfo;
+  original?: ID;
+}
 export interface Command { id: ID; guild_id: ID | null; body: Record<string, unknown> }
 
 export interface GuildSettings {
@@ -42,8 +59,11 @@ export interface Message {
   embeds: unknown[]; components: unknown[]; reply_to: ID | null; flags: number;
   mention_ids: ID[]; mention_role_ids: ID[]; mention_everyone: boolean;
   reactions: { emoji: string; user_ids: ID[] }[];
-  /** 0 normal, 6 pin notice, 7 member joined, 19 reply. */
+  /** 0 normal, 6 pin notice, 7 member joined, 19 reply, 20 slash command, 23 command on a user or message. */
   type: number; attachments?: Attachment[]; pinned_at?: string | null; tts?: boolean;
+  application_id?: ID; webhook_id?: ID; interaction?: InteractionInfo;
+  /** Only this person can see the message. */
+  ephemeral_to?: ID;
 }
 export interface VoiceState {
   guild_id: ID; user_id: ID; channel_id: ID; session_id: string; self_mute: boolean; self_deaf: boolean; mute: boolean; deaf: boolean;
@@ -60,6 +80,8 @@ export interface WorldEvent {
   t: string; d: any; guild_id: ID | null; channel_id?: ID;
   /** Send to this bot only. */
   only_app?: ID;
+  /** Show to this person only. Bots do not get it. */
+  only_user?: ID;
 }
 
 export class ApiError extends Error {

@@ -104,6 +104,15 @@ export class Gateway {
   /** Bots that are online now. */
   online(): ID[] { return [...new Set([...this.#sessions.values()].filter((s) => s.conn).map((s) => s.app.id))]; }
 
+  /** Sends an event to the one connected shard that has the server. Gives false if the bot is offline. */
+  deliver(appId: ID, guildId: ID | null, t: string, d: any): boolean {
+    const s = [...this.#sessions.values()].find((x) => x.app.id === appId && x.conn && this.#onShard(x, guildId));
+    if (!s) return false;
+    this.log.add({ kind: "event", app_id: appId, t, d });
+    s.dispatch(t, d);
+    return true;
+  }
+
   /** Drops the bot's connection. With `resumable`, the bot can continue its session. */
   disconnect(appId: ID, resumable: boolean): number {
     const hit = [...this.#sessions.values()].filter((s) => s.app.id === appId && s.conn);
@@ -127,6 +136,7 @@ export class Gateway {
 
   #route(s: Session, e: WorldEvent): void {
     const { app, intents } = s;
+    if (e.only_user) return;
     const c = e.channel_id ? this.world.channels.get(e.channel_id) : undefined;
     if (e.only_app !== undefined ? e.only_app !== app.id : e.guild_id ? !this.world.member(e.guild_id, app.id) : !c?.recipient_ids?.includes(app.id)) return;
     if (!this.#onShard(s, e.guild_id)) return;

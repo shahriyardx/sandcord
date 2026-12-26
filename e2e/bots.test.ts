@@ -1,6 +1,7 @@
 // Real bots against the real server. Run "bun run setup" one time first.
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { flat } from "@fakecord/server/src/components.ts";
 import { BOT, setup, TOKEN } from "@fakecord/server/test/helpers.ts";
 
 const dir = import.meta.dir;
@@ -46,6 +47,32 @@ for (const [name, cmd] of Object.entries(bots)) {
       await until("channel", () => s.world.channelsOf(s.guildId).some((c) => c.name === "made-by-bot"));
       await until("pin", () => s.world.message(s.channelId, ask.id).pinned_at);
 
+      // Slash command, suggestion, button, menu, form, user command, new components.
+      const alice = s.userId("alice"), bob = s.userId("bob"), known = s.world.apps.get(BOT)!.commands;
+      const use = async (body: object) => {
+        const r = await fetch(`${s.url}/fakecord/interaction`, { method: "POST", body: JSON.stringify({ user_id: alice, channel_id: s.channelId, app_id: BOT, ...body }) }).then((x) => x.json()) as any;
+        if (!r.result || r.result === "failed") throw new Error(`${JSON.stringify(body)} gave ${JSON.stringify(r)}`);
+        return r;
+      };
+      const id = (command: string) => known.find((c) => c.body.name === command)!.id;
+      expect((await use({ type: 4, command_id: id("panel"), options: [{ name: "topic", value: "tea", focused: true }] })).choices).toMatchObject([{ name: "TEA", value: "tea" }]);
+      const panel = await use({ type: 2, command_id: id("panel"), options: [{ name: "topic", value: "tea" }, { name: "who", value: bob }] });
+      expect(panel.result).toBe("deferred");
+      await says("tea bob");
+      await says("followed");
+      const press = (custom_id: string, more: object = {}) => use({ type: 3, message_id: panel.message_id, custom_id: flat(s.world.messages.get(panel.message_id)!.components as any[]).find((x) => x.custom_id?.endsWith(custom_id))!.custom_id, ...more });
+      const form = await press("open"), fields = flat(form.modal.components);
+      const values = Object.fromEntries(fields.filter((f) => f.custom_id).map((f) => [f.custom_id, f.type === 4 ? "Ann" : ["red"]]));
+      const sent = s.world.messages.get((await use({ type: 5, parent_id: form.id, values })).message_id)!;
+      expect(sent.content).toStartWith("hi Ann");
+      expect(sent.ephemeral_to).toBe(alice);
+      await press("pick", { values: ["b"] });
+      await says("picked b");
+      await use({ type: 2, command_id: id("Info"), target_id: bob });
+      await says("info bob");
+      const fancy = await use({ type: 2, command_id: id("fancy") });
+      expect(s.world.messages.get(fancy.message_id)!.components).toMatchObject([{ type: 17, accent_color: 255, components: [{ content: "fancy text" }] }]);
+
       expect(s.gateway.disconnect(BOT, true)).toBe(1);
       await until("bot is offline", () => s.log.entries.some((e) => e.kind === "gateway" && e.text === "disconnected"));
       // The missed event is a message. discord.js ignores a missed GUILD_MEMBER_ADD while it resumes.
@@ -57,7 +84,7 @@ for (const [name, cmd] of Object.entries(bots)) {
       await says("Welcome erin!");
     } catch (e) {
       bot.kill();
-      throw new Error(`${(e as Error).message}\n${await new Response(bot.stderr).text()}\n${s.log.entries.slice(-8).map((x) => JSON.stringify(x).slice(0, 200)).join("\n")}`);
+      throw new Error(`${(e as Error).message}\n${await new Response(bot.stderr).text()}\n${s.log.entries.slice(-6).map((x) => JSON.stringify(x).slice(0, 600)).join("\n")}`);
     } finally {
       bot.kill();
       await bot.exited;

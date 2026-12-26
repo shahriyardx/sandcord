@@ -1,8 +1,10 @@
 import { Hono, type Context } from "hono";
+import { checkCommand, permissionsOf } from "./commands.ts";
 import { botIdFromToken, isId, newId, parseJson } from "./ids.ts";
+import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
-import { ApiError, type App, type ID, type Upload } from "./types.ts";
+import { ApiError, type App, type ID, type Message, type Upload } from "./types.ts";
 import * as wire from "./wire.ts";
 import { type Actor, invalidForm, SYSTEM, type World } from "./world.ts";
 
@@ -48,6 +50,8 @@ function numberOf(c: C, name: string, normal: number, min: number, max: number):
   if (!Number.isInteger(n) || n < min || n > max) throw invalidForm(name, "NUMBER_TYPE_MAX", `int value should be between ${min} and ${max}.`);
   return n;
 }
+/** Libraries write a yes in more than one way. */
+const yes = (c: C, name: string) => ["true", "True", "1"].includes(c.req.query(name) ?? "");
 const limitOf = (c: C, max: number, normal: number) => numberOf(c, "limit", normal, 1, max);
 function idOf(c: C, name: string): ID | undefined {
   const v = c.req.query(name);
@@ -75,7 +79,7 @@ export class Limits {
   }
 }
 
-export function createRest(world: World, log: Log, limits: Limits): Hono<Env> {
+export function createRest(world: World, log: Log, limits: Limits, interactions: Interactions): Hono<Env> {
   const api = new Hono<Env>();
   const plain = (path: string) => path.replace(/^\/api(\/v\d+)?/, "");
 
@@ -93,7 +97,9 @@ export function createRest(world: World, log: Log, limits: Limits): Hono<Env> {
     let n = 0;
     const bucket = `${c.req.method} ${path.replace(/\/\d{17,20}/g, (id) => (n++ ? "/:id" : id))}`;
     if (path !== "/gateway") try {
-      if (as) c.set("actor", as === "system" ? SYSTEM : world.requireUser(as).id);
+      // These addresses hold their own secret, so libraries send no bot token.
+      if (/^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)/.test(path)) c.set("actor", "0");
+      else if (as) c.set("actor", as === "system" ? SYSTEM : world.requireUser(as).id);
       else {
         const id = botIdFromToken((c.req.header("authorization") ?? "").replace(/^Bot /, ""));
         if (!id) throw new ApiError(401, 0, "401: Unauthorized");
@@ -157,13 +163,14 @@ export function createRest(world: World, log: Log, limits: Limits): Hono<Env> {
   };
   r.get("/oauth2/applications/@me", (c) => json(wire.application(world, appOf(c))));
   r.get("/applications/:app", (c) => json(wire.application(world, ownApp(c))));
-  r.patch("/applications/:app", (c) => {
-    const app = ownApp(c), { description } = object(c.get("body"));
+  r.patch("/applications/:app", async (c) => {
+    const app = ownApp(c), { description, interactions_endpoint_url: url } = object(c.get("body"));
+    if (url !== undefined) app.interactions_endpoint_url = await interactions.checkUrl(app, url);
     if (description !== undefined) {
       if (typeof description !== "string" || description.length > 400) throw invalidForm("description", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 400 in length.");
       app.description = description;
-      world.apps.set(app.id, app);
     }
+    world.apps.set(app.id, app);
     return json(wire.application(world, app));
   });
   r.get("/users/@me", (c) => json(wire.selfUser(world.requireUser(self(c)))));
@@ -176,7 +183,7 @@ export function createRest(world: World, log: Log, limits: Limits): Hono<Env> {
     return json(world.guildsOf(self(c)).filter((g) => (!before || BigInt(g.id) < BigInt(before)) && (!after || BigInt(g.id) > BigInt(after))).slice(0, limitOf(c, 200, 200)).map((g) => ({
       id: g.id, name: g.name, icon: g.icon ?? null, banner: null, owner: g.owner_id === me(c), features: [],
       permissions: world.permissions(me(c), g.id).toString(),
-      ...(c.req.query("with_counts") === "true" ? counts(g.id) : {}),
+      ...(yes(c, "with_counts") ? counts(g.id) : {}),
     })));
   });
   const counts = (guildId: ID) => {
@@ -190,21 +197,23 @@ export function createRest(world: World, log: Log, limits: Limits): Hono<Env> {
   });
   r.get("/users/:user", (c) => json(wire.user(world.requireUser(c.req.param("user")))));
 
-  // ---- Slash command registration. Running commands comes with version 2. ----
+  // ---- Command registration ----
   for (const base of ["/applications/:app/commands", "/applications/:app/guilds/:guild/commands"]) {
     const scope = (c: C) => {
       ownApp(c);
       return c.req.param("guild") ? guildOf(c).id : null;
     };
-    const upsert = (app: App, guild: ID | null, body: any) => {
-      const { name, description, type = 1 } = object(body);
-      if (typeof name !== "string" || !(type === 1 ? /^[-_'\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$/u.test(name) && name === name.toLowerCase() : /^.{1,32}$/su.test(name)))
-        throw invalidForm("name", "APPLICATION_COMMAND_INVALID_NAME", "Command name is invalid");
-      if (type === 1 && (typeof description !== "string" || !description || description.length > 100)) throw invalidForm("description", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.");
-      const same = app.commands.find((x) => x.guild_id === guild && x.body.name === name && (x.body.type ?? 1) === type);
+    const upsert = (app: App, guild: ID | null, input: any, id?: ID) => {
+      const body = checkCommand(object(input));
+      const same = app.commands.find((x) => (id ? x.id === id : x.guild_id === guild && x.body.name === body.name && (x.body.type ?? 1) === body.type));
       const command = { id: same?.id ?? newId(), guild_id: guild, body };
-      app.commands = [...app.commands.filter((x) => x !== same), command];
+      app.commands = same ? app.commands.map((x) => (x === same ? command : x)) : [...app.commands, command];
       return command;
+    };
+    const find = (c: C) => {
+      const g = scope(c), x = appOf(c).commands.find((x) => x.id === c.req.param("command") && x.guild_id === g);
+      if (!x) throw new ApiError(404, 10063, "Unknown application command");
+      return x;
     };
     r.get(base, (c) => { const g = scope(c); return json(appOf(c).commands.filter((x) => x.guild_id === g).map((x) => wire.command(appOf(c), x))); });
     r.post(base, (c) => {
@@ -223,17 +232,63 @@ export function createRest(world: World, log: Log, limits: Limits): Hono<Env> {
         return json(made.map((x) => wire.command(app, x)));
       } catch (e) { app.commands = old; throw e; }
     });
+    r.get(`${base}/:command`, (c, next) => (c.req.param("command") === "permissions" ? next() : json(wire.command(appOf(c), find(c)))));
+    r.patch(`${base}/:command`, (c) => {
+      const old = find(c), app = appOf(c), command = upsert(app, old.guild_id, { ...old.body, ...object(c.get("body")), type: old.body.type }, old.id);
+      world.apps.set(app.id, app);
+      return json(wire.command(app, command));
+    });
     r.delete(`${base}/:command`, (c) => {
-      const g = scope(c), app = appOf(c), id = c.req.param("command");
-      if (!app.commands.some((x) => x.id === id && x.guild_id === g)) throw new ApiError(404, 10063, "Unknown application command");
+      const { id } = find(c), app = appOf(c);
       app.commands = app.commands.filter((x) => x.id !== id);
       world.apps.set(app.id, app);
       return none();
     });
   }
 
+  // ---- Who can use a command ----
+  const permits = (a: App, guild: ID, id: ID) => ({ id, application_id: a.id, guild_id: guild, permissions: permissionsOf(a, guild, id) ?? [] });
+  const appHere = (c: C): App => {
+    guildOf(c);
+    const a = world.apps.get(c.req.param("app")!);
+    if (!a || c.get("app") && c.get("app") !== a) throw new ApiError(403, 20012, "You are not authorized to perform this action on this application");
+    return a;
+  };
+  r.get("/applications/:app/guilds/:guild/commands/permissions", (c) => {
+    const a = appHere(c), g = c.req.param("guild");
+    return json([a.id, ...a.commands.map((x) => x.id)].filter((id) => permissionsOf(a, g, id)?.length).map((id) => permits(a, g, id)));
+  });
+  const onePermission = "/applications/:app/guilds/:guild/commands/:command/permissions";
+  r.get(onePermission, (c) => {
+    const a = appHere(c), g = c.req.param("guild"), id = c.req.param("command");
+    if (!permissionsOf(a, g, id)?.length) throw new ApiError(404, 10066, "Unknown application command permissions");
+    return json(permits(a, g, id));
+  });
+  r.put(onePermission, (c) => {
+    if (c.get("app")) throw new ApiError(403, 20001, "Bots cannot use this endpoint");
+    const a = appHere(c), g = guildOf(c, P.MANAGE_GUILD | P.MANAGE_ROLES).id, id = c.req.param("command"), rules = object(c.get("body")).permissions;
+    if (id !== a.id && !a.commands.some((x) => x.id === id)) throw new ApiError(404, 10063, "Unknown application command");
+    if (!Array.isArray(rules) || rules.length > 100 || !rules.every((x) => [1, 2, 3].includes(x?.type) && /^\d+$/.test(String(x.id)) && typeof x.permission === "boolean")) throw invalidForm("permissions", "BASE_TYPE_REQUIRED", "This field is required");
+    a.command_permissions = { ...a.command_permissions, [`${g}:${id}`]: rules.map((x) => ({ id: String(x.id), type: x.type, permission: x.permission })) };
+    world.apps.set(a.id, a);
+    world.emit({ t: "APPLICATION_COMMAND_PERMISSIONS_UPDATE", guild_id: g, only_app: a.id, d: permits(a, g, id) });
+    return json(permits(a, g, id));
+  });
+
+  // ---- Answers to commands, buttons and forms ----
+  r.post("/interactions/:id/:token/callback", (c) => {
+    const answer = interactions.callback(c.req.param("id"), c.req.param("token"), object(c.get("body")), c.get("uploads"));
+    return yes(c, "with_response") ? json(answer) : none();
+  });
+  const hook = "/webhooks/:hook/:token", full = (c: C, m: Message) => json(wire.message(world, m, c.req.param("hook")));
+  r.post(hook, (c) => full(c, interactions.followUp(c.req.param("hook"), c.req.param("token"), object(c.get("body")), c.get("uploads"))));
+  const hooked = (c: C) => interactions.find(c.req.param("hook")!, c.req.param("token")!, c.req.param("message")!);
+  r.get(`${hook}/messages/:message`, (c) => full(c, hooked(c)));
+  r.patch(`${hook}/messages/:message`, (c) => full(c, world.rewrite(hooked(c), object(c.get("body")), c.get("uploads"))));
+  r.delete(`${hook}/messages/:message`, (c) => { world.removeMessage(hooked(c)); return none(); });
+
   // ---- Servers ----
-  r.get("/guilds/:guild", (c) => { const g = guildOf(c); return json({ ...wire.guild(world, g), ...(c.req.query("with_counts") === "true" ? counts(g.id) : {}) }); });
+  r.get("/guilds/:guild", (c) => { const g = guildOf(c); return json({ ...wire.guild(world, g), ...(yes(c, "with_counts") ? counts(g.id) : {}) }); });
   r.patch("/guilds/:guild", (c) => json(wire.guild(world, world.editGuild(me(c), c.req.param("guild"), object(c.get("body"))))));
   r.get("/guilds/:guild/audit-logs", (c) => json(world.auditLog(me(c), c.req.param("guild"), {
     limit: limitOf(c, 100, 50), user_id: idOf(c, "user_id"), target_id: idOf(c, "target_id"), before: idOf(c, "before"), after: idOf(c, "after"),
@@ -377,7 +432,7 @@ export function createRest(world: World, log: Log, limits: Limits): Hono<Env> {
 
   r.get(`${msgs}/:message`, (c) => {
     world.channel(me(c), c.req.param("channel"), P.READ_MESSAGE_HISTORY);
-    return json(show(c, world.message(c.req.param("channel"), c.req.param("message"))));
+    return json(show(c, world.message(c.req.param("channel"), c.req.param("message"), me(c))));
   });
   r.patch(`${msgs}/:message`, (c) => json(show(c, world.editMessage(self(c), c.req.param("channel"), c.req.param("message"), object(c.get("body")), c.get("uploads")))));
   r.delete(`${msgs}/:message`, (c) => { world.deleteMessage(me(c), c.req.param("channel"), c.req.param("message")); return none(); });

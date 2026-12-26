@@ -1,5 +1,6 @@
 import { Hono } from "hono";
 import type { Gateway } from "./gateway.ts";
+import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
 import { makeToken, parseJson } from "./ids.ts";
 import { P } from "./permissions.ts";
@@ -9,7 +10,7 @@ import * as wire from "./wire.ts";
 import { SYSTEM, type World } from "./world.ts";
 
 /** The API of our own web pages, at /fakecord. It can act as any fake user. */
-export function createControl(world: World, gateway: Gateway, log: Log, limits: Limits): Hono {
+export function createControl(world: World, gateway: Gateway, log: Log, limits: Limits, interactions: Interactions): Hono {
   const app = new Hono().basePath("/fakecord");
   app.onError((e) => {
     if (e instanceof ApiError) return json(errorBody(e), e.status);
@@ -45,6 +46,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     });
   });
   app.get("/messages/:channel", (c) => json(world.history(SYSTEM, c.req.param("channel")).map((m) => wire.message(world, m))));
+  app.get("/commands/:channel", (c) => json(interactions.available(c.req.query("user") ?? "", c.req.param("channel"))));
   app.get("/log", () => json(log.entries));
 
   const post = (path: string, fn: (b: any) => unknown) => app.post(path, async (c) => {
@@ -67,6 +69,14 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   post("/ban", (b) => world.ban(SYSTEM, id(b, "guild_id"), id(b, "user_id")));
   post("/role", (b) => wire.member(world, world.setMemberRole(SYSTEM, id(b, "guild_id"), id(b, "user_id"), id(b, "role_id"), b.on !== false)));
   post("/message", (b) => wire.message(world, world.createMessage(id(b, "user_id"), id(b, "channel_id"), b)));
+  /** Uses a slash command, a button, a menu or a form. The answer comes when the bot has answered. */
+  post("/interaction", (b) => interactions.run(b));
+  /** Removes a private message, as "Dismiss message" does. */
+  post("/dismiss", (b) => {
+    const m = world.message(id(b, "channel_id"), id(b, "message_id"), id(b, "user_id"));
+    if (!m.ephemeral_to) throw new ApiError(400, 0, "fakecord: this message is not private");
+    world.removeMessage(m);
+  });
   post("/reaction", (b) => world.react(id(b, "user_id"), id(b, "channel_id"), id(b, "message_id"), id(b, "emoji"), b.on !== false));
   post("/typing", (b) => world.typing(id(b, "user_id"), id(b, "channel_id")));
   post("/voice", (b) => world.setVoice(id(b, "user_id"), id(b, "guild_id"), b));

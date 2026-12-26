@@ -1,7 +1,7 @@
 // Turns our records into the JSON shapes of Discord API v10.
 import type { World } from "./world.ts";
 import type {
-  App, Attachment, AuditEntry, Channel, Command, Guild, GuildSettings, ID, Member, Message, Overwrite, Role, User, VoiceState,
+  App, Attachment, AuditEntry, Channel, Command, Guild, GuildSettings, ID, InteractionInfo, Member, Message, Overwrite, Role, User, VoiceState,
 } from "./types.ts";
 
 export const user = (u: User) => ({
@@ -103,20 +103,47 @@ export const attachment = (w: World, channelId: ID, a: Attachment) => {
   return { ...a, url, proxy_url: url };
 };
 
+const metadata = (w: World, i: InteractionInfo, guildId: ID | null): any => ({
+  id: i.id, type: i.type, user: user(w.users.get(i.user_id)!), authorizing_integration_owners: { 0: guildId ?? "0" },
+  ...(i.original ? { original_response_message_id: i.original } : {}), ...(i.name ? { name: i.name, command_type: i.command_type } : {}),
+  ...(i.target_user ? { target_user: user(w.users.get(i.target_user)!) } : {}), ...(i.target_message ? { target_message_id: i.target_message } : {}),
+  ...(i.type === 3 ? { interacted_message_id: i.source } : {}), ...(i.parent ? { triggering_interaction_metadata: metadata(w, i.parent, guildId) } : {}),
+});
+const interaction = (w: World, m: Message) => ({
+  interaction_metadata: metadata(w, m.interaction!, w.channels.get(m.channel_id)?.guild_id ?? null),
+  // The old form of the same news. Discord sends it for commands only.
+  ...(m.interaction!.type === 2 ? { interaction: { id: m.interaction!.id, type: 2, name: m.interaction!.name, user: user(w.users.get(m.interaction!.user_id)!) } } : {}),
+});
+
 export const message = (w: World, m: Message, viewer?: ID | null, withReply = true): any => {
   const reply = m.reply_to ? w.messages.get(m.reply_to) : undefined;
   const attachments = (m.attachments ?? []).map((a) => attachment(w, m.channel_id, a));
-  // "attachment://name" in an embed means a file of the same message.
-  const embeds = m.embeds.map((e) => JSON.parse(JSON.stringify(e), (_k, v) => {
+  // "attachment://name" in an embed or a component means a file of the same message.
+  const links = (list: unknown[]) => list.map((e) => JSON.parse(JSON.stringify(e), (_k, v) => {
     if (typeof v !== "string" || !v.startsWith("attachment://")) return v;
     return attachments.find((a) => a.filename === v.slice(13))?.url ?? v;
   }));
+  const embeds = links(m.embeds);
+  const media = ({ url }: { url: string }) => {
+    const a = attachments.find((x) => x.url === url);
+    return { id: a?.id ?? "0", url, proxy_url: url, width: a?.width ?? null, height: a?.height ?? null, content_type: a?.content_type ?? null, flags: 0, ...(a ? { attachment_id: a.id } : {}) };
+  };
+  const fill = (c: any): any => {
+    const file = c.file && attachments.find((x) => x.url === c.file.url);
+    return {
+      ...c, ...(c.media ? { media: media(c.media) } : {}), ...(c.file ? { file: media(c.file), name: file?.filename ?? null, size: file?.size ?? null } : {}), ...(c.components ? { components: c.components.map(fill) } : {}),
+      ...(c.accessory ? { accessory: fill(c.accessory) } : {}), ...(c.items ? { items: c.items.map(fill) } : {}),
+    };
+  };
+  const components = links(m.components).map(fill);
   return {
     id: m.id, channel_id: m.channel_id, author: user(w.users.get(m.author_id)!), content: m.content,
     timestamp: m.timestamp, edited_timestamp: m.edited_timestamp, tts: m.tts ?? false,
     mention_everyone: m.mention_everyone, mentions: m.mention_ids.map((id) => user(w.users.get(id)!)),
-    mention_roles: m.mention_role_ids, attachments, embeds, components: m.components,
+    mention_roles: m.mention_role_ids, attachments, embeds, components,
     pinned: !!m.pinned_at, type: m.type, flags: m.flags,
+    ...(m.webhook_id ? { webhook_id: m.webhook_id } : {}), ...(m.application_id ? { application_id: m.application_id } : {}),
+    ...(m.interaction ? interaction(w, m) : {}),
     reactions: m.reactions.map((r) => ({
       emoji: emoji(r.emoji), count: r.user_ids.length, count_details: { burst: 0, normal: r.user_ids.length },
       burst_colors: [], me: viewer ? r.user_ids.includes(viewer) : false, me_burst: false, burst_count: 0,
@@ -143,8 +170,8 @@ export const application = (w: World, a: App) => {
   const owner = [...w.users.values()].find((x) => !x.bot)!;
   return {
     id: a.id, name: u.username, icon: u.avatar, description: a.description ?? "", summary: "", type: null,
-    bot_public: true, bot_require_code_grant: false, verify_key: "0".repeat(64), flags: 0, flags_new: "0", eligible_oauth2_scopes: ["bot", "applications.commands"], owner: user(owner), team: null, bot: user(u),
-    max_participants: null, redirect_uris: [], interactions_endpoint_url: null, role_connections_verification_url: null,
+    bot_public: true, bot_require_code_grant: false, verify_key: w.appKey(a).public_key, flags: 0, flags_new: "0", eligible_oauth2_scopes: ["bot", "applications.commands"], owner: user(owner), team: null, bot: user(u),
+    max_participants: null, redirect_uris: [], interactions_endpoint_url: a.interactions_endpoint_url ?? null, role_connections_verification_url: null,
     approximate_guild_count: w.guildsOf(a.id).length, approximate_user_install_count: 0, approximate_user_authorization_count: 0,
     explicit_content_filter: 0, integration_types_config: { "0": {} },
   };

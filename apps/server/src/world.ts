@@ -1,4 +1,6 @@
 import type { Database } from "bun:sqlite";
+import { generateKeyPairSync } from "node:crypto";
+import { checkComponents, V2 } from "./components.ts";
 import { checkEmbeds, invalidForm } from "./embeds.ts";
 import { Files, imageSize } from "./files.ts";
 import { isId, newId } from "./ids.ts";
@@ -18,7 +20,7 @@ export type Actor = ID | null;
 
 export interface NewMessage {
   content?: unknown; embeds?: unknown; components?: unknown; flags?: unknown; tts?: unknown; nonce?: unknown;
-  attachments?: unknown;
+  attachments?: unknown; poll?: unknown;
   message_reference?: { message_id?: unknown; fail_if_not_exists?: unknown } | null;
   allowed_mentions?: { parse?: string[]; users?: string[]; roles?: string[]; replied_user?: boolean } | null;
 }
@@ -140,9 +142,10 @@ export class World {
     if (!r || r.guild_id !== guildId) throw unknown("Role", 10011);
     return r;
   }
-  message(channelId: ID, id: ID): Message {
+  /** Private messages are found only for the person who can see them. */
+  message(channelId: ID, id: ID, viewer: Actor = SYSTEM): Message {
     const m = this.messages.get(id);
-    if (!m || m.channel_id !== channelId) throw unknown("Message", 10008);
+    if (m?.channel_id !== channelId || m.ephemeral_to && m.ephemeral_to !== viewer) throw unknown("Message", 10008);
     return m;
   }
 
@@ -207,6 +210,15 @@ export class World {
       if (first) this.join(first.id, id);
       return app;
     });
+  }
+
+  /** Gives the app with its key pair, and makes the pair the first time. */
+  appKey(a: App): App {
+    if (a.key) return a;
+    const { privateKey, publicKey } = generateKeyPairSync("ed25519");
+    Object.assign(a, { key: privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"), public_key: publicKey.export({ format: "der", type: "spki" }).subarray(-32).toString("hex") });
+    this.apps.set(a.id, a);
+    return a;
   }
 
   presence(id: ID): Presence {
@@ -746,8 +758,10 @@ export class World {
     if (b.content != null && !["string", "number", "boolean"].includes(typeof b.content)) throw invalidForm("content", "STRING_TYPE_CONVERT", "Could not interpret as string.");
     const content = b.content == null ? "" : String(b.content);
     if (content.length > 2000) throw invalidForm("content", "BASE_TYPE_MAX_LENGTH", "Must be 2000 or fewer in length.");
-    if (b.components != null && (!Array.isArray(b.components) || b.components.length > 40)) throw invalidForm("components", "BASE_TYPE_MAX_LENGTH", "Must be 40 or fewer in length.");
-    return { content, embeds: checkEmbeds(b.embeds), components: (b.components ?? []) as unknown[] };
+    const isNew = (Number(b.flags) & V2) !== 0;
+    if (isNew && (content || (Array.isArray(b.embeds) && b.embeds.length) || b.poll))
+      throw invalidForm(content ? "content" : "embeds", "MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2", "The field cannot be used when using MessageFlags.IS_COMPONENTS_V2");
+    return { content, embeds: checkEmbeds(b.embeds), components: checkComponents(b.components, isNew ? "new" : "old") as unknown[] };
   }
 
   #mentions(content: string, b: NewMessage, guildId: ID | null, mayPingAll: boolean) {
@@ -812,9 +826,24 @@ export class World {
     const attachments = this.#store(channelId, uploads, body.attachments);
     return this.#post(c, author, {
       ...parts, ...mentions, attachments, reply_to: replyTo, type: replyTo ? 19 : 0, tts: body.tts === true && !!(perms & P.SEND_TTS_MESSAGES),
-      flags: (Number(body.flags) || 0) & (4 | 4096 | 8192 | 32768),
+      flags: (Number(body.flags) || 0) & (4 | 4096 | 8192 | V2),
     }, body.nonce);
   }
+
+  /** A message from a command, a button or a webhook. It needs no permission in the channel. `empty` lets a "thinking" message pass. */
+  postAs(author: ID, channelId: ID, body: NewMessage, uploads: Upload[], extra: Partial<Message>, empty = false): Message {
+    const c = this.channels.get(channelId);
+    if (!c) throw unknown("Channel", 10003);
+    const parts = this.#checkBody(body);
+    if (!empty && !parts.content.trim() && !parts.embeds.length && !parts.components.length && !uploads.length) throw new ApiError(400, 50006, "Cannot send an empty message");
+    const mentions = this.#mentions(parts.content, body, c.guild_id, !!(this.permissions(author, c.guild_id, c) & P.MENTION_EVERYONE));
+    return this.#post(c, author, { ...parts, ...mentions, attachments: this.#store(channelId, uploads, body.attachments), tts: body.tts === true, ...extra, flags: (extra.flags ?? 0) | (Number(body.flags) || 0) & (4 | 4096 | V2) });
+  }
+  /** Changes a message with no permission check. */
+  rewrite(m: Message, body: NewMessage, uploads: Upload[] = []): Message { return this.#rewrite(this.channels.get(m.channel_id)!, this.messages.get(m.id)!, body, uploads); }
+  removeMessage(m: Message): void { this.#dropMessages(this.channels.get(m.channel_id)!, [m]); }
+  /** Files that a person gives to a command or a form. */
+  storeFiles(channelId: ID, uploads: Upload[]): Attachment[] { return this.#store(channelId, uploads, null); }
 
   /** Saves and announces a message, with no checks. */
   #post(c: Channel, author: ID, fields: Partial<Message>, nonce?: unknown): Message {
@@ -823,7 +852,7 @@ export class World {
       components: [], reply_to: null, flags: 0, mention_ids: [], mention_role_ids: [], mention_everyone: false, reactions: [], type: 0, ...fields,
     };
     this.messages.set(m.id, m);
-    this.channels.set(c.id, { ...this.channels.get(c.id)!, last_message_id: m.id });
+    if (!m.ephemeral_to) this.channels.set(c.id, { ...this.channels.get(c.id)!, last_message_id: m.id });
     this.#emitMessage("MESSAGE_CREATE", m, c, nonce != null ? { nonce } : {});
     return m;
   }
@@ -835,21 +864,25 @@ export class World {
       if (Object.keys(body).every((k) => k === "flags") && this.permissions(actor, c.guild_id, c) & P.MANAGE_MESSAGES) return this.#saveEdit(c, { ...old, flags: Number(body.flags) & 4 });
       throw new ApiError(403, 50005, "Cannot edit a message authored by another user");
     }
-    const parts = this.#checkBody({ content: old.content, embeds: old.embeds, components: old.components, ...body });
+    return this.#rewrite(c, old, body, uploads);
+  }
+  #rewrite(c: Channel, old: Message, body: NewMessage, uploads: Upload[]): Message {
+    const channelId = c.id;
+    // New style components cannot be turned off again. 128 is "thinking", which ends with the first change.
+    const flags = (body.flags != null ? (Number(body.flags) || 0) & (4 | V2) : old.flags & ~128) | (old.flags & (64 | V2));
+    const parts = this.#checkBody({ content: old.content, embeds: old.embeds, components: old.components, ...body, flags });
     const listed = Array.isArray(body.attachments) ? body.attachments.map((a: Fields) => String(a?.id)) : null;
     const kept = (old.attachments ?? []).filter((a) => !listed || listed.includes(a.id));
     if (!parts.content.trim() && !parts.embeds.length && !parts.components.length && !kept.length && !uploads.length) throw new ApiError(400, 50006, "Cannot send an empty message");
     const added = this.#store(channelId, uploads, Array.isArray(body.attachments) ? body.attachments.filter((a: Fields) => !kept.some((k) => k.id === String(a?.id))) : null);
     for (const a of old.attachments ?? []) if (!kept.includes(a)) this.files.delete(`attachments/${channelId}/${a.id}`);
-    const mayPingAll = !!(this.permissions(actor, c.guild_id, c) & P.MENTION_EVERYONE);
+    const mayPingAll = !!(this.permissions(old.author_id, c.guild_id, c) & P.MENTION_EVERYONE);
     const mentions = this.#mentions(parts.content, body, c.guild_id, mayPingAll);
     // An edit does not undo the ping of the person who got the reply.
     const replied = old.reply_to && this.messages.get(old.reply_to)?.author_id;
     if (replied && old.mention_ids.includes(replied) && !mentions.mention_ids.includes(replied)) mentions.mention_ids.push(replied);
     return this.#saveEdit(c, {
-      ...old, ...parts, ...mentions, attachments: [...kept, ...added], edited_timestamp: new Date().toISOString(),
-      ...(body.flags != null ? { flags: (Number(body.flags) || 0) & (4 | 32768) } : {}),
-    });
+      ...old, ...parts, ...mentions, attachments: [...kept, ...added], edited_timestamp: old.flags & 128 ? null : new Date().toISOString(), flags });
   }
   #saveEdit(c: Channel, m: Message): Message {
     this.messages.set(m.id, m);
@@ -861,7 +894,7 @@ export class World {
     const author = c.guild_id && this.member(c.guild_id, m.author_id);
     const { user: _, ...memberPart } = author ? wire.member(this, author) : { user: null };
     this.emit({
-      t, guild_id: c.guild_id, channel_id: c.id,
+      t, guild_id: c.guild_id, channel_id: c.id, ...(m.ephemeral_to ? { only_user: m.ephemeral_to } : {}),
       d: { ...wire.message(this, m), ...(c.guild_id ? { guild_id: c.guild_id } : {}), channel_type: c.type, ...(author ? { member: memberPart } : {}), ...more },
     });
   }
@@ -873,7 +906,7 @@ export class World {
   #place(c: Channel) { return { channel_id: c.id, ...(c.guild_id ? { guild_id: c.guild_id } : {}) }; }
   #dropMessages(c: Channel, list: Message[]) {
     for (const m of list) this.#forget(m);
-    if (list.length === 1) this.emit({ t: "MESSAGE_DELETE", guild_id: c.guild_id, channel_id: c.id, d: { id: list[0]!.id, ...this.#place(c) } });
+    if (list.length === 1) this.emit({ t: "MESSAGE_DELETE", guild_id: c.guild_id, channel_id: c.id, ...(list[0]!.ephemeral_to ? { only_user: list[0]!.ephemeral_to } : {}), d: { id: list[0]!.id, ...this.#place(c) } });
     else this.emit({ t: "MESSAGE_DELETE_BULK", guild_id: c.guild_id, channel_id: c.id, d: { ids: list.map((m) => m.id), ...this.#place(c) } });
   }
 
@@ -889,7 +922,7 @@ export class World {
     if (!Array.isArray(ids) || ids.length < 2 || ids.length > 100 || !ids.every((x) => /^\d{1,20}$/.test(String(x)))) throw invalidForm("messages", "BASE_TYPE_BAD_LENGTH", "Must be between 2 and 100 in length.");
     const limit = BigInt(Date.now() - TWO_WEEKS - 1420070400000) << 22n;
     if (ids.some((id) => BigInt(id) < limit)) throw new ApiError(400, 50034, "You can only bulk delete messages that are under 14 days old.");
-    const found = ids.map((id) => this.messages.get(String(id))).filter((m): m is Message => m?.channel_id === channelId);
+    const found = ids.map((id) => this.messages.get(String(id))).filter((m): m is Message => m?.channel_id === channelId && !m.ephemeral_to);
     if (!found.length) return;
     this.#dropMessages(c, found);
     this.#audit(c.guild_id, actor, 73, channelId, { options: { count: String(found.length) } });
@@ -915,7 +948,7 @@ export class World {
   history(actor: Actor, channelId: ID, q: { limit?: number; before?: ID; after?: ID; around?: ID } = {}): Message[] {
     const c = this.channel(actor, channelId), limit = q.limit ?? 50;
     if (!(this.permissions(actor, c.guild_id, c) & P.READ_MESSAGE_HISTORY)) return [];
-    let list = [...this.messages.values()].filter((m) => m.channel_id === channelId);
+    let list = [...this.messages.values()].filter((m) => m.channel_id === channelId && (!m.ephemeral_to || m.ephemeral_to === actor));
     if (q.around) {
       const at = list.findIndex((m) => BigInt(m.id) >= BigInt(q.around!)), start = Math.max(0, (at < 0 ? list.length : at) - (limit >> 1));
       return list.slice(start, start + limit).reverse();
