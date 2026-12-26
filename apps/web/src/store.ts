@@ -1,0 +1,69 @@
+import { useSyncExternalStore } from "react";
+
+export interface User { id: string; username: string; global_name: string | null; avatar: string | null; bot: boolean; dms_open?: boolean }
+export interface Member { user: User; nick: string | null; roles: string[]; joined_at: string; communication_disabled_until: string | null; status: string; activities: { name: string; type: number; state?: string }[]; mute: boolean; deaf: boolean }
+export interface Role { id: string; name: string; color: number; hoist: boolean; mentionable: boolean; permissions: string; position: number; managed: boolean }
+export interface Overwrite { id: string; type: 0 | 1; allow: string; deny: string }
+export interface Channel {
+  id: string; type: number; guild_id?: string; name: string; topic?: string | null; position: number; parent_id: string | null; permissions: string;
+  permission_overwrites: Overwrite[]; nsfw?: boolean; rate_limit_per_user?: number; user_limit?: number; bitrate?: number; recipients?: User[]; last_message_id?: string | null; status?: string | null;
+}
+export interface Voice { user_id: string; channel_id: string; self_mute: boolean; self_deaf: boolean; mute: boolean; deaf: boolean; self_video: boolean; self_stream: boolean }
+export interface Guild {
+  id: string; name: string; icon: string | null; owner_id: string; permissions: string; description: string | null; system_channel_id: string | null; system_channel_flags: number;
+  verification_level: number; afk_channel_id: string | null; roles: Role[]; channels: Channel[]; members: Member[]; voice_states: Voice[];
+}
+export interface View { me: User; presence: { status: string; activities: any[] }; guilds: Guild[]; dms: Channel[] }
+export interface Message {
+  id: string; channel_id: string; author: User; content: string; timestamp: string; edited_timestamp: string | null; type: number; pinned: boolean; flags: number; tts: boolean;
+  mention_everyone: boolean; mentions: User[]; mention_roles: string[]; attachments: any[]; embeds: any[]; components: any[];
+  reactions: { emoji: { name: string }; count: number; me: boolean }[]; referenced_message?: Message | null; message_reference?: { message_id: string };
+  [more: string]: any;
+}
+export interface Server {
+  users: User[]; bots: { id: string; online: boolean; privileged_intents: number; commands: number }[]; rate_limits: boolean;
+  guilds: (Omit<Guild, "voice_states" | "permissions">)[];
+}
+
+export interface State {
+  server: Server | null; view: View | null; me: string | null; guildId: string; channelId: string | null; messages: Message[]; hasMore: boolean;
+  typing: Record<string, number>; unread: Record<string, number>; reply: Message | null; editing: string | null; power: boolean; connected: boolean; showMembers: boolean;
+  menu: { x: number; y: number; items: MenuItem[] } | null; modal: React.ReactNode; toasts: { id: number; text: string; bad: boolean }[];
+}
+export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string };
+
+const saved = (key: string) => { try { return localStorage.getItem(`fakecord.${key}`); } catch { return null; } };
+let state: State = {
+  server: null, view: null, me: saved("me"), guildId: saved("guild") ?? "", channelId: saved("channel"), messages: [], hasMore: false, typing: {}, unread: {}, reply: null, editing: null,
+  power: false, connected: false, showMembers: true, menu: null, modal: null, toasts: [],
+};
+const listeners = new Set<() => void>();
+export const get = () => state;
+export function set(patch: Partial<State>): void {
+  state = { ...state, ...patch };
+  for (const [key, field] of [["me", "me"], ["guild", "guildId"], ["channel", "channelId"]] as const)
+    if (field in patch) try { localStorage.setItem(`fakecord.${key}`, String(state[field] ?? "")); } catch { /* private window */ }
+  for (const fn of listeners) fn();
+}
+export const useStore = () => useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get);
+
+let toastId = 0;
+export function toast(text: string, bad = false): void {
+  const id = ++toastId;
+  set({ toasts: [...state.toasts, { id, text, bad }] });
+  setTimeout(() => set({ toasts: state.toasts.filter((t) => t.id !== id) }), bad ? 6000 : 3000);
+}
+
+// ---- Useful lookups ----
+export const guildOf = (s: State): Guild | undefined => s.view?.guilds.find((g) => g.id === s.guildId);
+export const channelOf = (s: State): Channel | undefined => (s.guildId === "home" ? s.view?.dms : guildOf(s)?.channels)?.find((c) => c.id === s.channelId);
+export const nameOf = (u: User, g?: Guild) => g?.members.find((m) => m.user.id === u.id)?.nick || u.global_name || u.username;
+export const topRole = (m: Member | undefined, g: Guild, test: (r: Role) => boolean): Role | undefined =>
+  g.roles.filter((r) => m?.roles.includes(r.id) && test(r)).sort((a, b) => b.position - a.position)[0];
+export const colorOf = (userId: string, g?: Guild): string | undefined => {
+  const color = g && topRole(g.members.find((m) => m.user.id === userId), g, (r) => r.color !== 0)?.color;
+  return color ? hex(color) : undefined;
+};
+export const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
+export const can = (permissions: string | undefined, bit: bigint) => state.power || (BigInt(permissions ?? 0) & bit) === bit;
+export const isText = (c: Channel) => c.type === 0 || c.type === 5 || c.type === 1;

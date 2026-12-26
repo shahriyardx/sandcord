@@ -1,0 +1,135 @@
+import { channelOf, get, isText, type Message, type Server, set, toast, type View } from "./store.ts";
+
+async function call(url: string, init: RequestInit = {}): Promise<any> {
+  const r = await fetch(url, init), text = await r.text();
+  const body = text ? JSON.parse(text) : null;
+  if (r.ok) return body;
+  const details: string[] = [];
+  const walk = (e: any, path: string) => {
+    if (Array.isArray(e?._errors)) details.push(`${path ? `${path}: ` : ""}${e._errors[0].message}`);
+    else if (e && typeof e === "object") for (const k of Object.keys(e)) walk(e[k], path ? `${path}.${k}` : k);
+  };
+  walk(body?.errors, "");
+  throw Object.assign(new Error(details.join("\n") || body?.message || `Error ${r.status}`), { code: body?.code });
+}
+const failed = (e: unknown) => { toast((e as Error).message, true); throw e; };
+
+/** Uses Discord's own API as the person that we play now, or as the admin when the shield is on. */
+export function as(method: string, path: string, body?: unknown, opts: { files?: File[]; self?: boolean; quiet?: boolean; reason?: string } = {}): Promise<any> {
+  const who = get().power && !opts.self ? "system" : get().me;
+  let init: RequestInit = { method };
+  if (opts.files?.length) {
+    const form = new FormData();
+    form.set("payload_json", JSON.stringify(body ?? {}));
+    opts.files.forEach((f, i) => form.set(`files[${i}]`, f));
+    init.body = form;
+  } else if (body !== undefined) init = { method, body: JSON.stringify(body), headers: { "content-type": "application/json" } };
+  if (opts.reason) init.headers = { ...init.headers, "x-audit-log-reason": encodeURIComponent(opts.reason) };
+  const p = call(`/fakecord/as/${who}${path}`, init);
+  return opts.quiet ? p : p.catch(failed);
+}
+/** Uses fakecord's own API, for things that Discord does not have. */
+export const control = async (path: string, body: object = {}) => {
+  const r = await call(`/fakecord/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }).catch(failed);
+  await refresh();
+  return r;
+};
+export const read = (path: string) => call(`/fakecord/${path}`);
+
+// ---- Keeping the page up to date ----
+export async function refresh(): Promise<void> {
+  const server: Server = await call("/fakecord/state");
+  let me = get().me;
+  if (!me || !server.users.some((u) => u.id === me && !u.bot)) me = (server.users.find((u) => u.id === server.guilds[0]?.owner_id) ?? server.users.find((u) => !u.bot))!.id;
+  const view: View = await call(`/fakecord/view/${me}`);
+  const s = get();
+  if (s.view && s.me !== me && s.me !== null) return; // The person changed while we loaded.
+  const guildId = s.guildId === "home" || view.guilds.some((g) => g.id === s.guildId) ? s.guildId : view.guilds[0]?.id ?? "home";
+  set({ server, view, me, guildId });
+  const c = channelOf(get());
+  if (!c || !isText(c)) await openChannel(firstChannel());
+  else if (!s.view) await openChannel(c.id);
+}
+function firstChannel(): string | null {
+  const s = get(), g = s.view?.guilds.find((x) => x.id === s.guildId);
+  if (!g) return null;
+  return (g.channels.find((c) => c.id === g.system_channel_id) ?? g.channels.filter(isText).sort((a, b) => a.position - b.position)[0])?.id ?? null;
+}
+let timer: ReturnType<typeof setTimeout> | undefined;
+const refreshSoon = () => { clearTimeout(timer); timer = setTimeout(() => refresh().catch(() => {}), 60); };
+
+export async function openGuild(id: string): Promise<void> {
+  set({ guildId: id });
+  await openChannel(id === "home" ? null : firstChannel());
+}
+const PAGE = 50;
+export async function openChannel(id: string | null): Promise<void> {
+  const { [id ?? ""]: _, ...unread } = get().unread;
+  set({ channelId: id, messages: [], hasMore: false, typing: {}, reply: null, editing: null, unread });
+  if (!id) return;
+  const list: Message[] = await as("GET", `/channels/${id}/messages?limit=${PAGE}`, undefined, { self: true });
+  if (get().channelId === id) set({ messages: list.reverse(), hasMore: list.length === PAGE });
+}
+export async function loadOlder(): Promise<void> {
+  const { channelId: id, messages } = get();
+  if (!id || !messages[0]) return;
+  const list: Message[] = await as("GET", `/channels/${id}/messages?limit=${PAGE}&before=${messages[0].id}`, undefined, { self: true });
+  if (get().channelId === id) set({ messages: [...list.reverse(), ...get().messages], hasMore: list.length === PAGE });
+}
+export async function become(id: string): Promise<void> {
+  set({ me: id, view: null });
+  await refresh();
+  const c = channelOf(get());
+  if (c) await openChannel(c.id);
+}
+export async function openDm(userId: string): Promise<void> {
+  const dm = await as("POST", "/users/@me/channels", { recipient_id: userId }, { self: true });
+  await refresh();
+  set({ guildId: "home" });
+  await openChannel(dm.id);
+}
+
+async function reload(id: string): Promise<void> {
+  const s = get(), channel = s.channelId;
+  if (!s.messages.some((m) => m.id === id)) return;
+  const m: Message | null = await as("GET", `/channels/${channel}/messages/${id}`, undefined, { self: true, quiet: true }).catch(() => null);
+  if (m && get().channelId === channel) set({ messages: get().messages.map((x) => (x.id === id ? m : x)) });
+}
+
+export type LiveListener = (e: any) => void;
+const live = new Set<LiveListener>();
+export const onLive = (fn: LiveListener) => { live.add(fn); return () => { live.delete(fn); }; };
+
+export function connectLive(): void {
+  const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/fakecord/live`);
+  ws.onopen = () => {
+    const back = get().view !== null;
+    set({ connected: true });
+    refresh().then(() => { if (back && get().channelId) return openChannel(get().channelId); }).catch(() => {});
+  };
+  ws.onclose = () => { set({ connected: false }); setTimeout(connectLive, 1000); };
+  ws.onmessage = (raw) => {
+    const e = JSON.parse(raw.data);
+    for (const fn of live) fn(e);
+    if (e.type === "log") { if (e.kind === "gateway") refreshSoon(); return; }
+    const s = get(), here = e.channel_id === s.channelId;
+    if (e.t === "MESSAGE_CREATE") {
+      const { [e.d.author.id]: _, ...typing } = s.typing;
+      if (here && !s.messages.some((m) => m.id === e.d.id)) set({ messages: [...s.messages, { ...e.d, nonce: undefined }], typing });
+      if (e.guild_id === null && !s.view?.dms.some((c) => c.id === e.channel_id)) refreshSoon();
+      // A direct message between two other people is not for us.
+      const visible = e.guild_id === null ? e.d.author.id !== s.me && e.recipient_ids?.includes(s.me) : s.view?.guilds.some((g) => g.channels.some((c) => c.id === e.channel_id));
+      if (!here && visible && e.d.author.id !== s.me) {
+        const mine = s.view?.guilds.find((g) => g.id === e.guild_id)?.members.find((m) => m.user.id === s.me)?.roles ?? [];
+        const ping = e.guild_id === null || e.d.mention_everyone || e.d.mentions.some((u: any) => u.id === s.me) || e.d.mention_roles.some((r: string) => mine.includes(r));
+        set({ unread: { ...s.unread, [e.channel_id]: (s.unread[e.channel_id] ?? 0) + (ping ? 1 : 0) } });
+      }
+    } else if (e.t === "MESSAGE_UPDATE") { if (here) void reload(e.d.id); }
+    else if (e.t.startsWith("MESSAGE_REACTION")) { if (here) void reload(e.d.message_id); }
+    else if (e.t === "MESSAGE_DELETE") { if (here) set({ messages: s.messages.filter((m) => m.id !== e.d.id) }); }
+    else if (e.t === "MESSAGE_DELETE_BULK") { if (here) set({ messages: s.messages.filter((m) => !e.d.ids.includes(m.id)) }); }
+    else if (e.t === "TYPING_START") {
+      if (here && e.d.user_id !== s.me) set({ typing: { ...s.typing, [e.d.user_id]: Date.now() + 9000 } });
+    } else if (e.t !== "GUILD_AUDIT_LOG_ENTRY_CREATE" && e.t !== "CHANNEL_PINS_UPDATE") refreshSoon();
+  };
+}

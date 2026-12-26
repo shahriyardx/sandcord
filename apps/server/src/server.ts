@@ -1,10 +1,10 @@
 import type { ServerWebSocket } from "bun";
 import { createHash, timingSafeEqual } from "node:crypto";
-import adminPage from "./admin.html" with { type: "text" };
 import { createControl } from "./control.ts";
 import { Gateway, type GatewayData } from "./gateway.ts";
 import { Log } from "./log.ts";
 import { defaultAvatar } from "./files.ts";
+import { pages } from "./pages.ts";
 import { createRest, json, Limits } from "./rest.ts";
 import { openDb } from "./store.ts";
 import { World } from "./world.ts";
@@ -89,14 +89,14 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
       const as = /^\/fakecord\/as\/([^/]+)(\/.*)$/.exec(path);
       if (as) return rest.fetch(new Request(new URL(`/api/v10${as[2]}${url.search}`, url.origin), req), { gatewayUrl, as: as[1] });
       if (path.startsWith("/fakecord/")) return control.fetch(req);
-      if (path === "/admin") return new Response(adminPage as unknown as string, { headers: { "content-type": "text/html; charset=utf-8" } });
-      if (path === "/") return Response.redirect("/admin");
+      const page = pages(path);
+      if (page) return page;
       return new Response("Not found", { status: 404 });
     },
     websocket: {
       open(ws) {
         if (ws.data.kind === "gateway") return gateway.open(ws as ServerWebSocket<GatewayData>);
-        const a = world.onEvent((e) => ws.send(JSON.stringify({ type: "event", ...e })));
+        const a = world.onEvent((e) => ws.send(JSON.stringify({ type: "event", ...e, ...(e.guild_id === null && e.channel_id ? { recipient_ids: world.channels.get(e.channel_id)?.recipient_ids } : {}) })));
         const b = log.onEntry((e) => ws.send(JSON.stringify({ type: "log", ...e })));
         ws.data.stop = () => { a(); b(); };
       },

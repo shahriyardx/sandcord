@@ -2,9 +2,16 @@
   "name": "fakecord-monorepo",
   "private": true,
   "type": "module",
-  "workspaces": ["apps/*", "packages/fakecord-js", "e2e"],
+  "workspaces": [
+    "apps/*",
+    "packages/fakecord-js",
+    "e2e"
+  ],
   "scripts": {
-    "start": "bun run --cwd apps/server start",
+    "start": "bun run build && bun run --cwd apps/server start",
+    "dev": "bun run --cwd apps/server start & bun run --cwd apps/web dev",
+    "build": "bun run --cwd apps/web build",
+    "prepare": "bun run build",
     "setup": "bun install && cd e2e/py && uv sync",
     "check": "bun run --filter '*' check",
     "test": "bun run test:server && bun run test:helpers && bun run test:e2e",

@@ -1,0 +1,95 @@
+import { useState } from "react";
+import { P } from "@fakecord/server/src/permissions.ts";
+import { as, become, control, openDm } from "./api.ts";
+import { time } from "./markdown.tsx";
+import { can, colorOf, get, type Guild, guildOf, hex, type Member, type MenuItem, nameOf, type Role, set, toast, topRole, type User, useStore } from "./store.ts";
+import { ask, Avatar, confirm, Dialog, openMenu, openModal, Tag } from "./ui.tsx";
+
+export const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("The browser did not allow the copy.", true));
+const reasonField = { name: "reason", label: "Reason", placeholder: "Goes into the audit log", max: 512 };
+
+/** All that you can do with a person. Items that you have no right for are hidden, as in Discord. */
+export function memberMenu(user: User, guild?: Guild): MenuItem[] {
+  const s = get(), m = guild?.members.find((x) => x.user.id === user.id), self = user.id === s.me, path = `/guilds/${guild?.id}/members/${user.id}`;
+  const may = (p: bigint) => !!m && !!guild && can(guild.permissions, p), top = (id: string) => topRole(guild!.members.find((x) => x.user.id === id), guild!, () => true)?.position ?? 0;
+  const above = !!guild && (s.power || (user.id !== guild.owner_id && (guild.owner_id === s.me || top(s.me!) > top(user.id))));
+  const voice = guild?.voice_states.find((v) => v.user_id === user.id), name = nameOf(user, guild);
+  const edit = (body: object) => as("PATCH", path, body);
+  const timeout = (minutes: number) => edit({ communication_disabled_until: minutes ? new Date(Date.now() + minutes * 60_000).toISOString() : null });
+  const muted = !!m?.communication_disabled_until && Date.parse(m.communication_disabled_until) > Date.now();
+  return [
+    { label: "Profile", onClick: () => showProfile(user) },
+    ...(!user.bot && !self ? [{ label: `Act as ${name}`, onClick: () => become(user.id) }] : []),
+    ...(!self ? [{ label: "Message", onClick: () => openDm(user.id) }] : []), "-",
+    ...(m && (self ? may(P.CHANGE_NICKNAME) : may(P.MANAGE_NICKNAMES) && above) ? [{ label: "Change nickname", onClick: () => ask("Change nickname", [{ name: "nick", label: "Nickname", value: m.nick ?? "", max: 32, placeholder: user.username }], "Save", (v) => as("PATCH", self && !s.power ? `/guilds/${guild!.id}/members/@me` : path, { nick: v.nick || null })) }] : []),
+    ...(may(P.MANAGE_ROLES) ? [{
+      label: "Roles", children: guild!.roles.filter((r) => r.id !== guild!.id && !r.managed && (s.power || guild!.owner_id === s.me || r.position < top(s.me!))).sort((a, b) => b.position - a.position).map((r): MenuItem => {
+        const on = m!.roles.includes(r.id);
+        return { label: r.name, color: r.color, checked: on, onClick: () => as(on ? "DELETE" : "PUT", `${path}/roles/${r.id}`) };
+      }).concat([{ label: "Make a new role…", onClick: () => ask("New role", [{ name: "name", label: "Role name", required: true, max: 100 }, { name: "color", label: "Color", type: "color", value: "#99aab5" }], "Create", async (v) => {
+        const r = await as("POST", `/guilds/${guild!.id}/roles`, { name: v.name, color: parseInt(v.color.slice(1), 16) });
+        await as("PUT", `${path}/roles/${r.id}`);
+      }) }]),
+    }] : []), "-",
+    ...(voice ? [
+      ...(may(P.MUTE_MEMBERS) ? [{ label: "Server mute", checked: voice.mute, onClick: () => edit({ mute: !voice.mute }) }] : []),
+      ...(may(P.DEAFEN_MEMBERS) ? [{ label: "Server deafen", checked: voice.deaf, onClick: () => edit({ deaf: !voice.deaf }) }] : []),
+      ...(may(P.MOVE_MEMBERS) ? [{ label: "Move to", children: guild!.channels.filter((c) => c.type === 2 && c.id !== voice.channel_id).map((c) => ({ label: c.name, onClick: () => edit({ channel_id: c.id }) })) }, { label: "Disconnect", danger: true, onClick: () => edit({ channel_id: null }) }] : []),
+    ] : m && !user.bot && !self ? [{ label: "Put in voice channel", children: guild!.channels.filter((c) => c.type === 2).map((c) => ({ label: c.name, onClick: () => control("voice", { user_id: user.id, guild_id: guild!.id, channel_id: c.id }) })) }] : []), "-",
+    ...(!self && above && may(P.MODERATE_MEMBERS) ? [muted ? { label: "Remove timeout", danger: true, onClick: () => timeout(0) } : { label: "Timeout", danger: true, children: ([["60 seconds", 1], ["5 minutes", 5], ["10 minutes", 10], ["1 hour", 60], ["1 day", 1440], ["1 week", 10080]] as const).map(([label, n]) => ({ label, onClick: () => timeout(n) })) }] : []),
+    ...(!self && above && may(P.KICK_MEMBERS) ? [{ label: `Kick ${name}`, danger: true, onClick: () => ask(`Kick ${name}`, [reasonField], "Kick", (v) => as("DELETE", path, undefined, { reason: v.reason }), true, "They can join again.") }] : []),
+    ...(!self && above && may(P.BAN_MEMBERS) ? [{ label: `Ban ${name}`, danger: true, onClick: () => ask(`Ban ${name}`, [reasonField, { name: "s", label: "Delete messages", type: "select", value: "0", options: [["0", "Do not delete"], ["3600", "Last hour"], ["86400", "Last 24 hours"], ["604800", "Last 7 days"]] }], "Ban", (v) => as("PUT", `/guilds/${guild!.id}/bans/${user.id}`, { delete_message_seconds: Number(v.s) }, { reason: v.reason }), true) }] : []),
+    ...(m && guild!.owner_id !== user.id && !user.bot ? [{ label: self ? "Leave server" : `Make ${name} leave`, danger: true, onClick: () => leave(guild!, user) }] : []), "-",
+    { label: "Copy user ID", onClick: () => copy(user.id) },
+  ];
+}
+export const leave = (guild: Guild, user: User) => confirm(`${nameOf(user, guild)} leaves ${guild.name}`, "Bots get the same event as for a real leave.", "Leave", () => control("leave", { guild_id: guild.id, user_id: user.id }));
+
+export function showProfile(user: User, e?: React.MouseEvent): void { e?.stopPropagation(); openModal(<Profile id={user.id} fallback={user} />); }
+function Profile({ id, fallback }: { id: string; fallback: User }) {
+  const s = useStore(), guild = guildOf(s), m = guild?.members.find((x) => x.user.id === id), user = s.server?.users.find((u) => u.id === id) ?? fallback, self = id === s.me;
+  return (
+    <Dialog label={`Profile of ${user.username}`} className="profile">
+      <div className="banner" style={{ background: colorOf(id, guild) ?? "#5865f2" }} />
+      <Avatar user={user} size={80} status={m?.status} />
+      <h2>{nameOf(user, guild)} <Tag user={user} /></h2>
+      <p>{user.username}{m?.activities[0] && <> • {["Playing", "Streaming", "Listening to", "Watching", "", "Competing in"][m.activities[0].type]} {m.activities[0].state && m.activities[0].type === 4 ? m.activities[0].state : m.activities[0].name}</>}</p>
+      {m && guild && <>
+        <h3>Member since</h3><p>{time(Date.parse(m.joined_at), "D")}</p>
+        <h3>Roles</h3><p className="chips">{guild.roles.filter((r) => m.roles.includes(r.id)).sort((a, b) => b.position - a.position).map((r) => <span key={r.id}><i className="dot" style={{ background: r.color ? hex(r.color) : "#99aab5" }} />{r.name}</span>)}{!m.roles.length && "No roles"}</p>
+      </>}
+      <footer>
+        {!self && <button className="button" onClick={() => { set({ modal: null }); void openDm(id); }}>Message</button>}
+        {!self && !user.bot && <button className="button gray" onClick={() => { set({ modal: null }); void become(id); }}>Act as them</button>}
+        <button className="button gray" onClick={(e) => openMenu(e, memberMenu(user, guild))}>More</button>
+      </footer>
+    </Dialog>
+  );
+}
+
+const MAX = 200;
+export function MemberList({ guild }: { guild: Guild }) {
+  const { showMembers } = useStore(), [max, setMax] = useState(MAX);
+  if (!showMembers) return null;
+  const on = guild.members.filter((m) => m.status !== "offline"), off = guild.members.filter((m) => m.status === "offline");
+  const groups = new Map<Role | null, Member[]>();
+  for (const m of on) { const r = topRole(m, guild, (x) => x.hoist) ?? null; groups.set(r, [...(groups.get(r) ?? []), m]); }
+  const byName = (a: Member, b: Member) => nameOf(a.user, guild).localeCompare(nameOf(b.user, guild));
+  const all: [string, string, Member[]][] = [...groups].sort(([a], [b]) => (b?.position ?? -1) - (a?.position ?? -1)).map(([r, list]) => [r?.id ?? "on", r?.name ?? "Online", list.sort(byName)]);
+  if (off.length) all.push(["off", "Offline", off.sort(byName)]);
+  // ponytail: draws 200 rows and a button for more. Use a virtual list if servers with thousands of members feel slow.
+  let left = max;
+  return (
+    <aside className="members" aria-label="Members">
+      {all.map(([key, name, list]) => {
+        const shown = list.slice(0, Math.max(0, left)); left -= list.length;
+        return shown.length > 0 && <section key={key}><h2>{name} — {list.length}</h2>{shown.map((m) => (
+          <button key={m.user.id} className={`person${m.status === "offline" ? " off" : ""}`} onClick={(e) => showProfile(m.user, e)} onContextMenu={(e) => openMenu(e, memberMenu(m.user, guild))}>
+            <Avatar user={m.user} status={m.status} />
+            <span><b style={{ color: colorOf(m.user.id, guild) }}>{nameOf(m.user, guild)}</b><Tag user={m.user} />{m.activities[0] && <small>{["Playing", "Streaming", "Listening to", "Watching", "", "Competing in"][m.activities[0].type]} {m.activities[0].type === 4 ? m.activities[0].state : m.activities[0].name}</small>}</span>
+          </button>))}</section>;
+      })}
+      {left < 0 && <button className="plain" onClick={() => setMax(max + MAX * 5)}>Show more members</button>}
+    </aside>
+  );
+}
