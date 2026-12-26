@@ -257,3 +257,182 @@ test("a template copies roles and channels into a new server", async () => {
   await ok("DELETE", `/guilds/${g}/templates/${t.code}`);
   expect((await s.api("GET", `/guilds/templates/${t.code}`)).body.code).toBe(10057);
 });
+
+// ---- Scheduled events ----
+const later = (hours: number) => new Date(Date.now() + hours * 3600_000).toISOString();
+test("scheduled event: make, interest, start, end, delete", async () => {
+  const c = await bot(), path = `/guilds/${g}/scheduled-events`;
+  const e = await ok("POST", path, { name: "Party", privacy_level: 2, entity_type: 3, scheduled_start_time: later(1), scheduled_end_time: later(2), entity_metadata: { location: "Park" } });
+  expect(e).toMatchObject({ status: 1, entity_metadata: { location: "Park" }, creator_id: BOT, channel_id: null });
+  expect((await c.event("GUILD_SCHEDULED_EVENT_CREATE")).d.id).toBe(e.id);
+  await control("/event/interest", { user_id: bob, event_id: e.id });
+  expect((await c.event("GUILD_SCHEDULED_EVENT_USER_ADD")).d).toMatchObject({ guild_scheduled_event_id: e.id, user_id: bob, guild_id: g });
+  expect((await ok("GET", `${path}/${e.id}?with_user_count=true`)).user_count).toBe(1);
+  expect((await ok("GET", `${path}/${e.id}/users?with_member=true`))[0].member.user.id).toBe(bob);
+  await control("/event/interest", { user_id: bob, event_id: e.id, on: false });
+  await c.event("GUILD_SCHEDULED_EVENT_USER_REMOVE");
+  expect((await ok("PATCH", `${path}/${e.id}`, { status: 2 })).status).toBe(2);
+  expect((await s.api("PATCH", `${path}/${e.id}`, { status: 1 })).status).toBe(400);
+  s.world.tick(Date.now() + 3 * 3600_000);
+  expect((await c.wait((p) => p.t === "GUILD_SCHEDULED_EVENT_UPDATE" && p.d.status === 3)).d.id).toBe(e.id);
+  await ok("DELETE", `${path}/${e.id}`);
+  await c.event("GUILD_SCHEDULED_EVENT_DELETE");
+  expect(await ok("GET", path)).toEqual([]);
+  expect((await s.api("POST", path, { name: "x", privacy_level: 2, entity_type: 3, scheduled_start_time: later(1) })).status).toBe(400);
+  c.ws.close();
+});
+
+test("an event that repeats can skip one day", async () => {
+  const voice = s.world.channelsOf(g).find((x) => x.type === 2)!.id, path = `/guilds/${g}/scheduled-events`, start = later(24);
+  const e = await ok("POST", path, { name: "Weekly", privacy_level: 2, entity_type: 2, channel_id: voice, scheduled_start_time: start, recurrence_rule: { start, frequency: 2, interval: 1, by_weekday: [1] } });
+  const x = await ok("POST", `${path}/${e.id}/exceptions`, { original_scheduled_start_time: later(24 * 8), is_canceled: true });
+  expect((await ok("GET", `${path}/${e.id}`)).guild_scheduled_event_exceptions[0].event_exception_id).toBe(x.event_exception_id);
+  expect((await ok("PATCH", `${path}/${e.id}/exceptions/${x.event_exception_id}`, { is_canceled: false })).is_canceled).toBe(false);
+  await control("/event/interest", { user_id: bob, event_id: e.id, exception_id: x.event_exception_id });
+  expect((await ok("GET", `${path}/${e.id}/${x.event_exception_id}/users`)).length).toBe(1);
+  expect(await ok("GET", `${path}/${e.id}/users/counts?guild_scheduled_event_exception_ids=${x.event_exception_id}`)).toEqual({ guild_scheduled_event_count: 0, guild_scheduled_event_exception_counts: { [x.event_exception_id]: 1 } });
+  await ok("DELETE", `${path}/${e.id}/exceptions/${x.event_exception_id}`);
+});
+
+// ---- Automatic moderation ----
+const RULES = () => `/guilds/${g}/auto-moderation/rules`;
+test("automod blocks a word, warns in a channel, times out, and tells the bot", async () => {
+  const c = await bot(), alerts = s.world.channelsOf(g).find((x) => x.name === "bot-commands")!.id;
+  const rule = await ok("POST", RULES(), { name: "Words", event_type: 1, trigger_type: 1, enabled: true, trigger_metadata: { keyword_filter: ["bad", "ev*"], regex_patterns: ["x{3,}"], allow_list: ["even"] },
+    actions: [{ type: 1, metadata: { custom_message: "No!" } }, { type: 2, metadata: { channel_id: alerts } }, { type: 3, metadata: { duration_seconds: 60 } }] });
+  await c.event("AUTO_MODERATION_RULE_CREATE");
+  expect((await as(bob, "POST", `/channels/${ch}/messages`, { content: "badge even" })).status).toBe(200);
+  expect((await as(bob, "POST", `/channels/${ch}/messages`, { content: "so BAD" })).body.code).toBe(200000);
+  const hits = async (n: number) => { await c.wait(() => c.got.filter((p) => p.t === "AUTO_MODERATION_ACTION_EXECUTION").length >= n); return c.got.filter((p) => p.t === "AUTO_MODERATION_ACTION_EXECUTION").map((p) => p.d); };
+  const all = await hits(3);
+  expect(all.map((d) => d.action.type)).toEqual([1, 2, 3]);
+  expect(all[0]).toMatchObject({ rule_id: rule.id, rule_trigger_type: 1, user_id: bob, channel_id: ch, content: "so BAD", matched_keyword: "bad", matched_content: "BAD" });
+  expect((await ok("GET", `/channels/${alerts}/messages?limit=1`))[0]).toMatchObject({ type: 24, author: { id: bob }, embeds: [{ type: "auto_moderation_message", description: "so BAD" }] });
+  expect(s.world.member(g, bob)!.timeout_until).not.toBeNull();
+  // The owner is free of the rules.
+  expect((await as(you, "POST", `/channels/${ch}/messages`, { content: "bad" })).status).toBe(200);
+  const charlie = s.userId("charlie");
+  expect((await as(charlie, "POST", `/channels/${ch}/messages`, { content: "evil" })).status).toBe(400);
+  await as("system", "PATCH", `/guilds/${g}/members/${charlie}`, { communication_disabled_until: null });
+  expect((await as(charlie, "POST", `/channels/${ch}/messages`, { content: "xxxx" })).status).toBe(400);
+  await as("system", "PATCH", `/guilds/${g}/members/${charlie}`, { communication_disabled_until: null });
+  expect((await ok("PATCH", `${RULES()}/${rule.id}`, { exempt_channels: [ch] })).exempt_channels).toEqual([ch]);
+  expect((await as(charlie, "POST", `/channels/${ch}/messages`, { content: "bad" })).status).toBe(200);
+  expect((await ok("GET", RULES())).length).toBe(1);
+  await ok("DELETE", `${RULES()}/${rule.id}`);
+  await c.event("AUTO_MODERATION_RULE_DELETE");
+  expect((await s.api("GET", `${RULES()}/${rule.id}`)).status).toBe(404);
+  c.ws.close();
+});
+
+test("automod: mentions, word lists, repeated text and names", async () => {
+  const block = [{ type: 1, metadata: {} }], write = async (content: string) => (await as(bob, "POST", `/channels/${ch}/messages`, { content })).status;
+  await ok("POST", RULES(), { name: "Pings", event_type: 1, trigger_type: 5, enabled: true, trigger_metadata: { mention_total_limit: 1 }, actions: block });
+  expect([await write(`<@${you}>`), await write(`<@${you}> <@${BOT}>`)]).toEqual([200, 400]);
+  await ok("POST", RULES(), { name: "List", event_type: 1, trigger_type: 4, enabled: true, trigger_metadata: { presets: [1] }, actions: block });
+  expect(await write("oh shit")).toBe(400);
+  await ok("POST", RULES(), { name: "Spam", event_type: 1, trigger_type: 3, enabled: true, actions: block });
+  const got = [];
+  for (let i = 0; i < 5; i++) got.push(await write("buy now"));
+  expect(got).toEqual([200, 200, 200, 200, 400]);
+  await ok("POST", RULES(), { name: "Names", event_type: 2, trigger_type: 6, enabled: true, trigger_metadata: { keyword_filter: ["*admin*"] }, actions: [{ type: 4 }] });
+  await as(bob, "PATCH", `/guilds/${g}/members/@me`, { nick: "xAdminx" });
+  expect([(await ok("GET", `/guilds/${g}/members/${bob}`)).flags & 128, await write("hello")]).toEqual([128, 403]);
+  await as("system", "PATCH", `/guilds/${g}/members/${bob}`, { nick: "bob" });
+  expect(await write("hello")).toBe(200);
+  expect((await s.api("POST", RULES(), { name: "R", event_type: 1, trigger_type: 1, trigger_metadata: { regex_patterns: ["("] }, actions: block })).status).toBe(400);
+});
+
+// ---- Community settings ----
+test("welcome screen, onboarding, widget, preview and safety actions", async () => {
+  expect((await as(bob, "GET", `/guilds/${g}/welcome-screen`)).body.code).toBe(10069);
+  expect(await ok("PATCH", `/guilds/${g}/welcome-screen`, { enabled: true, description: "Hi", welcome_channels: [{ channel_id: ch, description: "Talk", emoji_name: "👋" }] })).toEqual({ description: "Hi", welcome_channels: [{ channel_id: ch, description: "Talk", emoji_id: null, emoji_name: "👋" }] });
+  expect((await ok("GET", `/guilds/${g}`)).features).toContain("WELCOME_SCREEN_ENABLED");
+
+  const role = s.world.rolesOf(g).find((r) => r.name === "Member")!.id;
+  const o = await ok("PUT", `/guilds/${g}/onboarding`, { enabled: true, mode: 0, default_channel_ids: [ch], prompts: [{ id: "0", title: "Who?", options: [{ title: "Player", role_ids: [role], channel_ids: [], emoji_name: "🎮" }], single_select: true, required: false, in_onboarding: true, type: 0 }] });
+  expect((await ok("GET", `/guilds/${g}/onboarding`)).prompts).toEqual(o.prompts);
+  await control("/onboarding", { user_id: bob, guild_id: g, option_ids: [o.prompts[0].options[0].id] });
+  expect(s.world.member(g, bob)!.roles).toEqual([role]);
+
+  expect((await fetch(`${s.url}/api/v10/guilds/${g}/widget.json`)).status).toBe(403);
+  expect(await ok("PATCH", `/guilds/${g}/widget`, { enabled: true, channel_id: ch })).toEqual({ enabled: true, channel_id: ch });
+  expect(await ok("GET", `/guilds/${g}/widget`)).toEqual({ enabled: true, channel_id: ch });
+  const w = await ok("GET", `/guilds/${g}/widget.json`);
+  expect(w).toMatchObject({ id: g, name: "Test Server", presence_count: 4 });
+  expect(w.instant_invite).toContain("/invite/");
+  expect((await fetch(`${s.url}/api/v10/guilds/${g}/widget.png`)).headers.get("content-type")).toBe("image/png");
+  expect((await ok("GET", `/guilds/${g}/preview`)).approximate_member_count).toBe(5);
+
+  const i = await ok("POST", `/channels/${ch}/invites`, { unique: true });
+  expect((await ok("PUT", `/guilds/${g}/incident-actions`, { invites_disabled_until: later(1) })).dms_disabled_until).toBe(null);
+  expect((await control("/join", { invite: i.code, username: "late" })).status).toBe(403);
+  await ok("PUT", `/guilds/${g}/incident-actions`, { invites_disabled_until: null });
+  expect((await control("/join", { invite: i.code, username: "late" })).status).toBe(200);
+  expect((await s.api("GET", `/guilds/${g}/new-member-welcome`)).status).toBe(204);
+});
+
+test("a server can turn on Community", async () => {
+  expect((await s.api("PATCH", `/guilds/${g}`, { features: ["COMMUNITY"] })).status).toBe(400);
+  expect((await ok("PATCH", `/guilds/${g}`, { features: ["COMMUNITY"], rules_channel_id: ch, public_updates_channel_id: ch })).features).toContain("COMMUNITY");
+  expect((await ok("PATCH", `/guilds/${g}`, { features: [] })).features).not.toContain("COMMUNITY");
+});
+
+test("integrations are the bots of a server, and removing one kicks the bot", async () => {
+  const c = await bot(), other = (await control("/app", { name: "helper" })).body.id;
+  expect((await c.wait((p) => p.t === "INTEGRATION_CREATE" && p.d.application.id === other)).d.guild_id).toBe(g);
+  await c.event("GUILD_INTEGRATIONS_UPDATE");
+  const list = await ok("GET", `/guilds/${g}/integrations`);
+  expect(list.map((x: any) => x.application.id).sort()).toEqual([BOT, other].sort());
+  await ok("DELETE", `/guilds/${g}/integrations/${list.find((x: any) => x.application.id === other).id}`);
+  expect((await c.event("INTEGRATION_DELETE")).d.application_id).toBe(other);
+  expect(s.world.member(g, other)).toBeUndefined();
+  c.ws.close();
+});
+
+test("message search", async () => {
+  const a = await ok("POST", `/channels/${ch}/messages`, { content: "red apple https://example.com/x" });
+  await as(bob, "POST", `/channels/${ch}/messages`, { content: "green apple" });
+  await ok("PUT", `/channels/${ch}/messages/${a.id}/reactions/${encodeURIComponent("🍎")}/@me`);
+  const find = async (q: string) => (await ok("GET", `/guilds/${g}/messages/search?${q}`));
+  expect((await find("content=apple")).total_results).toBe(2);
+  expect((await find("content=apple&has=link")).messages[0][0].id).toBe(a.id);
+  expect((await find(`content=apple&author_id=${bob}`)).total_results).toBe(1);
+  expect((await find("content=apple&author_type=-bot&limit=1")).total_results).toBe(1);
+});
+
+test("requests to join", async () => {
+  const id = (await control("/join-request", { guild_id: g, username: "guest", answers: { "Why?": "Fun" } })).body.id;
+  const l = await ok("GET", `/guilds/${g}/requests?status=SUBMITTED`);
+  expect(l.guild_join_requests[0]).toMatchObject({ id, application_status: "SUBMITTED", form_responses: [{ label: "Why?", response: "Fun" }] });
+  expect((await ok("PATCH", `/guilds/${g}/requests/${id}`, { action: "APPROVED" })).application_status).toBe("APPROVED");
+  expect(s.world.member(g, l.guild_join_requests[0].user_id)).toBeDefined();
+});
+
+// ---- Things that must stay secret ----
+test("nobody reaches a private message of another person by a thread, a reply, a reaction or a forward", async () => {
+  const c = await bot();
+  await ok("POST", `/applications/${BOT}/commands`, { name: "secret", description: "x" });
+  const cmd = (await ok("GET", `/applications/${BOT}/commands`))[0].id;
+  void control("/interaction", { user_id: bob, channel_id: ch, type: 2, app_id: BOT, command_id: cmd });
+  const i = (await c.event("INTERACTION_CREATE")).d;
+  await say(`/interactions/${i.id}/${i.token}/callback`, { type: 4, data: { content: "for bob only", flags: 64 } });
+  const m = [...s.world.messages.values()].find((x) => x.ephemeral_to)!, alice = s.userId("alice");
+  expect((await as(alice, "POST", `/channels/${ch}/messages/${m.id}/threads`, { name: "leak" })).status).toBe(404);
+  expect((await as(alice, "POST", `/channels/${ch}/messages`, { content: "r", message_reference: { message_id: m.id } })).status).toBe(400);
+  expect((await as(alice, "PUT", `/channels/${ch}/messages/${m.id}/reactions/${encodeURIComponent("👍")}/@me`)).status).toBe(404);
+  expect((await as(you, "PUT", `/channels/${ch}/messages/pins/${m.id}`)).status).toBe(404);
+  expect((await as(alice, "POST", `/channels/${ch}/messages`, { message_reference: { type: 1, channel_id: ch, message_id: m.id } })).status).toBe(404);
+  c.ws.close();
+});
+
+test("the audit log shows no webhook token, and an invite cannot give a role above your own", async () => {
+  const h = (await as(you, "POST", `/channels/${ch}/webhooks`, { name: "W" })).body;
+  const log = await as(you, "GET", `/guilds/${g}/audit-logs`);
+  expect(log.body.webhooks[0].id).toBe(h.id);
+  expect(JSON.stringify(log.body)).not.toContain(h.token);
+  const mod = s.world.rolesOf(g).find((r) => r.name === "Moderator")!, low = s.world.rolesOf(g).find((r) => r.name === "Member")!;
+  await as("system", "PATCH", `/guilds/${g}/roles/${low.id}`, { permissions: String(1n << 28n) });
+  await as("system", "PUT", `/guilds/${g}/members/${bob}/roles/${low.id}`);
+  expect((await as(bob, "POST", `/channels/${ch}/invites`, { role_ids: [mod.id] })).body.code).toBe(50013);
+});

@@ -157,6 +157,8 @@ export class Gateway {
     if (need && !(intents & need) && !(aboutSelf && e.t === "GUILD_MEMBER_UPDATE")) return skip(`missing intent ${intentName(need)}`);
     if (c && !(this.world.permissions(app.id, e.guild_id, c) & P.VIEW_CHANNEL)) return skip("bot cannot see this channel");
     if (e.t === "GUILD_AUDIT_LOG_ENTRY_CREATE" && !(this.world.permissions(app.id, e.guild_id) & P.VIEW_AUDIT_LOG)) return skip("bot cannot see the audit log");
+    if (e.t.startsWith("AUTO_MODERATION_") && !(this.world.permissions(app.id, e.guild_id) & P.MANAGE_GUILD)) return skip("bot does not have the permission MANAGE_GUILD");
+    if (e.t.startsWith("INVITE_") && !(this.world.permissions(app.id, e.guild_id, c) & P.MANAGE_CHANNELS)) return skip("bot does not have the permission MANAGE_CHANNELS");
     let d = e.d;
     if (e.t === "GUILD_CREATE") {
       const g = this.world.guilds.get(e.guild_id!);
@@ -166,6 +168,8 @@ export class Gateway {
       d = wire.channel(this.world, c, app.id);
     } else if (e.t === "MESSAGE_CREATE" || e.t === "MESSAGE_UPDATE") {
       d = wire.redact(d, app.id, !!(intents & I.MESSAGE_CONTENT), e.guild_id === null);
+    } else if (e.t === "AUTO_MODERATION_ACTION_EXECUTION" && !(intents & I.MESSAGE_CONTENT)) {
+      d = { ...d, content: "", matched_content: d.matched_content === null ? null : "" };
     } else if (e.t === "THREAD_CREATE" || e.t === "THREAD_UPDATE") {
       d = { ...d, ...(c ? wire.channel(this.world, c, app.id) : {}) };
     } else if (e.t === "THREAD_MEMBERS_UPDATE" && !(intents & I.GUILD_MEMBERS)) {

@@ -1,4 +1,5 @@
 // Turns our records into the JSON shapes of Discord API v10.
+import { eventsOf, scheduledEvent } from "./features/scheduled.ts";
 import { P } from "./permissions.ts";
 import type { World } from "./world.ts";
 import type {
@@ -17,7 +18,7 @@ export const selfUser = (u: User) => ({
 
 export const memberOnly = (m: Member) => ({
   nick: m.nick, avatar: null, banner: null, roles: m.roles, joined_at: m.joined_at, premium_since: null,
-  flags: 0, pending: false, communication_disabled_until: m.timeout_until,
+  flags: (m.onboarded ? 2 | 8 : 0) | (m.quarantined ? 128 : 0), pending: false, communication_disabled_until: m.timeout_until,
 });
 
 export const member = (w: World, m: Member) => {
@@ -97,15 +98,18 @@ export const DEFAULT_SETTINGS: GuildSettings = {
 };
 
 /** What the server can do. Bots look at this list before they use some calls. */
-const features = (_w: World, g: Guild): string[] => [...(g.vanity ? ["VANITY_URL"] : [])];
+const features = (w: World, g: Guild): string[] => {
+  const c = g.community ?? {};
+  return [...new Set([...(c.features ?? []), ...(c.features?.includes("COMMUNITY") ? ["NEWS"] : []), ...(g.vanity ? ["VANITY_URL"] : []), ...(c.welcome_screen?.enabled ? ["WELCOME_SCREEN_ENABLED"] : []), ...([...w.rules.values()].some((r) => r.guild_id === g.id) ? ["AUTO_MODERATION"] : [])])];
+};
 
 export const guild = (w: World, g: Guild) => ({
   id: g.id, name: g.name, icon: g.icon ?? null, home_header: null, splash: null, discovery_splash: null, owner_id: g.owner_id,
   roles: w.rolesOf(g.id).map(role), emojis: [...w.emojis.values()].filter((e) => e.guild_id === g.id).map((e) => guildEmoji(w, e)), stickers: [...w.stickers.values()].filter((s) => s.guild_id === g.id).map((s) => guildSticker(w, s)), features: features(w, g), mfa_level: 0, application_id: null,
   system_channel_id: g.system_channel_id, max_members: 500000, max_presences: null, max_video_channel_users: 25,
   max_stage_video_channel_users: 50, vanity_url_code: g.vanity?.code ?? null, banner: null, premium_tier: 0, premium_subscription_count: 0,
-  safety_alerts_channel_id: null, nsfw_level: 0, nsfw: false, widget_enabled: false, widget_channel_id: null, region: "deprecated",
-  incidents_data: null, ...DEFAULT_SETTINGS, ...g.settings,
+  safety_alerts_channel_id: null, nsfw_level: 0, nsfw: false, widget_enabled: g.community?.widget?.enabled ?? false, widget_channel_id: g.community?.widget?.channel_id ?? null, region: "deprecated",
+  incidents_data: g.community?.incidents ? { ...g.community.incidents, dm_spam_detected_at: null, raid_detected_at: null } : null, ...DEFAULT_SETTINGS, ...g.settings,
 });
 
 export const presence = (w: World, guildId: ID, userId: ID) => {
@@ -127,7 +131,7 @@ export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean, 
     threads: w.threadsOf(g.id).filter((t) => !t.thread!.archived && w.permissions(appId, g.id, t) & P.VIEW_CHANNEL).map((t) => channel(w, t, appId)),
     presences: presences ? members.filter((m) => w.presence(m.user_id).status !== "offline").map((m) => presence(w, g.id, m.user_id)) : [],
     voice_states: [...w.voice.values()].filter((v) => v.guild_id === g.id).map((v) => { const { guild_id: _, member: __, ...rest } = voiceState(w, v, v.channel_id); return rest; }),
-    stage_instances: [], guild_scheduled_events: [], soundboard_sounds: [],
+    stage_instances: [], guild_scheduled_events: eventsOf(w, g.id).filter((e) => !e.channel_id || w.permissions(appId, g.id, w.channels.get(e.channel_id)) & P.VIEW_CHANNEL).map((e) => scheduledEvent(w, e, true)), soundboard_sounds: [],
   };
 };
 
@@ -223,6 +227,7 @@ export const redact = (msg: any, appId: ID, hasContentIntent: boolean, isDm = fa
   if (hasContentIntent || isDm || msg.author.id === appId || msg.mentions.some((u: any) => u.id === appId)) return msg;
   const out = { ...msg, content: "", embeds: [], components: [], attachments: [] };
   delete out.poll;
+  if (out.message_snapshots) out.message_snapshots = out.message_snapshots.map(({ message: m }: any) => ({ message: { ...m, content: "", embeds: [], components: [], attachments: [] } }));
   if (out.referenced_message) out.referenced_message = redact(out.referenced_message, appId, false);
   return out;
 };

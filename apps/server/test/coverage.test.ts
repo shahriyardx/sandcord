@@ -5,9 +5,8 @@ import { routes } from "./spec.ts";
 
 /** Calls that later versions bring. Remove a line when its version is done. */
 const later = [
-  /webhook|invite|thread|emoji|sticker|poll|scheduled-event|auto-moderation|integration|template|welcome-screen|onboarding|widget|preview|vanity|new-member|incident|insight/,
-  /soundboard|stage-instance|\/voice\/regions|\/send-soundboard/, /lobb|entitlement|sku|subscription|role-connection|activity|partner-sdk|\/oauth2\/(?!applications)|attachments|connections/,
-  /\/followers|\/recipients|\/users\/@me\/guilds\/.*\/member|\/crosspost|\/messages\/search|join-request|\/requests|\/applications\/\{application_id\}\/(?!commands)|\/channels\/\{channel_id\}\/(users|tags)/,
+  /soundboard|stage-instance|\/voice\/regions/,
+  /lobb|entitlement|sku|subscription|role-connection|activity|partner-sdk|\/oauth2\/(?!applications)|attachment|connections|target-users|insight/, /\/users\/@me\/guilds\/.*\/member/,
 ];
 
 test("no promised call is missing", async () => {

@@ -1,8 +1,11 @@
 import { Hono, type Context } from "hono";
 import { checkCommand, permissionsOf } from "./commands.ts";
+import { automod } from "./features/automod.ts";
+import { community } from "./features/community.ts";
 import { expressions } from "./features/expressions.ts";
 import { invites } from "./features/invites.ts";
 import { polls } from "./features/polls.ts";
+import { scheduled } from "./features/scheduled.ts";
 import { threads } from "./features/threads.ts";
 import { webhooks } from "./features/webhooks.ts";
 import { botIdFromToken, isId, newId, parseJson } from "./ids.ts";
@@ -108,7 +111,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     const bucket = `${c.req.method} ${path.replace(/\/\d{17,20}/g, (id) => (n++ ? "/:id" : id))}`;
     if (path !== "/gateway") try {
       // These addresses hold their own secret, so libraries send no bot token.
-      if (/^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)/.test(path)) c.set("actor", "0");
+      if (/^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)|^\/guilds\/\d+\/widget\.(json|png)$/.test(path)) c.set("actor", "0");
       else if (as) c.set("actor", as === "system" ? SYSTEM : world.requireUser(as).id);
       else {
         const id = botIdFromToken((c.req.header("authorization") ?? "").replace(/^Bot /, ""));
@@ -442,7 +445,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.delete(`${msgs}/:message`, (c) => { world.deleteMessage(me(c), c.req.param("channel"), c.req.param("message")); return none(); });
 
   const kit: Kit = { world, interactions, me, self, appOf, ownApp, guildOf, target, show };
-  for (const mount of [threads, expressions, polls, webhooks, invites]) mount(r, kit);
+  for (const mount of [threads, expressions, polls, webhooks, invites, scheduled, automod, community]) mount(r, kit);
 
   // ---- Reactions ----
   const reactions = `${msgs}/:message/reactions`;

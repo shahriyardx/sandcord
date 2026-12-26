@@ -34,6 +34,8 @@ export interface GuildSettings {
 export interface Guild { id: ID; name: string; owner_id: ID; system_channel_id: ID | null; icon?: string | null; settings?: Partial<GuildSettings>;
   /** The short address of the server. */
   vanity?: { code: string; uses: number };
+  /** Settings that few servers use, in Discord's own format. */
+  community?: { features?: string[]; welcome_screen?: any; onboarding?: any; widget?: { enabled: boolean; channel_id: ID | null }; incidents?: { invites_disabled_until: string | null; dms_disabled_until: string | null }; home?: any };
 }
 export interface Role {
   id: ID; guild_id: ID; name: string; color: number; hoist: boolean; mentionable: boolean;
@@ -66,6 +68,18 @@ export interface Invite {
   code: string; guild_id: ID; channel_id: ID; inviter_id: ID; max_age: number; max_uses: number; temporary: boolean; uses: number; created_at: string; role_ids: ID[];
   target_type?: number; target_user_id?: ID; target_app_id?: ID;
 }
+/** Status: 1 planned, 2 now, 3 done, 4 canceled. Entity type: 1 stage, 2 voice, 3 another place. */
+export interface ScheduledEvent {
+  id: ID; guild_id: ID; name: string; description: string | null; channel_id: ID | null; creator_id: ID; image: string | null; start: string; end: string | null; status: number; entity_type: number; location: string | null;
+  recurrence_rule: unknown; exceptions: { id: ID; start: string | null; end: string | null; is_canceled: boolean }[]; users: ID[]; exception_users: Record<ID, ID[]>;
+}
+/** Trigger: 1 words, 3 spam, 4 word lists, 5 mentions, 6 names. Action: 1 block, 2 alert, 3 timeout, 4 quarantine. */
+export interface AutomodRule {
+  id: ID; guild_id: ID; creator_id: ID; name: string; event_type: number; trigger_type: number; enabled: boolean; exempt_roles: ID[]; exempt_channels: ID[];
+  trigger_metadata: { keyword_filter?: string[]; regex_patterns?: string[]; allow_list?: string[]; presets?: number[]; mention_total_limit?: number; mention_raid_protection_enabled?: boolean };
+  actions: { type: number; metadata: { custom_message?: string; channel_id?: ID; duration_seconds?: number } }[];
+}
+export interface JoinRequest { id: ID; guild_id: ID; user_id: ID; created_at: string; reviewed_at: string | null; status: "SUBMITTED" | "APPROVED" | "REJECTED"; reason: string | null; answers: Record<string, string>; actor_id: ID | null }
 export interface Template { code: string; guild_id: ID; name: string; description: string | null; usage_count: number; creator_id: ID; created_at: string; updated_at: string; data: unknown }
 export interface Poll {
   question: { text: string }; answers: { answer_id: number; poll_media: { text?: string; emoji?: { id: ID | null; name: string | null; animated?: boolean } } }[];
@@ -75,6 +89,8 @@ export interface Poll {
 export interface GuildChannel extends Channel { guild_id: ID }
 export interface Member {
   guild_id: ID; user_id: ID; nick: string | null; roles: ID[]; joined_at: string; timeout_until: string | null;
+  /** Automod stopped this person because of the name. */
+  quarantined?: boolean; onboarded?: boolean;
 }
 export interface Ban { guild_id: ID; user_id: ID; reason: string | null }
 export interface Attachment {

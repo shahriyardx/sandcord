@@ -7,8 +7,8 @@ import { isId, newId } from "./ids.ts";
 import { ALL, computePermissions, DEFAULT_EVERYONE, DM_PERMISSIONS, isAbove, P } from "./permissions.ts";
 import { Table } from "./store.ts";
 import {
-  ApiError, type App, type Attachment, type AuditEntry, type Ban, type Channel, type Guild, type GuildSettings, type ID, type Member,
-  type Message, type Overwrite, type Presence, type Emoji, type Invite, type Role, type Sticker, type Template, type ThreadMember, type Upload, type Webhook, type User, type VoiceState, type WorldEvent,
+  ApiError, type App, type AutomodRule, type Attachment, type AuditEntry, type Ban, type Channel, type Guild, type GuildSettings, type ID, type Member,
+  type Message, type Overwrite, type Presence, type Emoji, type Invite, type JoinRequest, type Role, type ScheduledEvent, type Sticker, type Template, type ThreadMember, type Upload, type Webhook, type User, type VoiceState, type WorldEvent,
 } from "./types.ts";
 import * as wire from "./wire.ts";
 
@@ -16,6 +16,9 @@ import { archiveOld, deleteThread, editThread, isHidden, noteThreadPost, THREADS
 import { endPolls, newPoll } from "./features/polls.ts";
 import { endInvites } from "./features/invites.ts";
 import { webhook } from "./features/webhooks.ts";
+import { moderate, moderateName } from "./features/automod.ts";
+import { integrationChanged } from "./features/community.ts";
+import { runEvents, scheduledEvent } from "./features/scheduled.ts";
 import { findEmoji } from "./features/expressions.ts";
 
 export { invalidForm } from "./embeds.ts";
@@ -37,6 +40,8 @@ export const missingAccess = () => new ApiError(403, 50001, "Missing Access");
 export const missingPermissions = () => new ApiError(403, 50013, "Missing Permissions");
 const TWO_WEEKS = 14 * 86400_000;
 const TEXT_TYPES = [0, 5], FORUMS = [15, 16], CHANNEL_TYPES = [0, 2, 4, 5, 13, 15, 16];
+/** Features that a server can turn on and off by itself. */
+const MAY_SWITCH = ["COMMUNITY", "DISCOVERABLE", "INVITES_DISABLED", "RAID_ALERTS_DISABLED"];
 /** The bits of `flags` that a new message can ask for. */
 const MAY_SET = 4 | 4096 | 8192 | V2;
 
@@ -63,6 +68,7 @@ export class World {
   users: Table<User>; apps: Table<App>; guilds: Table<Guild>; roles: Table<Role>; channels: Table<Channel>;
   members: Table<Member>; bans: Table<Ban>; messages: Table<Message>; audit: Table<AuditEntry>; files: Files;
   threadMembers: Table<ThreadMember>; emojis: Table<Emoji>; stickers: Table<Sticker>; webhooks: Table<Webhook>; invites: Table<Invite>; templates: Table<Template>;
+  events: Table<ScheduledEvent>; rules: Table<AutomodRule>; requests: Table<JoinRequest>;
   /** Voice and presence are live state. They start empty after a restart, as on Discord. */
   voice = new Map<string, VoiceState>();
   presences = new Map<ID, Presence>();
@@ -84,6 +90,7 @@ export class World {
     this.audit = new Table(db, "audit"); this.files = new Files(db);
     this.threadMembers = new Table(db, "thread_member"); this.emojis = new Table(db, "emoji"); this.stickers = new Table(db, "sticker");
     this.webhooks = new Table(db, "webhook"); this.invites = new Table(db, "invite"); this.templates = new Table(db, "template");
+    this.events = new Table(db, "scheduled_event"); this.rules = new Table(db, "automod_rule"); this.requests = new Table(db, "join_request");
     if (this.users.size === 0) this.seed();
   }
 
@@ -171,14 +178,14 @@ export class World {
   topRole(m: Member): Role {
     return this.rolesOf(m.guild_id).filter((r) => r.id === m.guild_id || m.roles.includes(r.id)).reduce((a, b) => (isAbove(b, a) ? b : a));
   }
-  #requireAboveRole(actor: Actor, role: Role) {
+  requireAboveRole(actor: Actor, role: Role) {
     if (actor === SYSTEM || this.guilds.get(role.guild_id)!.owner_id === actor) return;
     if (!isAbove(this.topRole(this.member(role.guild_id, actor)!), role)) throw missingPermissions();
   }
   requireAboveMember(actor: Actor, target: Member) {
     if (actor === SYSTEM) return;
     if (this.guilds.get(target.guild_id)!.owner_id === target.user_id) throw missingPermissions();
-    this.#requireAboveRole(actor, this.topRole(target));
+    this.requireAboveRole(actor, this.topRole(target));
   }
 
   writeAudit(guildId: ID, actor: Actor, action_type: number, target_id: ID | null, more: Pick<AuditEntry, "changes" | "options"> = {}) {
@@ -208,7 +215,7 @@ export class World {
     if (patch.avatar !== undefined) u.avatar = this.files.putImage("avatars", id, patch.avatar);
     this.users.set(id, u);
     if (u.bot) this.emit({ t: "USER_UPDATE", guild_id: null, only_app: id, d: wire.selfUser(u) });
-    for (const g of this.guildsOf(id)) this.#emitMember(this.member(g.id, id)!);
+    for (const g of this.guildsOf(id)) { this.emitMember(this.member(g.id, id)!); integrationChanged(this, g.id, id, "UPDATE"); moderateName(this, g.id, id); }
     return u;
   }
 
@@ -292,6 +299,11 @@ export class World {
     if (patch.description !== undefined) set.description = patch.description === null ? null : str(patch.description, "description", 0, 300);
     if (patch.preferred_locale !== undefined) set.preferred_locale = String(patch.preferred_locale ?? "en-US");
     if (patch.premium_progress_bar_enabled !== undefined) set.premium_progress_bar_enabled = patch.premium_progress_bar_enabled === true;
+    if (patch.features !== undefined) {
+      const on = Array.isArray(patch.features) ? patch.features.filter((x: unknown) => MAY_SWITCH.includes(String(x))) as string[] : [], now = { ...this.settings(old), ...set };
+      if (on.includes("COMMUNITY") && !(now.rules_channel_id && now.public_updates_channel_id)) throw invalidForm("rules_channel_id", "BASE_TYPE_REQUIRED", "A Community server needs a rules channel and an updates channel.");
+      g.community = { ...g.community, features: on };
+    }
     this.guilds.set(id, g);
     this.emit({ t: "GUILD_UPDATE", guild_id: id, d: wire.guild(this, g) });
     this.writeAudit(id, actor, 1, id, { changes: [...diff(old, g, ["name", "icon", "owner_id", "system_channel_id"]), ...diff(this.settings(old), set, Object.keys(set))] });
@@ -307,7 +319,7 @@ export class World {
     for (const [k, m] of [...this.threadMembers]) if (channels.has(m.thread_id)) this.threadMembers.delete(k);
     for (const m of [...this.messages.values()]) if (channels.has(m.channel_id)) this.forget(m);
     for (const c of channels) this.channels.delete(c);
-    for (const table of [this.roles, this.members, this.bans, this.audit, this.emojis, this.stickers, this.webhooks, this.invites, this.templates] as Table<{ guild_id: ID }>[])
+    for (const table of [this.roles, this.members, this.bans, this.audit, this.emojis, this.stickers, this.webhooks, this.invites, this.templates, this.events, this.rules, this.requests] as Table<{ guild_id: ID }>[])
       for (const [k, v] of [...table]) if (v.guild_id === id) table.delete(k);
     for (const [k, v] of [...this.voice]) if (v.guild_id === id) this.voice.delete(k);
     this.guilds.delete(id);
@@ -359,7 +371,7 @@ export class World {
   editRole(actor: Actor, guildId: ID, id: ID, patch: Fields): Role {
     this.guild(actor, guildId, P.MANAGE_ROLES);
     const old = this.role(guildId, id);
-    this.#requireAboveRole(actor, old);
+    this.requireAboveRole(actor, old);
     const r = { ...old, ...this.#roleFields(actor, guildId, id === guildId ? { permissions: patch.permissions } : patch) };
     this.roles.set(id, r);
     this.emit({ t: "GUILD_ROLE_UPDATE", guild_id: guildId, d: { guild_id: guildId, role: wire.role(r) } });
@@ -373,8 +385,8 @@ export class World {
     const moves = list.map((x, i) => {
       const r = this.role(guildId, String(x?.id));
       const position = int(x?.position ?? r.position, `${i}.position`, r.id === guildId ? 0 : 1, 1000);
-      this.#requireAboveRole(actor, r);
-      this.#requireAboveRole(actor, { ...r, position });
+      this.requireAboveRole(actor, r);
+      this.requireAboveRole(actor, { ...r, position });
       return { r, position };
     });
     const wanted = new Map(moves.map((m) => [m.r.id, m.position]));
@@ -394,7 +406,7 @@ export class World {
     this.guild(actor, guildId, P.MANAGE_ROLES);
     const r = this.role(guildId, id);
     if (id === guildId || r.bot_id) throw new ApiError(400, 50028, "Invalid Role");
-    this.#requireAboveRole(actor, r);
+    this.requireAboveRole(actor, r);
     this.#dropRole(r);
     this.writeAudit(guildId, actor, 32, id, { changes: diff(r, {}, ["name", "color", "hoist", "mentionable", "permissions"]) });
   }
@@ -597,7 +609,9 @@ export class World {
     if (u.bot) this.writeAudit(guildId, SYSTEM, 28, userId);
     const c = g.system_channel_id && this.channels.get(g.system_channel_id);
     if (c && !(this.settings(g).system_channel_flags & 1)) this.post(c, userId, { type: 7 });
-    return m;
+    integrationChanged(this, guildId, userId, "CREATE");
+    moderateName(this, guildId, userId);
+    return this.member(guildId, userId)!;
   }
 
   leave(guildId: ID, userId: ID): void {
@@ -611,6 +625,7 @@ export class World {
       for (const id of m.roles) if (this.roles.get(id)?.bot_id === userId) this.#dropRole(this.roles.get(id)!);
     }
     this.emit({ t: "GUILD_MEMBER_REMOVE", guild_id: guildId, d: { guild_id: guildId, user: wire.user(u) } });
+    integrationChanged(this, guildId, userId, "DELETE");
   }
 
   kick(actor: Actor, guildId: ID, userId: ID): void {
@@ -702,7 +717,7 @@ export class World {
         const r = this.role(guildId, id);
         if (id === guildId) throw unknown("Role", 10011);
         if (r.bot_id) throw missingPermissions();
-        this.#requireAboveRole(actor, r);
+        this.requireAboveRole(actor, r);
       }
       m.roles = next;
     }
@@ -720,15 +735,16 @@ export class World {
     voice?.();
     if (diff(old, m, ["nick", "roles", "timeout_until"]).length) {
       this.members.set(`${guildId}:${userId}`, m);
-      this.#emitMember(m);
+      this.emitMember(m);
       this.writeAudit(guildId, actor, 24, userId, { changes: diff({ nick: old.nick, communication_disabled_until: old.timeout_until }, { nick: m.nick, communication_disabled_until: m.timeout_until }, ["nick", "communication_disabled_until"]) });
       const names = (ids: ID[]) => ids.map((id) => ({ id, name: this.roles.get(id)?.name ?? "" }));
       const added = m.roles.filter((r) => !old.roles.includes(r)), removed = old.roles.filter((r) => !m.roles.includes(r));
       this.writeAudit(guildId, actor, 25, userId, { changes: [...(added.length ? [{ key: "$add", new_value: names(added) }] : []), ...(removed.length ? [{ key: "$remove", new_value: names(removed) }] : [])] });
+      if (old.nick !== m.nick) moderateName(this, guildId, userId);
     }
-    return m;
+    return this.member(guildId, userId)!;
   }
-  #emitMember(m: Member) {
+  emitMember(m: Member) {
     this.emit({ t: "GUILD_MEMBER_UPDATE", guild_id: m.guild_id, d: { ...wire.member(this, m), guild_id: m.guild_id } });
   }
 
@@ -869,7 +885,9 @@ export class World {
     }
 
     let replyTo: ID | null = !forward && body.message_reference?.message_id ? String(body.message_reference.message_id) : null;
-    if (replyTo && this.messages.get(replyTo)?.channel_id !== channelId) {
+    const target = replyTo ? this.messages.get(replyTo) : undefined;
+    // A reply shows the other message, so it cannot point to a private one.
+    if (replyTo && (target?.channel_id !== channelId || target.ephemeral_to)) {
       if (body.message_reference!.fail_if_not_exists !== false) throw invalidForm("message_reference", "REPLIES_UNKNOWN_MESSAGE", "Unknown message");
       replyTo = null;
     }
@@ -878,11 +896,14 @@ export class World {
       const id = this.messages.get(replyTo)!.author_id, am = body.allowed_mentions;
       if (this.users.has(id) && (am ? am.replied_user === true : true) && !mentions.mention_ids.includes(id)) mentions.mention_ids.push(id);
     }
+    const after = moderate(this, author, c, parts.content, mentions.mention_ids.length + mentions.mention_role_ids.length);
     const attachments = this.storeUploads(channelId, uploads, body.attachments);
-    return this.post(c, author, {
+    const m = this.post(c, author, {
       ...parts, ...mentions, attachments, reply_to: replyTo, type: replyTo ? 19 : 0, tts: body.tts === true && !!(perms & P.SEND_TTS_MESSAGES),
       flags: (Number(body.flags) || 0) & MAY_SET | (forward ? 16384 : 0), ...(poll ? { poll } : {}), ...(sticker_ids ? { sticker_ids } : {}), ...forward, ...(id ? { id } : {}),
     }, body.nonce);
+    after?.(m);
+    return m;
   }
   #forward(author: ID, ref: Fields): Partial<Message> {
     const from = this.channel(author, String(ref.channel_id), P.READ_MESSAGE_HISTORY), m = this.message(from.id, String(ref.message_id), author);
@@ -938,7 +959,9 @@ export class World {
       if (Object.keys(body).every((k) => k === "flags") && this.permissions(actor, c.guild_id, c) & P.MANAGE_MESSAGES) return this.saveEdit(c, { ...old, flags: old.flags & ~4 | Number(body.flags) & 4 });
       throw new ApiError(403, 50005, "Cannot edit a message authored by another user");
     }
-    return this.#rewrite(c, old, body, uploads);
+    const text = body.content == null ? "" : String(body.content), after = text && moderate(this, actor, c, text, new Set(text.match(/<@[!&]?\d+>/g)).size), m = this.#rewrite(c, old, body, uploads);
+    if (after) after(m);
+    return m;
   }
   #rewrite(c: Channel, old: Message, body: NewMessage, uploads: Upload[]): Message {
     const channelId = c.id;
@@ -1092,7 +1115,7 @@ export class World {
   }
 
   /** Things that happen with time. The server calls this again and again. */
-  tick(now = Date.now()): void { archiveOld(this, now); endPolls(this, now); endInvites(this, now); }
+  tick(now = Date.now()): void { archiveOld(this, now); endPolls(this, now); endInvites(this, now); runEvents(this, now); }
 
   auditLog(actor: Actor, guildId: ID, q: { limit: number; user_id?: ID; target_id?: ID; action_type?: number; before?: ID; after?: ID }) {
     this.guild(actor, guildId, P.VIEW_AUDIT_LOG);
@@ -1102,7 +1125,7 @@ export class World {
     const people = new Set(entries.flatMap((e) => [e.user_id, e.target_id]));
     return {
       audit_log_entries: entries.map(wire.auditEntry), users: [...people].flatMap((id) => (id && this.users.has(id) ? [wire.user(this.users.get(id)!)] : [])),
-      integrations: [], webhooks: [...this.webhooks.values()].filter((h) => people.has(h.id)).map((h) => webhook(this, h, actor)), guild_scheduled_events: [], threads: this.threadsOf(guildId).filter((t) => people.has(t.id)).map((t) => wire.channel(this, t)), application_commands: [], auto_moderation_rules: [],
+      integrations: [], webhooks: [...this.webhooks.values()].filter((h) => people.has(h.id)).map((h) => { const { token: _, url: __, ...safe } = webhook(this, h, actor) as Record<string, unknown>; return safe; }), guild_scheduled_events: [...this.events.values()].filter((e) => people.has(e.id)).map((e) => scheduledEvent(this, e)), threads: this.threadsOf(guildId).filter((t) => people.has(t.id)).map((t) => wire.channel(this, t)), application_commands: [], auto_moderation_rules: [],
     };
   }
 
@@ -1131,7 +1154,7 @@ export class World {
     const bots = [...this.apps.values()].map((a) => ({ app: a, user: this.users.get(a.id)! }));
     for (const { app } of bots) for (const g of this.guildsOf(app.id))
       this.emit({ t: "GUILD_DELETE", guild_id: g.id, only_app: app.id, d: { id: g.id } });
-    for (const t of [this.users, this.guilds, this.roles, this.channels, this.members, this.bans, this.messages, this.audit, this.threadMembers, this.emojis, this.stickers, this.webhooks, this.invites, this.templates]) t.clear();
+    for (const t of [this.users, this.guilds, this.roles, this.channels, this.members, this.bans, this.messages, this.audit, this.threadMembers, this.emojis, this.stickers, this.webhooks, this.invites, this.templates, this.events, this.rules, this.requests]) t.clear();
     for (const [id] of [...this.presences]) if (!bots.some((b) => b.app.id === id)) this.presences.delete(id);
     this.voice.clear();
     this.files.clear();

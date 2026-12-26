@@ -5,6 +5,7 @@ import { json, type Kit, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Channel, type Guild, type ID, type Invite, type Role, type Template } from "../types.ts";
 import * as wire from "../wire.ts";
 import { type Actor, int, invalidForm, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
+import { invitesPaused } from "./community.ts";
 import { newId } from "../ids.ts";
 
 type Fields = Record<string, any>;
@@ -17,7 +18,7 @@ export function createInvite(w: World, actor: Actor, channelId: ID, b: Fields): 
   if (c.type === 4 || c.thread) throw new ApiError(400, 50024, "Cannot execute action on this channel type");
   const max_age = b.max_age == null ? 86400 : int(b.max_age, "max_age", 0, 5184000), max_uses = b.max_uses == null ? 0 : int(b.max_uses, "max_uses", 0, 100), temporary = b.temporary === true;
   const inviter_id = actor ?? g.owner_id, target_type = b.target_type ?? null, role_ids: ID[] = [];
-  if (Array.isArray(b.role_ids)) for (const id of b.role_ids) { if (!(w.permissions(actor, g.id) & P.MANAGE_ROLES)) throw missingPermissions(); role_ids.push(w.role(g.id, String(id)).id); }
+  if (Array.isArray(b.role_ids)) for (const id of b.role_ids) { if (!(w.permissions(actor, g.id) & P.MANAGE_ROLES)) throw missingPermissions(); const role = w.role(g.id, String(id)); if (role.bot_id || role.id === g.id) throw missingPermissions(); w.requireAboveRole(actor, role); role_ids.push(role.id); }
   if (target_type === 1 && !w.voice.has(`${g.id}:${b.target_user_id}`)) throw invalidForm("target_user_id", "GUILD_INVITE_INVALID_STREAMER", "The specified user is currently not streaming in this channel");
   if (target_type === 2 && !w.apps.has(String(b.target_application_id))) throw invalidForm("target_application_id", "GUILD_INVITE_INVALID_APPLICATION", "The specified application is not embedded");
   const old = [...w.invites.values()].find((i) => i.channel_id === channelId && i.inviter_id === inviter_id && i.max_age === max_age && i.max_uses === max_uses && i.temporary === temporary && !i.target_type && !i.role_ids.length);
@@ -59,7 +60,9 @@ export function findInvite(w: World, text: string): Invite {
 }
 /** A person joins with an invite. The use counts, and the last use ends the invite. */
 export function useInvite(w: World, text: string, userId: ID) {
-  const i = findInvite(w, text), m = w.atomic(() => {
+  const i = findInvite(w, text);
+  if (invitesPaused(w.guilds.get(i.guild_id)!)) throw new ApiError(403, 0, "Invites are currently paused for this server");
+  const m = w.atomic(() => {
     const m = w.join(i.guild_id, userId);
     for (const id of i.role_ids) if (w.roles.has(id)) w.setMemberRole(SYSTEM, i.guild_id, userId, id, true);
     const g = w.guilds.get(i.guild_id)!;

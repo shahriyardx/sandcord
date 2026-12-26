@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { answerOnboarding, askToJoin } from "./features/community.ts";
+import { setInterest } from "./features/scheduled.ts";
 import { findInvite, guildFromTemplate, setVanity, useInvite } from "./features/invites.ts";
 import { vote } from "./features/polls.ts";
 import type { Gateway } from "./gateway.ts";
@@ -92,6 +94,10 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   post("/presence", (b) => world.setPresence(id(b, "user_id"), b));
   post("/user", (b) => wire.user(b.user_id ? world.editUser(id(b, "user_id"), b) : world.createUser(b.username, b.global_name ? { global_name: String(b.global_name) } : {})));
   post("/guild", (b) => wire.guild(world, b.template ? guildFromTemplate(world, String(b.template), b.name, id(b, "owner_id")) : world.createGuild(b.name, id(b, "owner_id"))));
+  post("/event/interest", (b) => setInterest(world, id(b, "user_id"), id(b, "event_id"), b.on !== false, b.exception_id));
+  /** A new member answers the questions of the server. */
+  post("/onboarding", (b) => answerOnboarding(world, id(b, "guild_id"), id(b, "user_id"), Array.isArray(b.option_ids) ? b.option_ids : []));
+  post("/join-request", (b) => askToJoin(world, id(b, "guild_id"), b.user_id ?? world.createUser(String(b.username)).id, b.answers ?? {}));
   post("/vanity", (b) => setVanity(world, id(b, "guild_id"), b.code));
   post("/guild/delete", (b) => world.deleteGuild(b.user_id ?? SYSTEM, id(b, "guild_id")));
   post("/populate", (b) => {
