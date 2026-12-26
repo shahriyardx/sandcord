@@ -19,16 +19,32 @@ test("FAKECORD=off changes nothing", () => {
   assert.equal(r.stdout.trim(), "true");
 });
 
-test("blocks real Discord", async () => {
+// The address does not exist, so a leak in this test reaches nobody.
+test("blocks real Discord on every road", async () => {
   const server = http.createServer((_, res) => res.end('{"fakecord":true}')).listen(0, "127.0.0.1");
   await new Promise((f) => server.once("listening", f));
   const { spawn } = require("node:child_process");
-  const code = `require("./index.cjs").connect("http://127.0.0.1:${server.address().port}");
-    fetch("https://gateway.discord.gg").then(() => console.log("LEAK"), (e) => console.log((e.cause ?? e).message))`;
+  const code = `
+    const https = require("node:https"), dns = require("node:dns"), util = require("node:util");
+    require("./index.cjs").connect("http://127.0.0.1:${server.address().port}");
+    const url = "https://no.such.discord.gg";
+    const roads = {
+      fetch: () => fetch(url),
+      https: () => new Promise((_, no) => https.get(url, () => no(new Error("LEAK"))).on("error", no)),
+      httpsOptions: () => new Promise((_, no) => https.request({ hostname: "no.such.discord.gg", path: "/" }, () => no(new Error("LEAK"))).on("error", no).end()),
+      lookup: () => util.promisify(dns.lookup)("no.such.discord.gg"),
+      promises: () => dns.promises.lookup("no.such.discord.gg"),
+      ...(globalThis.Bun ? { socket: async () => new WebSocket("wss://no.such.discord.com") } : {}),
+    };
+    (async () => {
+      for (const [name, go] of Object.entries(roads)) await go().then(() => console.log(name, "LEAK"), (e) => { const m = (e.cause ?? e).message; if (!m.startsWith("fakecord blocked")) console.log(name, m); });
+      console.log((await util.promisify(dns.lookup)("127.0.0.1")).address);
+    })()`;
   const child = spawn(process.execPath, ["-e", code], { cwd: __dirname });
   let out = "";
   child.stdout.on("data", (d) => { out += d; });
+  child.stderr.on("data", (d) => { if (!String(d).startsWith("[fakecord]")) out += d; });
   await new Promise((f) => child.once("close", f));
   server.close();
-  assert.equal(out.trim(), "fakecord blocked a connection to real Discord (gateway.discord.gg)");
+  assert.equal(out.trim(), "127.0.0.1");
 });

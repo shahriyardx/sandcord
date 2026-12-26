@@ -24,6 +24,13 @@ async def joined(event: hikari.MemberCreateEvent) -> None:
 async def said(event: hikari.GuildMessageCreateEvent) -> None:
     if event.content == "!ping":
         await event.message.respond("pong", reply=True)
+    if event.content == "!card":
+        picture = await event.author.display_avatar_url.read()
+        embed = hikari.Embed(title="Card").set_image(hikari.Bytes(picture, "card.png"))
+        await event.message.respond(embed)
+        await event.author.send("hello in private")
+        await event.get_guild().create_text_channel("made by bot", topic="x")
+        await bot.rest.pin_message(event.channel_id, event.message_id)
     if event.content == "!kick alice":
         alice = next(m for m in event.get_guild().get_members().values() if m.username == "alice")
         try:

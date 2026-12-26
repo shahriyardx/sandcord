@@ -39,6 +39,13 @@ for (const [name, cmd] of Object.entries(bots)) {
       s.world.createMessage(s.userId("bob"), s.channelId, { content: "!kick alice" });
       await says("error 50013");
 
+      const ask = s.world.createMessage(s.userId("bob"), s.channelId, { content: "!card" });
+      await says("hello in private");
+      const card = [...s.world.messages.values()].find((m) => m.attachments?.length)!;
+      expect(card).toMatchObject({ channel_id: s.channelId, attachments: [{ filename: "card.png", width: 128, content_type: "image/png" }] });
+      await until("channel", () => s.world.channelsOf(s.guildId).some((c) => c.name === "made-by-bot"));
+      await until("pin", () => s.world.message(s.channelId, ask.id).pinned_at);
+
       expect(s.gateway.disconnect(BOT, true)).toBe(1);
       await until("bot is offline", () => s.log.entries.some((e) => e.kind === "gateway" && e.text === "disconnected"));
       // The missed event is a message. discord.js ignores a missed GUILD_MEMBER_ADD while it resumes.

@@ -769,8 +769,10 @@ export class World {
     return uploads.map((u, i) => {
       const about = list.find((x) => String(x?.id) === u.key) ?? list[i] ?? {};
       const filename = String(about.filename ?? u.filename).split(/[/\\]/).pop()!.replace(/[^\p{L}\p{N}._-]/gu, "_").slice(0, 200) || "file";
+      // Some libraries do not tell the type. The file name does.
+      const type = (u.type && u.type !== "application/octet-stream" ? u.type : Bun.file(filename).type).split(";")[0]!;
       const a: Attachment = {
-        id: newId(), filename, size: u.bytes.length, content_type: u.type || "application/octet-stream", ...imageSize(u.bytes),
+        id: newId(), filename, size: u.bytes.length, content_type: type, ...imageSize(u.bytes),
         ...(about.description ? { description: String(about.description).slice(0, 1024) } : {}),
         ...(about.waveform ? { waveform: String(about.waveform), duration_secs: Number(about.duration_secs) || 0 } : {}),
       };

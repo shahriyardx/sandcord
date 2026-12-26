@@ -2,8 +2,11 @@
   "name": "@fakecord/e2e",
   "private": true,
   "type": "module",
-  "scripts": { "check": "tsc --noEmit" },
+  "scripts": {
+    "check": "tsc --noEmit"
+  },
   "dependencies": {
+    "@discordjs/rest": "2.6.3",
     "@fakecord/server": "workspace:*",
     "discord.js": "14.29.0",
     "fakecord": "workspace:*"
