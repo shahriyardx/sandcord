@@ -8,8 +8,8 @@ import { Activities, Lobbies, ShopCard } from "./apps.tsx";
 import { EmojiImg } from "./extras.tsx";
 import { LiveLog } from "./log.tsx";
 import { copy } from "./members.tsx";
-import { APP, Apps, type Bot, BotUser, botUser, Information, Installation, OAuth2, Portal, Sheet, TOP, WebhookPage } from "./portal.tsx";
-import { Card, DataTable, Nothing, State, useRoute } from "./shell.tsx";
+import { APP, Apps, type Bot, BotUser, botUser, Information, Installation, OAuth2, Portal, TOP, WebhookPage } from "./portal.tsx";
+import { Card, DataTable, Nothing, Sheet, State, useRoute } from "./shell.tsx";
 import { type Server, useStore } from "./store.ts";
 import { ask, CloseButton, confirm, Dialog, GuildIcon, openMenu, openModal } from "./ui.tsx";
 

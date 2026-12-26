@@ -1,5 +1,5 @@
 // The developer pages. They have the same places and names as Discord's Developer Portal.
-import { ArrowLeft, Cable, Check, Copy, ExternalLink, Gem, House, ImageUp, LayoutGrid, Grid2x2, ScrollText, Server as Servers, SlidersHorizontal, Trash2, Zap } from "lucide-react";
+import { ArrowLeft, Cable, Check, Copy, ExternalLink, ImageUp, LayoutGrid, Grid2x2, ScrollText, Server as Servers, Trash2 } from "lucide-react";
 import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -10,8 +10,8 @@ import { P } from "../../server/src/permissions.ts";
 import { control } from "./api.ts";
 import { loginAddress } from "./apps.tsx";
 import { Choice, Combo, Tick } from "./controls.tsx";
-import { Mark } from "./icons.tsx";
 import { copy } from "./members.tsx";
+import { Box, Frame, Line, type Nav, NavGroups, NavLink } from "./shell.tsx";
 import { type Server, toast, useStore } from "./store.ts";
 import { avatarUrl } from "./ui.tsx";
 
@@ -19,47 +19,21 @@ export type Bot = Server["bots"][number];
 export const botUser = (server: Server, b: Bot) => server.users.find((u) => u.id === b.id)!;
 
 // ---- The frame ----
-export interface Nav { id: string; name: string; icon?: typeof House; group?: string }
 export const TOP: Nav[] = [{ id: "bots", name: "Applications", icon: LayoutGrid }, { id: "connect", name: "Connect a Bot", icon: Cable }, { id: "api", name: "API Log", icon: ScrollText }];
 export const APP: Nav[] = [
   { id: "information", name: "General Information", group: "Overview" }, { id: "installation", name: "Installation", group: "Overview" }, { id: "oauth2", name: "OAuth2", group: "Overview" }, { id: "bot", name: "Bot", group: "Overview" }, { id: "emojis", name: "Emojis", group: "Overview" }, { id: "webhooks", name: "Webhooks", group: "Overview" },
   { id: "servers", name: "Servers", group: "Testing" }, { id: "commands", name: "Commands", group: "Testing" }, { id: "log", name: "Log", group: "Testing" },
   { id: "activities", name: "Activities", group: "Activities" }, { id: "products", name: "Products", group: "Premium Apps" },
 ];
-const GROUP_ICONS: Record<string, typeof House> = { Overview: House, Testing: Servers, Activities: Zap, "Premium Apps": Gem };
-
 export function Portal({ bot, here, title, about, action, children }: { bot?: Bot; here: string; title: string; about?: ReactNode; action?: ReactNode; children: ReactNode }) {
-  const { server, connected } = useStore(), main = useRef<HTMLElement>(null), online = server!.bots.filter((b) => b.online).length;
-  useEffect(() => { document.title = `${bot ? `${botUser(server!, bot).username} · ` : ""}${title} · sandcord`; main.current?.scrollTo(0, 0); }, [bot?.id, here]);
-  const link = (n: Nav, href: string, deep = false) => <a key={n.id} href={href} aria-current={here === n.id ? "page" : undefined} className={cn("flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground no-underline hover:bg-muted hover:text-foreground hover:no-underline", deep && "md:pl-7", here === n.id && "bg-accent text-white hover:bg-accent")}>{n.icon && <n.icon className="size-4" />}{n.name}</a>;
-  return (
-    <div className="grid h-full grid-cols-[232px_minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)] bg-[var(--chat)] max-md:grid-cols-1 max-md:grid-rows-[48px_auto_minmax(0,1fr)]">
-      <header className="col-span-full flex items-center gap-3 border-b border-border px-5 text-sm max-md:px-3">
-        <a href="/developers" className="flex items-center gap-2.5 text-white no-underline hover:no-underline"><Mark /><b className="text-[13px] font-extrabold tracking-wide uppercase">Developer Portal</b></a>
-        <span className="flex-1" />
-        <span className="flex items-center gap-2 text-[13px] text-muted-foreground max-md:hidden"><i className={cn("size-2 rounded-full", !connected ? "bg-destructive" : online ? "bg-[#45a366]" : "bg-muted-foreground")} />{connected ? `${online} ${online === 1 ? "bot" : "bots"} online` : "No connection"}</span>
-        <Button asChild variant="ghost" size="sm"><a href="/admin" className="text-foreground hover:no-underline"><SlidersHorizontal /> Admin</a></Button><Button asChild variant="secondary" size="sm"><a href="/" className="text-foreground hover:no-underline">Open Discord <ExternalLink /></a></Button>
-      </header>
-      <nav aria-label="Developer pages" className="min-h-0 overflow-y-auto p-4 max-md:flex max-md:items-center max-md:gap-1 max-md:overflow-x-auto max-md:border-b max-md:border-border max-md:p-2">
-        {!bot ? <div className="grid gap-1 max-md:flex">{TOP.map((n) => link(n, `#${n.id}`))}</div> : <>
-          <a href="#bots" className="mb-3 flex items-center gap-1.5 px-1 text-sm font-medium whitespace-nowrap text-foreground no-underline max-md:mb-0"><ArrowLeft className="size-4" /> Applications</a>
-          <Choice label="Application" className="mb-4 max-md:mb-0 max-md:w-44 max-md:shrink-0" value={bot.id} onChange={(id) => { if (id) location.hash = `bots/${id}/${here}`; }} list={server!.bots.map((b) => ({ value: b.id, label: botUser(server!, b).username, icon: <img src={avatarUrl(botUser(server!, b))} alt="" className="size-5 rounded" /> }))} />
-          {[...new Set(APP.map((n) => n.group!))].map((g) => { const Icon = GROUP_ICONS[g]!; return <div key={g} className="border-b border-border py-2.5 first-of-type:pt-0 last:border-0 max-md:flex max-md:border-0 max-md:py-0">
-            <h2 className="flex items-center gap-2 px-1 pb-1.5 text-sm font-semibold text-white max-md:hidden"><Icon className="size-4" />{g}</h2><div className="grid gap-0.5 max-md:flex">{APP.filter((n) => n.group === g).map((n) => link(n, `#bots/${bot.id}/${n.id}`, true))}</div></div>; })}</>}
-      </nav>
-      <main ref={main} className="relative min-h-0 overflow-y-auto"><div className="mx-auto max-w-[960px] px-8 pt-8 pb-28 max-md:px-4">
-        <div className="mb-7 flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><h1 className="text-2xl font-semibold text-white">{title}</h1>{about && <p className="mt-2 max-w-3xl text-base text-muted-foreground">{about}</p>}</div>{action}</div>
-        {children}</div></main>
-    </div>
-  );
+  const { server } = useStore();
+  return <Frame admin={false} here={here} title={title} about={about} action={action} trail={bot && botUser(server!, bot).username} nav={bot ? <>
+    <a href="#bots" className="mb-3 flex items-center gap-1.5 px-1 text-sm font-medium whitespace-nowrap text-foreground no-underline max-md:mb-0"><ArrowLeft className="size-4" /> Applications</a>
+    <Choice label="Application" className="mb-4 max-md:mb-0 max-md:w-44 max-md:shrink-0" value={bot.id} onChange={(id) => { if (id) location.hash = `bots/${id}/${here}`; }} list={server!.bots.map((b) => ({ value: b.id, label: botUser(server!, b).username, icon: <img src={avatarUrl(botUser(server!, b))} alt="" className="size-5 rounded" /> }))} />
+    <NavGroups list={APP} here={here} href={(id) => `#bots/${bot.id}/${id}`} /></> : <div className="grid gap-1 max-md:flex">{TOP.map((n) => <NavLink key={n.id} n={n} on={here === n.id} href={`#${n.id}`} />)}</div>}>{children}</Frame>;
 }
 
 // ---- Parts ----
-/** A table or a log that fills its box. */
-export const Sheet = ({ children }: { children: ReactNode }) => <div className="panel overflow-hidden rounded-lg border border-border bg-card">{children}</div>;
-export function Box({ title, about, action, children }: { title?: ReactNode; about?: ReactNode; action?: ReactNode; children?: ReactNode }) {
-  return <section className="mb-6 rounded-lg border border-border bg-card p-5">{(title || action) && <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><h2 className="text-lg font-semibold text-white">{title}</h2>{about && <p className="mt-1.5 text-sm text-muted-foreground">{about}</p>}</div>{action}</div>}{children && <div className={cn((title || action) && "mt-5")}>{children}</div>}</section>;
-}
 export const Field = ({ label, about, children, className }: { label: string; about?: ReactNode; children: ReactNode; className?: string }) => <div className={cn("mt-5 first:mt-0", className)}><h3 className="text-sm font-semibold text-white">{label}</h3>{about && <p className="mt-1 text-[13px] text-muted-foreground">{about}</p>}<div className="mt-2">{children}</div></div>;
 /** A value that a person can only copy. The button is inside the field. */
 export function CopyField({ label, value, empty }: { label: string; value: string; empty?: string }) {
@@ -67,7 +41,6 @@ export function CopyField({ label, value, empty }: { label: string; value: strin
   return <div className="relative"><Input readOnly aria-label={label} value={value} placeholder={empty} className="h-10 pr-12 font-mono text-[13px]" onFocus={(e) => e.currentTarget.select()} />
     <Button size="icon-sm" className="absolute top-1.5 right-1.5" aria-label={`Copy ${label}`} title="Copy" disabled={!value} onClick={() => { void copy(value); setDone(true); setTimeout(() => setDone(false), 1500); }}>{done ? <Check /> : <Copy />}</Button></div>;
 }
-export const Line = ({ title, about, children }: { title: string; about: ReactNode; children: ReactNode }) => <div className="flex items-center gap-6 py-3 first:pt-0 last:pb-0"><div className="min-w-0 flex-1"><b className="text-sm font-semibold text-white">{title}</b><p className="mt-1 text-sm text-muted-foreground">{about}</p></div>{children}</div>;
 
 /** Values that a person can change, with the bar for "save" and "reset". */
 function useDraft<T extends object>(saved: T): [T, (more: Partial<T>) => void, (save: (v: T) => Promise<unknown>) => ReactNode] {

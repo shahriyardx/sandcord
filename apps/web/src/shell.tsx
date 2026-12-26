@@ -1,9 +1,7 @@
 // The console: the frame of the admin and the developer pages, and the parts that both use.
-import { Activity, ArrowDown, ArrowUp, ArrowUpDown, Blocks, Bot, Cable, ChevronLeft, ChevronRight, ExternalLink, Gauge, type LucideIcon, MoreHorizontal, ScrollText, Search, Server, SlidersHorizontal, UsersRound, Zap } from "lucide-react";
-import { type ReactNode, useEffect, useMemo, useState } from "react";
-import { Badge } from "@/components/ui/badge";
+import { ArrowDown, ArrowUp, ArrowUpDown, Blocks, ChevronLeft, ChevronRight, CodeXml, Database, ExternalLink, Gem, House, type LucideIcon, MoreHorizontal, Search, Server, SlidersHorizontal, Zap } from "lucide-react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { CardAction, CardContent, CardDescription, CardHeader, CardTitle, Card as Panel } from "@/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
@@ -12,20 +10,16 @@ import { Mark } from "./icons.tsx";
 import { type MenuItem, useStore } from "./store.ts";
 import { openMenu } from "./ui.tsx";
 
-export interface Page { id: string; name: string; icon: LucideIcon; about: string }
-export const ADMIN: Page[] = [
-  { id: "overview", name: "Overview", icon: Gauge, about: "What happens in your Discord sandbox right now." },
-  { id: "simulate", name: "Simulate", icon: Zap, about: "Make things happen, and see how your bot reacts." },
-  { id: "log", name: "Live log", icon: Activity, about: "Every event and every API call, as it happens." },
-  { id: "servers", name: "Servers", icon: Server, about: "All servers in this sandcord." },
-  { id: "people", name: "People", icon: UsersRound, about: "All people and bots." },
-  { id: "settings", name: "Settings", icon: SlidersHorizontal, about: "How sandcord behaves." },
+export interface Nav { id: string; name: string; icon?: LucideIcon; group?: string }
+export const ADMIN: (Nav & { about: string })[] = [
+  { id: "overview", name: "Overview", group: "Sandbox", about: "What happens in your Discord sandbox right now." },
+  { id: "simulate", name: "Simulate", group: "Sandbox", about: "Make things happen, and see how your bot reacts." },
+  { id: "log", name: "Live Log", group: "Sandbox", about: "Every event and every API call, as it happens. Select a line to see its data." },
+  { id: "servers", name: "Servers", group: "Data", about: "All servers in this sandcord. Select one to open it." },
+  { id: "people", name: "People", group: "Data", about: "All people and bots. Act as any person to see Discord with their eyes." },
+  { id: "settings", name: "Settings", group: "System", about: "How sandcord behaves." },
 ];
-export const DEVELOPER: Page[] = [
-  { id: "bots", name: "Bots", icon: Bot, about: "Your bots, their settings and their tokens." },
-  { id: "connect", name: "Connect a bot", icon: Cable, about: "Point your bot to sandcord with one setting." },
-  { id: "api", name: "API log", icon: ScrollText, about: "The calls that your bots make, with request and answer." },
-];
+const GROUP_ICONS: Record<string, LucideIcon> = { Overview: House, Testing: Server, Activities: Zap, "Premium Apps": Gem, Sandbox: Zap, Data: Database, System: SlidersHorizontal };
 
 /** The page is in the address (/admin#servers), so a reload and a link keep it. The rest after "/" is the thing that is open. */
 export function useRoute(first: string): [page: string, item: string | undefined, go: (to: string) => void, part: string | undefined] {
@@ -35,48 +29,42 @@ export function useRoute(first: string): [page: string, item: string | undefined
   return [page!, item, (to) => { location.hash = to; }, part];
 }
 
-const Group = ({ title, base, pages, here }: { title: string; base: string; pages: Page[]; here: string }) => (
-  <div className="mt-5 first:mt-0 max-md:mt-0 max-md:flex"><h2 className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase max-md:hidden">{title}</h2>
-    {pages.map(({ id, name, icon: Icon }) => { const on = here === `${base}#${id}`; return <a key={id} href={`${base}#${id}`} aria-current={on ? "page" : undefined} className={cn("my-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground no-underline hover:bg-muted hover:text-foreground hover:no-underline", on && "bg-accent text-accent-foreground hover:bg-accent")}><Icon className={cn("size-4", on && "text-primary")} />{name}</a>; })}</div>
-);
+export const NavLink = ({ n, on, href, deep }: { n: Nav; on: boolean; href: string; deep?: boolean }) => <a href={href} aria-current={on ? "page" : undefined} className={cn("flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground no-underline hover:bg-muted hover:text-foreground hover:no-underline", deep && "md:pl-7", on && "bg-accent text-white hover:bg-accent")}>{n.icon && <n.icon className="size-4" />}{n.name}</a>;
+export const NavGroups = ({ list, here, href }: { list: Nav[]; here: string; href: (id: string) => string }) => <>{[...new Set(list.map((n) => n.group!))].map((g) => { const Icon = GROUP_ICONS[g]!; return (
+  <div key={g} className="border-b border-border py-2.5 first-of-type:pt-0 last:border-0 max-md:flex max-md:border-0 max-md:py-0"><h2 className="flex items-center gap-2 px-1 pb-1.5 text-sm font-semibold text-white max-md:hidden"><Icon className="size-4" />{g}</h2>
+    <div className="grid gap-0.5 max-md:flex">{list.filter((n) => n.group === g).map((n) => <NavLink key={n.id} n={n} on={here === n.id} href={href(n.id)} deep />)}</div></div>); })}</>;
 
-export function Shell({ base, page, title, trail, actions, children }: { base: "/admin" | "/developers"; page: Page; title?: ReactNode; /** The name of the thing that is open. */ trail?: string; actions?: ReactNode; children: ReactNode }) {
-  const { server, connected } = useStore(), online = server?.bots.filter((b) => b.online).length ?? 0;
-  useEffect(() => { document.title = `${trail ?? page.name} · sandcord`; }, [trail, page]);
+/** The frame of the admin panel and of the Developer Portal: the same bar at the top, the pages at the left. */
+export function Frame({ admin, nav, here, title, about, trail, action, wide, children }: { admin: boolean; nav: ReactNode; here: string; title: string; about?: ReactNode; /** The name of the thing that is open. */ trail?: string; action?: ReactNode; wide?: boolean; children: ReactNode }) {
+  const { server, connected } = useStore(), main = useRef<HTMLElement>(null), online = server!.bots.filter((b) => b.online).length;
+  useEffect(() => { document.title = `${trail ? `${trail} · ` : ""}${title} · sandcord`; main.current?.scrollTo(0, 0); }, [trail, here]);
   return (
-    <div className="grid h-full grid-cols-[248px_minmax(0,1fr)] max-md:grid-cols-1 max-md:grid-rows-[auto_minmax(0,1fr)]">
-      <nav aria-label="Console" className="flex min-h-0 flex-col border-r border-border bg-[var(--side)] max-md:flex-row max-md:overflow-x-auto max-md:border-r-0 max-md:border-b">
-        <a href="/" className="flex h-14 shrink-0 items-center gap-2.5 px-4 text-foreground no-underline hover:no-underline"><Mark /><span className="leading-tight max-md:hidden"><b className="block text-[15px] font-semibold text-white">sandcord</b><small className="text-xs text-muted-foreground">Console</small></span></a>
-        <div className="min-h-0 flex-1 overflow-y-auto p-3 max-md:flex max-md:items-center max-md:p-1.5"><Group title="Administration" base="/admin" pages={ADMIN} here={`${base}#${page.id}`} /><Group title="Development" base="/developers" pages={DEVELOPER} here={`${base}#${page.id}`} /></div>
-        <div className="border-t border-border p-3 max-md:hidden">
-          <div className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px]"><span className={cn("size-2 rounded-full", connected ? "bg-[#45a366]" : "bg-destructive")} /><span className="flex-1 text-muted-foreground">{connected ? "Running" : "No connection"}</span><code className="bg-transparent p-0 text-xs text-muted-foreground">{location.host}</code></div>
-          <Button asChild variant="secondary" className="mt-1 w-full"><a href="/">Open Discord <ExternalLink /></a></Button>
-        </div>
-      </nav>
-      <div className="flex min-h-0 min-w-0 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border px-6 text-sm max-md:px-4">
-          <span className="text-muted-foreground">{base === "/admin" ? "Administration" : "Development"}</span><ChevronRight className="size-3.5 text-muted-foreground" />
-          {trail ? <><a href={`${base}#${page.id}`} className="text-muted-foreground hover:text-foreground">{page.name}</a><ChevronRight className="size-3.5 text-muted-foreground" /><b className="truncate font-medium">{trail}</b></> : <b className="font-medium">{page.name}</b>}
-          <span className="flex-1" />
-          <a href="/developers#bots" className="no-underline"><Badge variant="outline" className="h-6 gap-1.5"><i className={cn("size-1.5 rounded-full", online ? "bg-[#45a366]" : "bg-muted-foreground")} />{online} {online === 1 ? "bot" : "bots"} online</Badge></a>
-        </header>
-        <main className="min-h-0 flex-1 overflow-y-auto"><div className="mx-auto max-w-[1280px] px-8 py-7 max-md:px-4">
-          {title ?? <div className="mb-6 flex flex-wrap items-center gap-3"><div className="min-w-0 flex-1"><h1 className="text-xl font-semibold text-white">{page.name}</h1><p className="mt-0.5 text-sm text-muted-foreground">{page.about}</p></div>{actions}</div>}
-          {children}
-        </div></main>
-      </div>
+    <div className="grid h-full grid-cols-[232px_minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)] bg-[var(--chat)] max-md:grid-cols-1 max-md:grid-rows-[48px_auto_minmax(0,1fr)]">
+      <header className="col-span-full flex items-center gap-3 border-b border-border px-5 text-sm max-md:px-3">
+        <a href={admin ? "/admin" : "/developers"} className="flex items-center gap-2.5 text-white no-underline hover:no-underline"><Mark /><b className="text-[13px] font-extrabold tracking-wide whitespace-nowrap uppercase">{admin ? "Admin Panel" : "Developer Portal"}</b></a>
+        <span className="flex-1" />
+        <span className="flex items-center gap-2 text-[13px] text-muted-foreground max-md:hidden"><i className={cn("size-2 rounded-full", !connected ? "bg-destructive" : online ? "bg-[#45a366]" : "bg-muted-foreground")} />{connected ? `${online} ${online === 1 ? "bot" : "bots"} online` : "No connection"}</span>
+        <Button asChild variant="ghost" size="sm"><a href={admin ? "/developers" : "/admin"} className="text-foreground hover:no-underline">{admin ? <><CodeXml /> Developer Portal</> : <><SlidersHorizontal /> Admin Panel</>}</a></Button><Button asChild variant="secondary" size="sm" className="max-md:hidden"><a href="/" className="text-foreground hover:no-underline">Open Discord <ExternalLink /></a></Button>
+      </header>
+      <nav aria-label="Pages" className="min-h-0 overflow-y-auto p-4 max-md:flex max-md:items-center max-md:gap-1 max-md:overflow-x-auto max-md:border-b max-md:border-border max-md:p-2">{nav}</nav>
+      <main ref={main} className="relative min-h-0 overflow-y-auto"><div className={cn("mx-auto px-8 pt-8 pb-28 max-md:px-4", wide ? "max-w-[1240px]" : "max-w-[960px]")}>
+        <div className="mb-7 flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><h1 className="text-2xl font-semibold text-white">{title}</h1>{about && <p className="mt-2 max-w-3xl text-base text-muted-foreground">{about}</p>}</div>{action}</div>
+        {children}</div></main>
     </div>
   );
 }
 
-export function Card({ title, about, action, children, className, flush }: { title: ReactNode; about?: ReactNode; action?: ReactNode; children?: ReactNode; className?: string; /** The content goes to the edge, for a table. */ flush?: boolean }) {
-  return (
-    <Panel className={cn("[--card-spacing:--spacing(5)]", flush && "pb-0", className)}>
-      <CardHeader><CardTitle className="text-[15px] font-semibold text-white">{title}</CardTitle>{about && <CardDescription>{about}</CardDescription>}{action && <CardAction>{action}</CardAction>}</CardHeader>
-      {children && <CardContent className={cn("panel min-w-0", flush && "border-t border-border px-0")}>{children}</CardContent>}
-    </Panel>
-  );
+export function Box({ title, about, action, children }: { title?: ReactNode; about?: ReactNode; action?: ReactNode; children?: ReactNode }) {
+  return <section className="mb-6 rounded-lg border border-border bg-card p-5">{(title || action) && <div className="flex items-start gap-3"><div className="min-w-0 flex-1"><h2 className="text-lg font-semibold text-white">{title}</h2>{about && <p className="mt-1.5 text-sm text-muted-foreground">{about}</p>}</div>{action}</div>}{children && <div className={cn((title || action) && "mt-5")}>{children}</div>}</section>;
 }
+/** A table or a log that fills its box. */
+export const Sheet = ({ children }: { children: ReactNode }) => <div className="panel overflow-hidden rounded-lg border border-border bg-card">{children}</div>;
+export const Line = ({ title, about, children }: { title: string; about: ReactNode; children: ReactNode }) => <div className="flex items-center gap-6 py-3 first:pt-0 last:pb-0"><div className="min-w-0 flex-1"><b className="text-sm font-semibold text-white">{title}</b><p className="mt-1 text-sm text-muted-foreground">{about}</p></div>{children}</div>;
+
+export const Card = ({ title, about, action, children, className, flush }: { title: ReactNode; about?: ReactNode; action?: ReactNode; children?: ReactNode; className?: string; /** The content goes to the edge, for a table. */ flush?: boolean }) => (
+  <section className={cn("min-w-0 overflow-hidden rounded-lg border border-border bg-card", className)}><div className="flex items-start gap-3 p-5"><div className="min-w-0 flex-1"><h2 className="text-base font-semibold text-white">{title}</h2>{about && <p className="mt-1 text-sm text-muted-foreground">{about}</p>}</div>{action}</div>
+    {children && <div className={cn("panel min-w-0", flush ? "border-t border-border" : "px-5 pb-5")}>{children}</div>}</section>
+);
 
 /** One line of a settings page: the text at the left, the control at the right. */
 export const Setting = ({ title, about, children }: { title: ReactNode; about?: ReactNode; children: ReactNode }) => (

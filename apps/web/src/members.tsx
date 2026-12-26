@@ -1,7 +1,8 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useState } from "react";
-import { IdCard, MoreHorizontal, Plus, X } from "./icons.tsx";
+import { Bot, EyeOff, IdCard, LogOut, MoreHorizontal, Plus, PlusCircle, UserPlus, UsersRound, X } from "./icons.tsx";
+import { fill, join } from "./discord.tsx";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { editConnections } from "./apps.tsx";
 import { as, become, control, openDm } from "./api.ts";
@@ -104,8 +105,19 @@ function ProfileRoles({ g, m }: { g: Guild; m: Member }) {
 }
 
 const MAX = 200;
+/** The right-click menu of the empty space in the member list. Discord has none here: this one makes life in a test server. */
+export function listMenu(g: Guild, bots: User[]): MenuItem[] {
+  const here = new Set(g.members.map((m) => m.user.id)), away = bots.filter((b) => !here.has(b.id)), others = g.members.filter((m) => !m.user.bot && m.user.id !== g.owner_id), run = (path: string, body: object) => () => void control(path, { guild_id: g.id, ...body }).catch(() => {});
+  return [
+    { label: "Someone Joins…", icon: <UserPlus size={18} />, onClick: () => join(g) }, { label: "Add a Random Person", icon: <PlusCircle size={18} />, onClick: run("join", {}) },
+    { label: "Fill with Members", icon: <UsersRound size={18} />, children: [...[5, 10, 50, 100, 500].map((count) => ({ label: `${count} Members`, onClick: run("populate", { count }) })), "-", { label: "Choose How Many…", onClick: () => fill(g) }] },
+    ...(away.length ? [{ label: "Add a Bot", icon: <Bot size={18} />, children: away.map((b) => ({ label: b.username, onClick: run("join", { user_id: b.id }) })) }] : []), "-",
+    ...(others.length ? [{ label: "Someone Leaves", icon: <LogOut size={18} />, onClick: () => run("leave", { user_id: others[Math.floor(Math.random() * others.length)]!.user.id })() }, "-" as const] : []),
+    { label: "Hide Member List", icon: <EyeOff size={18} />, onClick: () => set({ showMembers: false }) },
+  ];
+}
 export function MemberList({ guild }: { guild: Guild }) {
-  const { showMembers } = useStore(), [max, setMax] = useState(MAX);
+  const { showMembers, server } = useStore(), [max, setMax] = useState(MAX);
   if (!showMembers) return null;
   const on = guild.members.filter((m) => m.status !== "offline"), off = guild.members.filter((m) => m.status === "offline");
   const groups = new Map<Role | null, Member[]>();
@@ -116,7 +128,7 @@ export function MemberList({ guild }: { guild: Guild }) {
   // ponytail: draws 200 rows and a button for more. Use a virtual list if servers with thousands of members feel slow.
   let left = max;
   return (
-    <aside className="members" aria-label="Members">
+    <aside className="members" aria-label="Members" onContextMenu={(e) => openMenu(e, listMenu(guild, server!.users.filter((u) => u.bot)))}>
       {all.map(([key, name, list]) => {
         const shown = list.slice(0, Math.max(0, left)); left -= list.length;
         return shown.length > 0 && <section key={key}><h2>{name} — {list.length}</h2>{shown.map((m) => (
