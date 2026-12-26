@@ -142,12 +142,17 @@ function Channels({ guild: g }: { guild: Guild }) {
     );
   };
   const invite = g.channels.find((x) => x.id === g.system_channel_id) ?? g.channels.find(isText);
+  /** The menu of the empty space, as in Discord. */
+  const empty = (): MenuItem[] => [
+    ...(can(g.permissions, P.MANAGE_CHANNELS) ? [{ label: "Create channel", onClick: () => newChannel(g, null) }, { label: "Create category", onClick: () => newChannel(g, null, 4) }] : []),
+    ...(invite && can(g.permissions, P.CREATE_INSTANT_INVITE) ? [{ label: "Invite to server", onClick: () => newInvite(invite, g) }] : []),
+  ];
   const inside = (id: string | null) => g.channels.filter((c) => c.type !== 4 && (c.parent_id === id || (id === null && c.parent_id && !g.channels.some((x) => x.id === c.parent_id)))).sort(order);
   return (
     <>
       <div className="title"><button onClick={(e) => openMenu({ preventDefault() {}, stopPropagation() {}, clientX: e.currentTarget.getBoundingClientRect().left + 10, clientY: e.currentTarget.getBoundingClientRect().bottom + 6 }, guildMenu(g))} onContextMenu={(e) => openMenu(e, guildMenu(g))}><span>{g.name}</span><ChevronDown size={14} /></button>
         {invite && can(g.permissions, P.CREATE_INSTANT_INVITE) && <button className="icon" aria-label="Invite people" title="Invite people" onClick={() => newInvite(invite, g)}><UserPlus size={20} /></button>}</div>
-      <div className="list">
+      <div className="list" onContextMenu={(e) => openMenu(e, empty())}>
         <ul><li><div className="channel"><button onClick={() => showEvents(g.id)}><CalendarDays size={20} /><span>Events</span></button>{!!events?.length && <b className={events.some((e) => e.status === 2) ? "count live" : "count"}>{events.some((e) => e.status === 2) ? "Now" : events.length}</b>}</div></li></ul><hr />
         <ul>{inside(null).map(row)}</ul>
         {g.channels.filter((c) => c.type === 4).sort(order).map((c) => (
