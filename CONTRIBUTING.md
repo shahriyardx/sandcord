@@ -54,3 +54,11 @@ bun run package all    # npm, and PyPI for all systems
 ```
 
 The files go to `dist/`. This uploads nothing.
+
+## Make a release
+
+1. Set the new version in `apps/server/package.json`, `packages/npm/package.json` and
+   `packages/pypi/pyproject.toml`.
+2. Push a tag with the same version, for example `v0.0.2`.
+
+GitHub then runs the tests, makes the release, and uploads it to npm and PyPI.
