@@ -10,5 +10,9 @@
   },
   "dependencies": {
     "hono": "^5.0.6"
+  },
+  "devDependencies": {
+    "ajv": "^8.20.0",
+    "ajv-formats": "^3.0.1"
   }
 }

@@ -1,6 +1,8 @@
 // Turns our records into the JSON shapes of Discord API v10.
 import type { World } from "./world.ts";
-import type { App, Channel, Command, Guild, ID, Member, Message, Role, User } from "./types.ts";
+import type {
+  App, Attachment, AuditEntry, Channel, Command, Guild, GuildSettings, ID, Member, Message, Overwrite, Role, User, VoiceState,
+} from "./types.ts";
 
 export const user = (u: User) => ({
   id: u.id, username: u.username, discriminator: "0", global_name: u.global_name, avatar: u.avatar,
@@ -14,84 +16,137 @@ export const selfUser = (u: User) => ({
 
 export const memberOnly = (m: Member) => ({
   nick: m.nick, avatar: null, banner: null, roles: m.roles, joined_at: m.joined_at, premium_since: null,
-  deaf: false, mute: false, flags: 0, pending: false, communication_disabled_until: m.timeout_until,
+  flags: 0, pending: false, communication_disabled_until: m.timeout_until,
 });
 
-export const member = (w: World, m: Member) => ({ ...memberOnly(m), user: user(w.users.get(m.user_id)!) });
+export const member = (w: World, m: Member) => {
+  const v = w.voice.get(`${m.guild_id}:${m.user_id}`);
+  return { ...memberOnly(m), deaf: v?.deaf ?? false, mute: v?.mute ?? false, user: user(w.users.get(m.user_id)!) };
+};
 
 export const role = (r: Role) => ({
-  id: r.id, name: r.name, color: r.color,
+  id: r.id, name: r.name, description: null, color: r.color,
   colors: { primary_color: r.color, secondary_color: null, tertiary_color: null },
   hoist: r.hoist, icon: null, unicode_emoji: null, position: r.position, permissions: r.permissions,
   managed: r.bot_id !== null, mentionable: r.mentionable, flags: 0,
   ...(r.bot_id ? { tags: { bot_id: r.bot_id } } : {}),
 });
 
-export const channel = (c: Channel) => ({
-  id: c.id, type: c.type, guild_id: c.guild_id, name: c.name, topic: c.topic, position: c.position,
-  parent_id: c.parent_id, permission_overwrites: c.overwrites, nsfw: false,
-  last_message_id: c.last_message_id, rate_limit_per_user: 0, flags: 0,
-});
+const overwrite = (o: Overwrite) => ({ id: o.id, type: o.type, allow: o.allow, deny: o.deny });
+
+export const channel = (w: World, c: Channel, viewer?: ID | null): any => {
+  if (c.type === 1) return {
+    id: c.id, type: 1, last_message_id: c.last_message_id, last_pin_timestamp: c.last_pin_timestamp ?? null, flags: 0,
+    recipients: c.recipient_ids!.filter((id) => id !== viewer).map((id) => user(w.users.get(id)!)),
+  };
+  const base = {
+    id: c.id, type: c.type, guild_id: c.guild_id, name: c.name, position: c.position, parent_id: c.parent_id,
+    permission_overwrites: c.overwrites.map(overwrite), flags: 0,
+  };
+  if (c.type === 4) return base;
+  const text = { ...base, topic: c.topic, nsfw: c.nsfw ?? false, last_message_id: c.last_message_id, last_pin_timestamp: c.last_pin_timestamp ?? null, rate_limit_per_user: c.rate_limit_per_user ?? 0 };
+  return c.type === 2
+    ? { ...text, bitrate: c.bitrate ?? 64000, user_limit: c.user_limit ?? 0, rtc_region: null, status: c.status ?? null }
+    : text;
+};
+
+export const DEFAULT_SETTINGS: GuildSettings = {
+  description: null, verification_level: 0, default_message_notifications: 0, explicit_content_filter: 0, afk_channel_id: null,
+  afk_timeout: 300, rules_channel_id: null, public_updates_channel_id: null, preferred_locale: "en-US", system_channel_flags: 0,
+  premium_progress_bar_enabled: false,
+};
 
 export const guild = (w: World, g: Guild) => ({
-  id: g.id, name: g.name, icon: null, splash: null, discovery_splash: null, owner_id: g.owner_id,
-  afk_channel_id: null, afk_timeout: 300, verification_level: 0, default_message_notifications: 0,
-  explicit_content_filter: 0, roles: w.rolesOf(g.id).map(role), emojis: [], stickers: [], features: [],
-  mfa_level: 0, application_id: null, system_channel_id: g.system_channel_id, system_channel_flags: 1,
-  rules_channel_id: null, max_members: 500000, max_presences: null, vanity_url_code: null, description: null,
-  banner: null, premium_tier: 0, premium_subscription_count: 0, preferred_locale: "en-US",
-  public_updates_channel_id: null, safety_alerts_channel_id: null, nsfw_level: 0,
-  premium_progress_bar_enabled: false, incidents_data: null,
+  id: g.id, name: g.name, icon: g.icon ?? null, home_header: null, splash: null, discovery_splash: null, owner_id: g.owner_id,
+  roles: w.rolesOf(g.id).map(role), emojis: [], stickers: [], features: [], mfa_level: 0, application_id: null,
+  system_channel_id: g.system_channel_id, max_members: 500000, max_presences: null, max_video_channel_users: 25,
+  max_stage_video_channel_users: 50, vanity_url_code: null, banner: null, premium_tier: 0, premium_subscription_count: 0,
+  safety_alerts_channel_id: null, nsfw_level: 0, nsfw: false, widget_enabled: false, widget_channel_id: null, region: "deprecated",
+  incidents_data: null, ...DEFAULT_SETTINGS, ...g.settings,
 });
 
+export const presence = (w: World, guildId: ID, userId: ID) => {
+  const p = w.presence(userId);
+  return {
+    user: { id: userId }, guild_id: guildId, status: p.status, activities: p.activities,
+    client_status: p.status === "offline" ? {} : { [w.users.get(userId)!.bot ? "web" : "desktop"]: p.status },
+  };
+};
+
 /** The large GUILD_CREATE object. Without the members intent a bot sees only itself. */
-export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean) => {
+export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean, presences: boolean) => {
   const members = w.membersOf(g.id);
   return {
     ...guild(w, g), joined_at: w.member(g.id, appId)!.joined_at, large: members.length > 250, unavailable: false,
     member_count: members.length,
     members: members.filter((m) => allMembers || m.user_id === appId).map((m) => member(w, m)),
-    channels: w.channelsOf(g.id).map(channel), threads: [], presences: [], voice_states: [],
+    channels: w.channelsOf(g.id).map((c) => channel(w, c)), threads: [],
+    presences: presences ? members.filter((m) => w.presence(m.user_id).status !== "offline").map((m) => presence(w, g.id, m.user_id)) : [],
+    voice_states: [...w.voice.values()].filter((v) => v.guild_id === g.id).map((v) => { const { guild_id: _, member: __, ...rest } = voiceState(w, v, v.channel_id); return rest; }),
     stage_instances: [], guild_scheduled_events: [], soundboard_sounds: [],
+  };
+};
+
+export const voiceState = (w: World, v: VoiceState, channelId: ID | null) => {
+  const m = w.member(v.guild_id, v.user_id);
+  return {
+    guild_id: v.guild_id as ID | undefined, channel_id: channelId, user_id: v.user_id, session_id: v.session_id, deaf: v.deaf, mute: v.mute,
+    self_deaf: v.self_deaf, self_mute: v.self_mute, self_stream: v.self_stream, self_video: v.self_video, suppress: false,
+    request_to_speak_timestamp: null, ...(m ? { member: member(w, m) as any } : {}),
   };
 };
 
 export const emoji = (e: string) => ({ id: null, name: e });
 
-export const message = (w: World, m: Message, viewer?: ID, withReply = true): any => {
+export const attachment = (w: World, channelId: ID, a: Attachment) => {
+  const path = `attachments/${channelId}/${a.id}`, url = `${w.baseUrl}/cdn/${path}/${encodeURIComponent(a.filename)}${w.sign(path)}`;
+  return { ...a, url, proxy_url: url };
+};
+
+export const message = (w: World, m: Message, viewer?: ID | null, withReply = true): any => {
   const reply = m.reply_to ? w.messages.get(m.reply_to) : undefined;
+  const attachments = (m.attachments ?? []).map((a) => attachment(w, m.channel_id, a));
+  // "attachment://name" in an embed means a file of the same message.
+  const embeds = m.embeds.map((e) => JSON.parse(JSON.stringify(e), (_k, v) => {
+    if (typeof v !== "string" || !v.startsWith("attachment://")) return v;
+    return attachments.find((a) => a.filename === v.slice(13))?.url ?? v;
+  }));
   return {
     id: m.id, channel_id: m.channel_id, author: user(w.users.get(m.author_id)!), content: m.content,
-    timestamp: m.timestamp, edited_timestamp: m.edited_timestamp, tts: false,
+    timestamp: m.timestamp, edited_timestamp: m.edited_timestamp, tts: m.tts ?? false,
     mention_everyone: m.mention_everyone, mentions: m.mention_ids.map((id) => user(w.users.get(id)!)),
-    mention_roles: m.mention_role_ids, attachments: [], embeds: m.embeds, components: m.components,
-    pinned: false, type: m.reply_to ? 19 : 0, flags: m.flags,
+    mention_roles: m.mention_role_ids, attachments, embeds, components: m.components,
+    pinned: !!m.pinned_at, type: m.type, flags: m.flags,
     reactions: m.reactions.map((r) => ({
       emoji: emoji(r.emoji), count: r.user_ids.length, count_details: { burst: 0, normal: r.user_ids.length },
       burst_colors: [], me: viewer ? r.user_ids.includes(viewer) : false, me_burst: false, burst_count: 0,
     })),
     ...(m.reply_to ? {
-      message_reference: { type: 0, channel_id: m.channel_id, message_id: m.reply_to },
-      ...(withReply ? { referenced_message: reply ? message(w, reply, viewer, false) : null } : {}),
+      message_reference: { type: 0, channel_id: m.channel_id, message_id: m.reply_to, ...(w.channels.get(m.channel_id)?.guild_id ? { guild_id: w.channels.get(m.channel_id)!.guild_id } : {}) },
+      ...(withReply && m.type === 19 ? { referenced_message: reply ? message(w, reply, viewer, false) : null } : {}),
     } : {}),
   };
 };
 
 /** Hides text from a bot that does not have the message content intent, by Discord's rules. */
-export const redact = (msg: any, appId: ID, hasContentIntent: boolean): any => {
-  if (hasContentIntent || msg.author.id === appId || msg.mentions.some((u: any) => u.id === appId)) return msg;
+export const redact = (msg: any, appId: ID, hasContentIntent: boolean, isDm = false): any => {
+  if (hasContentIntent || isDm || msg.author.id === appId || msg.mentions.some((u: any) => u.id === appId)) return msg;
   const out = { ...msg, content: "", embeds: [], components: [], attachments: [] };
   if (out.referenced_message) out.referenced_message = redact(out.referenced_message, appId, false);
   return out;
 };
 
+export const auditEntry = ({ guild_id: _, ...e }: AuditEntry) => e;
+
 export const application = (w: World, a: App) => {
   const u = w.users.get(a.id)!;
   const owner = [...w.users.values()].find((x) => !x.bot)!;
   return {
-    id: a.id, name: u.username, icon: null, description: "", summary: "", bot_public: true,
-    bot_require_code_grant: false, verify_key: "0".repeat(64), flags: 0, owner: user(owner), team: null,
-    bot: user(u), terms_of_service_url: null, privacy_policy_url: null, integration_types_config: { "0": {} },
+    id: a.id, name: u.username, icon: u.avatar, description: a.description ?? "", summary: "", type: null,
+    bot_public: true, bot_require_code_grant: false, verify_key: "0".repeat(64), flags: 0, flags_new: "0", eligible_oauth2_scopes: ["bot", "applications.commands"], owner: user(owner), team: null, bot: user(u),
+    max_participants: null, redirect_uris: [], interactions_endpoint_url: null, role_connections_verification_url: null,
+    approximate_guild_count: w.guildsOf(a.id).length, approximate_user_install_count: 0, approximate_user_authorization_count: 0,
+    explicit_content_filter: 0, integration_types_config: { "0": {} },
   };
 };
 

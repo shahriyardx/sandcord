@@ -3,18 +3,26 @@ import zlib from "node:zlib";
 import { botIdFromToken, parseJson } from "./ids.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
-import type { App, ID, WorldEvent } from "./types.ts";
+import { ApiError, type App, type ID, type WorldEvent } from "./types.ts";
 import * as wire from "./wire.ts";
+import type { Limits } from "./rest.ts";
 import type { World } from "./world.ts";
 
 const I = {
-  GUILDS: 1 << 0, GUILD_MEMBERS: 1 << 1, GUILD_MODERATION: 1 << 2, GUILD_PRESENCES: 1 << 8, GUILD_MESSAGES: 1 << 9,
-  GUILD_MESSAGE_REACTIONS: 1 << 10, GUILD_MESSAGE_TYPING: 1 << 11, MESSAGE_CONTENT: 1 << 15,
+  GUILDS: 1 << 0, GUILD_MEMBERS: 1 << 1, GUILD_MODERATION: 1 << 2, GUILD_VOICE_STATES: 1 << 7, GUILD_PRESENCES: 1 << 8, GUILD_MESSAGES: 1 << 9,
+  GUILD_MESSAGE_REACTIONS: 1 << 10, GUILD_MESSAGE_TYPING: 1 << 11,
+  DIRECT_MESSAGES: 1 << 12, DIRECT_MESSAGE_REACTIONS: 1 << 13, DIRECT_MESSAGE_TYPING: 1 << 14, MESSAGE_CONTENT: 1 << 15,
 };
 const PRIVILEGED = I.GUILD_MEMBERS | I.GUILD_PRESENCES | I.MESSAGE_CONTENT;
 const intentName = (bit: number) => Object.entries(I).find(([, v]) => v === bit)![0];
 
-function intentFor(t: string): number {
+/** The intent that a bot needs for an event. 0 means none. */
+function intentFor(t: string, isDm: boolean): number {
+  if (t === "USER_UPDATE") return 0;
+  if (isDm) return t.startsWith("MESSAGE_REACTION") ? I.DIRECT_MESSAGE_REACTIONS : t === "TYPING_START" ? I.DIRECT_MESSAGE_TYPING : I.DIRECT_MESSAGES;
+  if (t === "PRESENCE_UPDATE") return I.GUILD_PRESENCES;
+  if (t === "VOICE_STATE_UPDATE") return I.GUILD_VOICE_STATES;
+  if (t === "GUILD_AUDIT_LOG_ENTRY_CREATE") return I.GUILD_MODERATION;
   if (t.startsWith("MESSAGE_REACTION")) return I.GUILD_MESSAGE_REACTIONS;
   if (t.startsWith("MESSAGE_")) return I.GUILD_MESSAGES;
   if (t.startsWith("GUILD_MEMBER_")) return I.GUILD_MEMBERS;
@@ -70,6 +78,7 @@ class Session {
   seq = 0;
   conn: Connection | null = null;
   expires: ReturnType<typeof setTimeout> | null = null;
+  presence: { status?: unknown; activities?: unknown } = {};
   #sent: { s: number; payload: unknown }[] = [];
   constructor(public app: App, public intents: number, public shard: [number, number]) {}
   dispatch(t: string, d: unknown): void {
@@ -88,7 +97,7 @@ class Session {
 
 export class Gateway {
   #sessions = new Map<string, Session>();
-  constructor(private world: World, private log: Log) {
+  constructor(private world: World, private log: Log, private limits: Limits) {
     world.onEvent((e) => { for (const s of this.#sessions.values()) this.#route(s, e); });
   }
 
@@ -100,7 +109,7 @@ export class Gateway {
     const hit = [...this.#sessions.values()].filter((s) => s.app.id === appId && s.conn);
     for (const s of hit) {
       if (resumable) s.conn!.send({ op: 7, d: null, s: null, t: null });
-      else { this.#sessions.delete(s.id); s.conn!.send({ op: 9, d: false, s: null, t: null }); }
+      else { this.#end(s); s.conn!.send({ op: 9, d: false, s: null, t: null }); }
       s.conn!.close(resumable ? 4000 : 4009, "fakecord: connection dropped from /admin");
     }
     return hit.length;
@@ -108,31 +117,38 @@ export class Gateway {
 
   stop(): void { for (const s of this.#sessions.values()) if (s.expires) clearTimeout(s.expires); this.#sessions.clear(); }
 
-  #onShard(s: Session, guildId: ID) { return Number((BigInt(guildId) >> 22n) % BigInt(s.shard[1])) === s.shard[0]; }
+  /** Ends a session for good. The bot also leaves voice. */
+  #end(s: Session): void {
+    this.#sessions.delete(s.id);
+    for (const v of [...this.world.voice.values()]) if (v.session_id === s.id) this.world.setVoice(v.user_id, v.guild_id, { channel_id: null });
+  }
+
+  #onShard(s: Session, guildId: ID | null) { return guildId === null ? s.shard[0] === 0 : Number((BigInt(guildId) >> 22n) % BigInt(s.shard[1])) === s.shard[0]; }
 
   #route(s: Session, e: WorldEvent): void {
     const { app, intents } = s;
-    if (e.only_app ? e.only_app !== app.id : !this.world.member(e.guild_id, app.id)) return;
+    const c = e.channel_id ? this.world.channels.get(e.channel_id) : undefined;
+    if (e.only_app !== undefined ? e.only_app !== app.id : e.guild_id ? !this.world.member(e.guild_id, app.id) : !c?.recipient_ids?.includes(app.id)) return;
     if (!this.#onShard(s, e.guild_id)) return;
     const skip = (why: string) => this.log.add({ kind: "event", app_id: app.id, t: e.t, d: e.d, skipped: why });
 
     const aboutSelf = e.d.user?.id === app.id;
     if (aboutSelf && (e.t === "GUILD_MEMBER_ADD" || e.t === "GUILD_MEMBER_REMOVE")) return; // GUILD_CREATE and GUILD_DELETE cover it.
-    const need = intentFor(e.t);
-    if (!(intents & need) && !(aboutSelf && e.t === "GUILD_MEMBER_UPDATE")) return skip(`missing intent ${intentName(need)}`);
-    if (e.channel_id) {
-      const c = this.world.channels.get(e.channel_id);
-      if (c && !(this.world.permissions(app.id, e.guild_id, c) & P.VIEW_CHANNEL)) return skip("bot cannot see this channel");
-    }
+    const need = intentFor(e.t, e.guild_id === null);
+    if (need && !(intents & need) && !(aboutSelf && e.t === "GUILD_MEMBER_UPDATE")) return skip(`missing intent ${intentName(need)}`);
+    if (c && !(this.world.permissions(app.id, e.guild_id, c) & P.VIEW_CHANNEL)) return skip("bot cannot see this channel");
+    if (e.t === "GUILD_AUDIT_LOG_ENTRY_CREATE" && !(this.world.permissions(app.id, e.guild_id) & P.VIEW_AUDIT_LOG)) return skip("bot cannot see the audit log");
     let d = e.d;
     if (e.t === "GUILD_CREATE") {
-      const g = this.world.guilds.get(e.guild_id);
+      const g = this.world.guilds.get(e.guild_id!);
       if (!g) return;
-      d = wire.guildCreate(this.world, g, app.id, !!(intents & I.GUILD_MEMBERS));
+      d = wire.guildCreate(this.world, g, app.id, !!(intents & I.GUILD_MEMBERS), !!(intents & I.GUILD_PRESENCES));
+    } else if (e.t === "CHANNEL_CREATE" && c && !c.guild_id) {
+      d = wire.channel(this.world, c, app.id);
     } else if (e.t === "MESSAGE_CREATE" || e.t === "MESSAGE_UPDATE") {
-      d = wire.redact(d, app.id, !!(intents & I.MESSAGE_CONTENT));
+      d = wire.redact(d, app.id, !!(intents & I.MESSAGE_CONTENT), e.guild_id === null);
     }
-    this.log.add({ kind: "event", app_id: app.id, t: e.t, d });
+    this.log.add({ kind: "event", app_id: app.id, t: e.t, d, ...(s.conn ? {} : { waiting: true }) });
     s.dispatch(e.t, d);
   }
 
@@ -143,19 +159,28 @@ export class Gateway {
     conn.send({ op: 10, d: { heartbeat_interval: 41250, _trace: [] }, s: null, t: null });
   }
 
-  close(ws: Socket): void {
+  close(ws: Socket, code: number): void {
     const conn = ws.data.conn!;
     const s = conn.session;
     conn.free();
     if (!s || s.conn !== conn) return;
     s.conn = null;
     this.log.add({ kind: "gateway", app_id: s.app.id, text: "disconnected" });
-    s.expires = setTimeout(() => this.#sessions.delete(s.id), 120_000);
+    if (!this.online().includes(s.app.id)) this.world.setPresence(s.app.id, { status: "offline", activities: [] });
+    // With these two codes the bot says goodbye, and Discord ends the session at once.
+    if (code === 1000 || code === 1001) return this.#end(s);
+    s.expires = setTimeout(() => this.#end(s), 120_000);
     s.expires.unref();
   }
 
   message(ws: Socket, raw: string | Buffer): void {
     const conn = ws.data.conn!;
+    try { this.#message(conn, raw); } catch (e) {
+      console.error(e);
+      conn.close(4002, "Decode error.");
+    }
+  }
+  #message(conn: Connection, raw: string | Buffer): void {
     let p: any;
     try { p = parseJson(raw.toString()); } catch { return conn.close(4002, "Decode error."); }
     if (typeof p !== "object" || p === null) return conn.close(4002, "Decode error.");
@@ -164,7 +189,9 @@ export class Gateway {
     if (p.op === 6) return this.#resume(conn, p.d ?? {});
     if (!conn.session) return conn.close(4003, "Not authenticated.");
     if (p.op === 8) return this.#requestMembers(conn.session, p.d ?? {});
-    if (p.op === 3 || p.op === 4 || p.op === 31) return; // Presence, voice and soundboard come in later plans.
+    if (p.op === 3) return this.#setPresence(conn.session, p.d ?? {});
+    if (p.op === 4) return this.#setVoice(conn.session, p.d ?? {});
+    if (p.op === 31) return; // The soundboard comes with version 4.
     conn.close(4001, "Unknown opcode.");
   }
 
@@ -185,6 +212,8 @@ export class Gateway {
     conn.payloadCompression = d.compress === true;
     const s = new Session(app, d.intents, [n, total]);
     s.conn = conn; conn.session = s;
+    // The bot goes online before its session starts, so that it does not get its own news.
+    this.#setPresence(s, { status: "online", activities: [], ...(typeof d.presence === "object" ? d.presence : {}) });
     this.#sessions.set(s.id, s);
     const guilds = this.world.guildsOf(id).filter((g) => this.#onShard(s, g.id));
     s.dispatch("READY", {
@@ -199,23 +228,45 @@ export class Gateway {
   #resume(conn: Connection, d: any): void {
     const s = this.#sessions.get(String(d.session_id));
     const id = botIdFromToken(String(d.token ?? "").replace(/^Bot /, ""));
+    if (d.seq != null && !Number.isInteger(d.seq) || d.seq == null) return conn.close(4007, "Invalid seq.");
     if (!s || s.app.id !== id) return conn.send({ op: 9, d: false, s: null, t: null });
     s.conn?.close(4000, "Resumed on another connection.");
     if (s.expires) clearTimeout(s.expires);
     s.expires = null;
     s.conn = conn; conn.session = s;
     if (!s.replay(Number(d.seq))) {
-      this.#sessions.delete(s.id);
+      this.#end(s);
       s.conn = conn.session = null;
       return conn.send({ op: 9, d: false, s: null, t: null });
     }
     this.log.add({ kind: "gateway", app_id: id, text: "resumed" });
     s.dispatch("RESUMED", { _trace: [] });
+    this.world.setPresence(s.app.id, s.presence);
+  }
+
+  #setPresence(s: Session, d: any): void {
+    try { this.world.setPresence(s.app.id, d); s.presence = d; } catch (e) { this.#refused(s, "presence", e); }
+  }
+
+  #setVoice(s: Session, d: any): void {
+    const guild_id = String(d.guild_id);
+    try {
+      const v = this.world.setVoice(s.app.id, guild_id, { ...d, channel_id: d.channel_id ?? null, session_id: s.id });
+      // No endpoint means "wait for a voice server". The sound part of voice comes with version 4.
+      if (v) s.dispatch("VOICE_SERVER_UPDATE", { token: "fakecord", guild_id, endpoint: null });
+    } catch (e) { this.#refused(s, "voice", e); }
+  }
+  /** Discord ignores a wrong presence or voice request. We also write it in the log. */
+  #refused(s: Session, what: string, e: unknown): void {
+    if (!(e instanceof ApiError)) throw e;
+    this.log.add({ kind: "gateway", app_id: s.app.id, text: `${what} request ignored: ${e.message}` });
   }
 
   #requestMembers(s: Session, d: any): void {
     const guildId = String(Array.isArray(d.guild_id) ? d.guild_id[0] : d.guild_id);
     if (!this.world.member(guildId, s.app.id)) return;
+    const limit = this.limits.take(`${s.app.id} members ${guildId}`, 1, 30);
+    if (!limit.ok) return s.dispatch("RATE_LIMITED", { opcode: 8, retry_after: limit.wait, meta: { guild_id: guildId, ...(d.nonce ? { nonce: d.nonce } : {}) } });
     if (d.query === "" && !d.limit && !(s.intents & I.GUILD_MEMBERS)) return s.conn?.close(4014, "Disallowed intent(s).");
     const ids: string[] | null = d.user_ids ? [d.user_ids].flat().map(String) : null;
     let found = this.world.membersOf(guildId);
@@ -224,11 +275,11 @@ export class Gateway {
       const q = String(d.query).toLowerCase();
       found = found.filter((m) => (m.nick ?? "").toLowerCase().startsWith(q) || this.world.users.get(m.user_id)!.username.toLowerCase().startsWith(q));
     }
-    if (d.limit) found = found.slice(0, Number(d.limit));
+    if (d.limit > 0) found = found.slice(0, Number(d.limit));
     const count = Math.max(1, Math.ceil(found.length / 1000));
     for (let i = 0; i < count; i++) s.dispatch("GUILD_MEMBERS_CHUNK", {
       guild_id: guildId, members: found.slice(i * 1000, i * 1000 + 1000).map((m) => wire.member(this.world, m)),
-      chunk_index: i, chunk_count: count, ...(d.presences ? { presences: [] } : {}), ...(d.nonce ? { nonce: d.nonce } : {}),
+      chunk_index: i, chunk_count: count, ...(d.presences ? { presences: found.slice(i * 1000, i * 1000 + 1000).filter((m) => this.world.presence(m.user_id).status !== "offline").map((m) => wire.presence(this.world, guildId, m.user_id)) } : {}), ...(d.nonce ? { nonce: d.nonce } : {}),
       ...(ids ? { not_found: ids.filter((x) => !this.world.member(guildId, x)) } : {}),
     });
   }

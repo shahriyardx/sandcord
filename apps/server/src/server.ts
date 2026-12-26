@@ -4,7 +4,8 @@ import adminPage from "./admin.html" with { type: "text" };
 import { createControl } from "./control.ts";
 import { Gateway, type GatewayData } from "./gateway.ts";
 import { Log } from "./log.ts";
-import { createRest, json } from "./rest.ts";
+import { defaultAvatar } from "./files.ts";
+import { createRest, json, Limits } from "./rest.ts";
 import { openDb } from "./store.ts";
 import { World } from "./world.ts";
 
@@ -15,6 +16,7 @@ const same = (a: string, b: string) => {
   const hash = (s: string) => createHash("sha256").update(s).digest();
   return timingSafeEqual(hash(a), hash(b));
 };
+const safeDecode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 const isLoopback = (h: string) => ["localhost", "127.0.0.1", "[::1]", "::1"].includes(h);
 
 export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory:", password = "" }: Options = {}) {
@@ -22,9 +24,23 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     throw new Error("Set FAKECORD_PASSWORD before you open fakecord to other computers.");
 
   const db = openDb(dbPath);
-  const world = new World(db), log = new Log();
-  const gateway = new Gateway(world, log);
-  const rest = createRest(world, log), control = createControl(world, gateway, log);
+  const world = new World(db), log = new Log(), limits = new Limits();
+  const gateway = new Gateway(world, log, limits);
+  const rest = createRest(world, log, limits), control = createControl(world, gateway, log, limits);
+  const secret = crypto.randomUUID();
+  world.sign = (path) => `?hm=${createHash("sha256").update(secret + path).digest("hex")}`;
+
+  /** Pictures and files. Links to files are signed, because a picture tag or a bot sends no password. */
+  const cdn = (path: string, query: URLSearchParams): Response => {
+    const [, kind, owner, name, file] = path.slice(4).split("/").map(safeDecode);
+    if (kind === "embed" && owner === "avatars") return defaultAvatar(parseInt(name ?? "0", 10) || 0);
+    if (kind === "attachments") {
+      const key = `attachments/${owner}/${name}`;
+      if (password && !same(query.get("hm") ?? "", world.sign(key).slice(4))) return new Response("This link is not valid.", { status: 403 });
+      return world.files.response(key, file?.replace(/["\\\r\n]/g, "_"));
+    }
+    return world.files.response(`${kind}/${owner}/${name?.replace(/\.\w+$/, "")}`);
+  };
 
   /** Stops other websites from using this server through the user's browser. */
   const refuseWebsite = (req: Request, url: URL): Response | null => {
@@ -52,7 +68,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
       let prefix = "";
       if (password) {
         const end = path.indexOf("/", 1), first = path.slice(1, end === -1 ? undefined : end);
-        if (same(first, encodeURIComponent(password))) { prefix = `/${first}`; path = path.slice(prefix.length); }
+        if (same(safeDecode(first), password)) { prefix = `/${first}`; path = path.slice(prefix.length); }
       }
       const isBot = path.startsWith("/api/") || path === "/gateway" || path === "/gateway/";
       if (isBot && password && !prefix) return json({ message: "fakecord: put the password in the address, as http://host:port/PASSWORD", code: 0 }, 401);
@@ -62,11 +78,16 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
         const compress = url.searchParams.get("compress");
         return srv.upgrade(req, { data: { kind: "gateway", compress, url: gatewayUrl } }) ? undefined : new Response("WebSocket needed", { status: 426 });
       }
+      // Links to files use the address that the bot uses.
+      if (path.startsWith("/api/")) world.baseUrl = url.origin;
+      if (path.startsWith("/cdn/")) return cdn(path, url.searchParams);
       if (path.startsWith("/api/")) return rest.fetch(new Request(new URL(path + url.search, url.origin), req), { gatewayUrl });
       if (path === "/fakecord/health") return json({ fakecord: true });
       const guest = refuseGuest(req);
       if (guest) return guest;
       if (path === "/fakecord/live") return srv.upgrade(req, { data: { kind: "live" } }) ? undefined : new Response("WebSocket needed", { status: 426 });
+      const as = /^\/fakecord\/as\/([^/]+)(\/.*)$/.exec(path);
+      if (as) return rest.fetch(new Request(new URL(`/api/v10${as[2]}${url.search}`, url.origin), req), { gatewayUrl, as: as[1] });
       if (path.startsWith("/fakecord/")) return control.fetch(req);
       if (path === "/admin") return new Response(adminPage as unknown as string, { headers: { "content-type": "text/html; charset=utf-8" } });
       if (path === "/") return Response.redirect("/admin");
@@ -80,9 +101,10 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
         ws.data.stop = () => { a(); b(); };
       },
       message(ws, raw) { if (ws.data.kind === "gateway") gateway.message(ws as ServerWebSocket<GatewayData>, raw); },
-      close(ws) { if (ws.data.kind === "gateway") gateway.close(ws as ServerWebSocket<GatewayData>); else ws.data.stop?.(); },
+      close(ws, code) { if (ws.data.kind === "gateway") gateway.close(ws as ServerWebSocket<GatewayData>, code); else ws.data.stop?.(); },
     },
   });
-  const origin = `http://${isLoopback(host) ? "127.0.0.1" : host}:${server.port}`;
-  return { url: origin, world, log, gateway, stop: async () => { gateway.stop(); await server.stop(true); db.close(); } };
+  const origin = `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${server.port}`;
+  world.baseUrl = origin;
+  return { url: origin, world, log, gateway, limits, stop: async () => { gateway.stop(); await server.stop(true); db.close(); } };
 }

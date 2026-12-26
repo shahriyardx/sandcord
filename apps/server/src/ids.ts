@@ -10,8 +10,9 @@ export function newId(): string {
 
 /** Like JSON.parse, but keeps large whole numbers as text. discord.py sends ids as numbers, and JavaScript rounds those. */
 export function parseJson(text: string): any {
-  return JSON.parse(text, ((_key: string, value: unknown, context: { source?: string }) =>
-    typeof value === "number" && !Number.isSafeInteger(value) && /^\d+$/.test(context?.source ?? "") ? context.source : value) as any);
+  // A body with its own "toString" could break every String(...) that reads it, so those keys are dropped.
+  return JSON.parse(text, ((key: string, value: unknown, context: { source?: string }) =>
+    key === "toString" || key === "valueOf" || key === "__proto__" ? undefined : typeof value === "number" && !Number.isSafeInteger(value) && /^\d+$/.test(context?.source ?? "") ? context.source : value) as any);
 }
 
 export const isId = (v: unknown): v is string => typeof v === "string" && /^\d{17,20}$/.test(v);

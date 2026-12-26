@@ -38,7 +38,7 @@ test("a bot sends an embed through a form", async () => {
   const form = new FormData();
   form.set("payload_json", JSON.stringify({ embeds: [{ title: "Hi" }] }));
   const r = await fetch(`${s.url}/api/v10/channels/${s.channelId}/messages`, { method: "POST", body: form, headers: { authorization: `Bot ${TOKEN}` } });
-  expect((await r.json()).embeds).toEqual([{ title: "Hi" }]);
+  expect((await r.json()).embeds).toEqual([{ type: "rich", title: "Hi" }]);
 });
 
 test("bad input gives a Discord error, not a crash", async () => {

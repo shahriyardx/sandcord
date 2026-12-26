@@ -34,7 +34,7 @@ test("without the members intent the bot gets no join, and the log says why", as
   const c = await new Client(s.url).login(GUILDS);
   expect((await c.event("GUILD_CREATE")).d.members.map((m: any) => m.user.id)).toEqual([BOT]);
   addMember("dave");
-  expect(s.log.entries.at(-1)).toMatchObject({ t: "GUILD_MEMBER_ADD", skipped: "missing intent GUILD_MEMBERS" });
+  expect(s.log.entries.find((e) => e.kind === "event" && e.t === "GUILD_MEMBER_ADD")).toMatchObject({ skipped: "missing intent GUILD_MEMBERS" });
 });
 
 test("without the content intent text is hidden, but not when the bot is mentioned", async () => {

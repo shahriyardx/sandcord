@@ -1,16 +1,18 @@
 import { Hono } from "hono";
 import type { Gateway } from "./gateway.ts";
 import type { Log } from "./log.ts";
-import { json } from "./rest.ts";
+import { makeToken, parseJson } from "./ids.ts";
+import { P } from "./permissions.ts";
+import { errorBody, json, type Limits } from "./rest.ts";
 import { ApiError } from "./types.ts";
 import * as wire from "./wire.ts";
 import { SYSTEM, type World } from "./world.ts";
 
 /** The API of our own web pages, at /fakecord. It can act as any fake user. */
-export function createControl(world: World, gateway: Gateway, log: Log): Hono {
+export function createControl(world: World, gateway: Gateway, log: Log, limits: Limits): Hono {
   const app = new Hono().basePath("/fakecord");
   app.onError((e) => {
-    if (e instanceof ApiError) return json({ message: e.message, code: e.code, errors: e.errors }, e.status);
+    if (e instanceof ApiError) return json(errorBody(e), e.status);
     if (e instanceof SyntaxError) return json({ message: "Invalid JSON", code: 50109 }, 400);
     console.error(e);
     return json({ message: "internal error", code: 0 }, 500);
@@ -20,17 +22,33 @@ export function createControl(world: World, gateway: Gateway, log: Log): Hono {
     const online = gateway.online();
     return json({
       users: [...world.users.values()],
-      bots: [...world.apps.values()].map((a) => ({ id: a.id, online: online.includes(a.id), privileged_intents: a.privileged_intents })),
+      bots: [...world.apps.values()].map((a) => ({ id: a.id, online: online.includes(a.id), privileged_intents: a.privileged_intents, commands: a.commands.length })),
+      rate_limits: limits.on,
       guilds: [...world.guilds.values()].map((g) => ({
-        ...wire.guild(world, g), channels: world.channelsOf(g.id).map(wire.channel), members: world.membersOf(g.id).map((m) => wire.member(world, m)),
+        ...wire.guild(world, g), channels: world.channelsOf(g.id).map((c) => wire.channel(world, c)), members: world.membersOf(g.id).map((m) => wire.member(world, m)),
       })),
+    });
+  });
+  /** Everything that one person sees in the Discord window. */
+  app.get("/view/:user", (c) => {
+    const me = world.requireUser(c.req.param("user"));
+    return json({
+      me: wire.selfUser(me), presence: world.presence(me.id),
+      guilds: world.guildsOf(me.id).map((g) => ({
+        ...wire.guild(world, g), permissions: world.permissions(me.id, g.id).toString(),
+        channels: world.channelsOf(g.id).map((x) => ({ ...wire.channel(world, x), permissions: world.permissions(me.id, g.id, x).toString() }))
+          .filter((x) => BigInt(x.permissions) & P.VIEW_CHANNEL),
+        members: world.membersOf(g.id).map((m) => ({ ...wire.member(world, m), status: world.presence(m.user_id).status, activities: world.presence(m.user_id).activities })),
+        voice_states: [...world.voice.values()].filter((v) => v.guild_id === g.id),
+      })),
+      dms: world.dmsOf(me.id).map((x) => wire.channel(world, x, me.id)),
     });
   });
   app.get("/messages/:channel", (c) => json(world.history(SYSTEM, c.req.param("channel")).map((m) => wire.message(world, m))));
   app.get("/log", () => json(log.entries));
 
   const post = (path: string, fn: (b: any) => unknown) => app.post(path, async (c) => {
-    const body = await c.req.json();
+    const body = parseJson(await c.req.text());
     return json((await fn(typeof body === "object" && body !== null ? body : {})) ?? { ok: true });
   });
   const id = (b: any, key: string): string => {
@@ -46,11 +64,30 @@ export function createControl(world: World, gateway: Gateway, log: Log): Hono {
   });
   post("/leave", (b) => world.leave(id(b, "guild_id"), id(b, "user_id")));
   post("/kick", (b) => world.kick(SYSTEM, id(b, "guild_id"), id(b, "user_id")));
-  post("/ban", (b) => world.ban(SYSTEM, id(b, "guild_id"), id(b, "user_id"), b.reason ?? null));
+  post("/ban", (b) => world.ban(SYSTEM, id(b, "guild_id"), id(b, "user_id")));
   post("/role", (b) => wire.member(world, world.setMemberRole(SYSTEM, id(b, "guild_id"), id(b, "user_id"), id(b, "role_id"), b.on !== false)));
   post("/message", (b) => wire.message(world, world.createMessage(id(b, "user_id"), id(b, "channel_id"), b)));
   post("/reaction", (b) => world.react(id(b, "user_id"), id(b, "channel_id"), id(b, "message_id"), id(b, "emoji"), b.on !== false));
   post("/typing", (b) => world.typing(id(b, "user_id"), id(b, "channel_id")));
+  post("/voice", (b) => world.setVoice(id(b, "user_id"), id(b, "guild_id"), b));
+  post("/presence", (b) => world.setPresence(id(b, "user_id"), b));
+  post("/user", (b) => wire.user(b.user_id ? world.editUser(id(b, "user_id"), b) : world.createUser(b.username, b.global_name ? { global_name: String(b.global_name) } : {})));
+  post("/guild", (b) => wire.guild(world, world.createGuild(b.name, id(b, "owner_id"))));
+  post("/guild/delete", (b) => world.deleteGuild(b.user_id ?? SYSTEM, id(b, "guild_id")));
+  post("/populate", (b) => {
+    world.populate(id(b, "guild_id"), b.count);
+    // Bots read the new member list when they connect again.
+    for (const a of world.apps.keys()) if (world.member(b.guild_id, a)) gateway.disconnect(a, false);
+  });
+  /** Makes a bot and gives its token. We do not keep the token: any token with the right id works. */
+  post("/app", (b) => { const a = world.createApp(b.name); return { id: a.id, token: makeToken(a.id) }; });
+  post("/app/token", (b) => { if (!world.apps.has(id(b, "app_id"))) throw new ApiError(404, 10002, "Unknown Application"); return { token: makeToken(b.app_id) }; });
+  post("/app/intents", (b) => {
+    const a = world.apps.get(id(b, "app_id"));
+    if (!a) throw new ApiError(404, 10002, "Unknown Application");
+    world.apps.set(a.id, { ...a, privileged_intents: Number(b.privileged_intents) & ((1 << 1) | (1 << 8) | (1 << 15)) });
+  });
+  post("/rate-limits", (b) => { limits.on = b.on === true; });
   post("/disconnect", (b) => ({ dropped: gateway.disconnect(id(b, "app_id"), b.resumable !== false) }));
   post("/reset", () => world.reset());
   return app;

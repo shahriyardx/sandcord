@@ -22,7 +22,7 @@ beforeEach(() => {
 
 test("the first run has a server, channels, roles and members", () => {
   expect(w.guilds.size).toBe(1);
-  expect(w.channelsOf(guildId).length).toBe(2);
+  expect(w.channelsOf(guildId).map((c) => c.type)).toEqual([4, 4, 0, 2, 0]);
   expect(w.rolesOf(guildId).map((r) => [r.name, r.position])).toEqual([["@everyone", 0], ["Member", 1], ["Moderator", 2]]);
   expect(w.membersOf(guildId).length).toBe(4);
 });
@@ -39,7 +39,7 @@ test("a new bot joins the first server with its own role", () => {
 test("join and leave send events, and a second join fails", () => {
   const u = w.createUser("dave");
   w.join(guildId, u.id);
-  expect(events.at(-1)).toMatchObject({ t: "GUILD_MEMBER_ADD", d: { guild_id: guildId, user: { username: "dave" } } });
+  expect(events.at(-2)).toMatchObject({ t: "GUILD_MEMBER_ADD", d: { guild_id: guildId, user: { username: "dave" } } });
   expect(code(() => w.join(guildId, u.id))).toBe(50035);
   w.leave(guildId, u.id);
   expect(events.at(-1)!.t).toBe("GUILD_MEMBER_REMOVE");
@@ -77,8 +77,8 @@ test("a bot can give a lower role only", () => {
 
 test("a ban removes the member and stops a new join", () => {
   const bob = userId("bob");
-  w.ban(SYSTEM, guildId, bob, "spam");
-  expect(events.slice(-2).map((e) => e.t)).toEqual(["GUILD_BAN_ADD", "GUILD_MEMBER_REMOVE"]);
+  w.ban(SYSTEM, guildId, bob);
+  expect(events.slice(-3, -1).map((e) => e.t)).toEqual(["GUILD_BAN_ADD", "GUILD_MEMBER_REMOVE"]);
   expect(code(() => w.join(guildId, bob))).toBe(40007);
   w.unban(SYSTEM, guildId, bob);
   w.join(guildId, bob);

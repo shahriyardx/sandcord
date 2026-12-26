@@ -1,4 +1,5 @@
 import zlib from "node:zlib";
+import { check } from "./spec.ts";
 import { startServer } from "../src/server.ts";
 
 export const BOT = "111111111111111111";
@@ -12,8 +13,12 @@ export function setup() {
       method, headers: { authorization: `Bot ${TOKEN}`, ...(body !== undefined ? { "content-type": "application/json" } : {}), ...headers },
       body: body === undefined ? undefined : typeof body === "string" ? body : JSON.stringify(body),
     });
-    const text = await r.text();
-    return { status: r.status, headers: r.headers, body: text ? JSON.parse(text) : null };
+    const text = await r.text(), json = text ? JSON.parse(text) : null;
+    if (r.ok) {
+      const problems = check(method, path, r.status, json);
+      if (problems.length) throw new Error(problems.slice(0, 12).join("\n"));
+    }
+    return { status: r.status, headers: r.headers, body: json };
   };
   const userId = (name: string) => [...s.world.users.values()].find((u) => u.username === name)!.id;
   return { ...s, guildId: guild.id, channelId: guild.system_channel_id!, api, userId };
