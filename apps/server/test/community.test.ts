@@ -454,3 +454,13 @@ test("a slow automod pattern cannot stop the server", async () => {
   await as("system", "PATCH", `/guilds/${g}/auto-moderation/rules/${rule.id}`, { trigger_metadata: { regex_patterns: ["b[a4]d"] } });
   expect((await as(bob, "POST", `/channels/${ch}/messages`, { content: "so B4D" })).status).toBe(400);
 });
+test("a voice event starts by itself when it is time, and a person ends it", async () => {
+  const voice = s.world.channelsOf(g).find((x) => x.type === 2)!.id, path = `/guilds/${g}/scheduled-events`, start = Date.now() + 3600_000;
+  const e = await ok("POST", path, { name: "Movie", privacy_level: 2, entity_type: 2, channel_id: voice, scheduled_start_time: new Date(start).toISOString() }), status = () => s.world.events.get(e.id)!.status;
+  s.world.tick(start - 1000);
+  expect(status()).toBe(1);
+  s.world.tick(start + 1000);
+  expect(status()).toBe(2);
+  s.world.tick(start + 86400_000);
+  expect(status()).toBe(2);
+});

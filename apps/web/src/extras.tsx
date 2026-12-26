@@ -1,14 +1,14 @@
 // Emoji, stickers, polls, forwards, invites and events: the smaller things in and around messages.
 import { Button } from "@/components/ui/button";
-import { CalendarDays, Forward, MapPin, Volume2 } from "./icons.tsx";
+import { Forward } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, control, openGuild, useLoad } from "./api.ts";
 import { withEmoji } from "./emoji.ts";
 import { time } from "./markdown.tsx";
 import { copy } from "./members.tsx";
-import { can, type Channel, type Emoji, get, type Guild, guildOf, hex, isText, type Message, nameOf, type Sticker, toast, type User, useStore } from "./store.ts";
-import { ask, Avatar, CloseButton, confirm, Dialog, GuildIcon, openModal } from "./ui.tsx";
+import { type Channel, type Emoji, get, type Guild, guildOf, hex, isText, type Message, nameOf, type Sticker, toast, type User, useStore } from "./store.ts";
+import { ask, Avatar, Dialog, GuildIcon, openModal } from "./ui.tsx";
 
 // ---- Emoji and stickers ----
 interface AnyEmoji { id?: string | null; name?: string | null; animated?: boolean }
@@ -112,43 +112,3 @@ export function InviteCard({ code }: { code: string }) {
   );
 }
 
-// ---- Events ----
-const local = (ms: number) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
-export function editEvent(g: Guild, e?: any): void {
-  const places: [string, string][] = [["", "Another place"], ...g.channels.filter((c) => c.type === 2 || c.type === 13).map((c): [string, string] => [c.id, c.name])];
-  const hour = Math.ceil(Date.now() / 3600_000) * 3600_000;
-  ask(e ? "Edit event" : "Create event", [
-    { name: "name", label: "Name", required: true, max: 100, value: e?.name }, { name: "channel", label: "Where", type: "select", value: e?.channel_id ?? "", options: places },
-    { name: "location", label: "Place, if it is not a channel", max: 100, value: e?.entity_metadata?.location ?? "Online" },
-    { name: "start", label: "Start", type: "datetime-local", required: true, value: local(e ? Date.parse(e.scheduled_start_time) : hour + 3600_000) },
-    { name: "end", label: "End", type: "datetime-local", value: e && !e.scheduled_end_time ? "" : local(e ? Date.parse(e.scheduled_end_time) : hour + 7200_000), hint: "Needed for a place that is not a channel." },
-    { name: "description", label: "Description", type: "textarea", max: 1000, value: e?.description ?? "" }, { name: "image", label: "Picture", type: "file" },
-  ], "Save", (v) => {
-    const c = g.channels.find((x) => x.id === v.channel), start = new Date(v.start).toISOString();
-    return as(e ? "PATCH" : "POST", `/guilds/${g.id}/scheduled-events${e ? `/${e.id}` : ""}`, {
-      name: v.name, description: v.description || null, privacy_level: 2, entity_type: !c ? 3 : c.type === 13 ? 1 : 2, channel_id: c?.id ?? null, ...(c ? {} : { entity_metadata: { location: v.location } }),
-      ...(e && start === e.scheduled_start_time.replace(/\.\d+\+00:00$/, ".000Z") ? {} : { scheduled_start_time: start }), ...(v.end ? { scheduled_end_time: new Date(v.end).toISOString() } : {}), ...(v.image ? { image: v.image } : {}),
-    });
-  });
-}
-export const showEvents = (id: string) => openModal(<Events id={id} />);
-function Events({ id }: { id: string }) {
-  const s = useStore(), g = s.view?.guilds.find((x) => x.id === id), [list] = useLoad<any[]>(`/guilds/${id}/scheduled-events?with_user_count=true`, /^GUILD_SCHEDULED_EVENT/, []);
-  if (!g) return null;
-  return (
-    <Dialog label="Events" className="wide"><header><h2>Events</h2><span className="space" />{(can(g.permissions, P.CREATE_EVENTS) || can(g.permissions, P.MANAGE_EVENTS)) && <Button onClick={() => editEvent(g)}>Create event</Button>}<CloseButton /></header>
-      <div className="fields">{list?.map((e) => <EventCard key={e.id} e={e} g={g} />)}{list && !list.length && <p>There are no events. An event tells people when something happens.</p>}</div></Dialog>
-  );
-}
-function EventCard({ e, g }: { e: any; g: Guild }) {
-  const s = useStore(), path = `/guilds/${g.id}/scheduled-events/${e.id}`, [users] = useLoad<any[]>(`${path}/users?limit=100`, /^GUILD_SCHEDULED_EVENT_USER/, []), on = !!users?.some((u) => u.user.id === s.me);
-  const mine = can(g.permissions, P.MANAGE_EVENTS) || e.creator_id === s.me, move = (status: number) => as("PATCH", path, { status }).catch(() => {});
-  return (
-    <article className="card event">{e.image && <img src={`/cdn/guild-events/${e.id}/${e.image}.png`} alt="" />}
-      <small className={e.status === 2 ? "live" : ""}><CalendarDays size={14} /> {e.status === 2 ? "Now" : `${time(Date.parse(e.scheduled_start_time), "F")} (${time(Date.parse(e.scheduled_start_time), "R")})`}</small>
-      <h3>{e.name}</h3>{e.description && <p>{e.description}</p>}<p className="row">{e.channel_id ? <Volume2 size={16} /> : <MapPin size={16} />} {e.channel_id ? g.channels.find((c) => c.id === e.channel_id)?.name : e.entity_metadata?.location}</p>
-      <div className="row"><button className={on ? "button" : "button gray"} aria-pressed={on} onClick={() => control("event/interest", { user_id: s.me, event_id: e.id, on: !on })}>{on ? "✓ Interested" : "Interested"} ({e.user_count ?? 0})</button>
-        {mine && <>{e.status === 1 && <Button variant="success" onClick={() => move(2)}>Start now</Button>}{e.status === 2 && <Button variant="secondary" onClick={() => move(3)}>End</Button>}
-          <Button variant="secondary" onClick={() => editEvent(g, e)}>Edit</Button><Button variant="destructive" onClick={() => confirm("Cancel event", `Do you want to delete ${e.name}?`, "Delete event", () => as("DELETE", path))}>Delete</Button></>}</div></article>
-  );
-}

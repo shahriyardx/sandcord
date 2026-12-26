@@ -1,12 +1,13 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, EyeOff, FolderPlus, Gamepad, HeadphoneOff, Headphones, IdCard, Link2, LogOut, Logo, MessageCircle, Mic, MicOff, Pencil, Plus, PlusCircle, Search, Settings, Shield, ShieldCheck, Swap, Sync, Trash2, UserCircle, UserPlus, UserRound, Users, UsersRound, Wrench } from "./icons.tsx";
+import { Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, EyeOff, FolderPlus, Gamepad, HeadphoneOff, Headphones, IdCard, Link2, LogOut, Logo, MessageCircle, Mic, MicOff, Pencil, Plus, PlusCircle, Search, Settings, Shield, ShieldCheck, Sync, Trash2, UserCircle, UserPlus, UserRound, Users, UsersRound, Wrench } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, linkTo, openGuild, useLoad } from "./api.ts";
 import { ChannelIcon, Chat } from "./chat.tsx";
 import { linkedRoles } from "./apps.tsx";
-import { editEvent, joinByInvite, newInvite, showEvents } from "./extras.tsx";
+import { editEvent, showEvents } from "./events.tsx";
+import { joinByInvite, newInvite } from "./extras.tsx";
 import { copy, leave, memberMenu, doing, setActivity, showProfile, STATUS, StatusDot, statusMenu } from "./members.tsx";
 import { ChannelSettings, GuildSettings } from "./settings.tsx";
 import { editInServer, showNotify } from "./look.tsx";

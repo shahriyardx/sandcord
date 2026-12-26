@@ -67,10 +67,10 @@ function fill(w: World, actor: Actor, old: ScheduledEvent, b: Fields): Scheduled
   return e;
 }
 
-/** Events in a place outside start and end by the clock. Voice events end when a person ends them. */
+/** All events start by the clock. Discord's documentation says this only for places outside, but its app says it for voice events too. Voice events end when a person ends them. */
 export function runEvents(w: World, now: number): void {
-  for (const e of [...w.events.values()]) if (e.entity_type === 3 && e.status < 3) {
-    const status = e.end && Date.parse(e.end) <= now ? 3 : Date.parse(e.start) <= now ? 2 : e.status;
+  for (const e of [...w.events.values()]) if (e.status < 3) {
+    const status = e.entity_type === 3 && e.end && Date.parse(e.end) <= now ? 3 : Date.parse(e.start) <= now ? 2 : e.status;
     if (status !== e.status) { const done = { ...e, status }; w.events.set(e.id, done); emit(w, "UPDATE", done); }
   }
 }
