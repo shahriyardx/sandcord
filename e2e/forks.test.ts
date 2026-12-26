@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { BOT, setup, TOKEN } from "@sandcord/server/test/helpers.ts";
 
-const helper = join(import.meta.dir, "../packages/sandcord-python"), file = join(import.meta.dir, "py/fork_bot.py");
+const helper = join(import.meta.dir, "../packages/pypi"), file = join(import.meta.dir, "py/fork_bot.py");
 for (const [lib, version] of [["discord", "py-cord==2.8.1"], ["disnake", "disnake==2.12.2"], ["nextcord", "nextcord==3.2.0"]] as const) {
   test.concurrent(`${version}: message, picture, join, slash command`, async () => {
     const s = setup();

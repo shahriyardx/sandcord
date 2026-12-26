@@ -791,7 +791,7 @@ wheels = [
 [[package]]
 name = "sandcord"
 version = "0.1.0"
-source = { editable = "../../packages/sandcord-python" }
+source = { editable = "../../packages/pypi" }
 
 [[package]]
 name = "sandcord-test-bots"
@@ -807,7 +807,7 @@ dependencies = [
 requires-dist = [
     { name = "discord-py", extras = ["voice"], specifier = "==2.7.1" },
     { name = "hikari", specifier = "==2.7.0" },
-    { name = "sandcord", editable = "../../packages/sandcord-python" },
+    { name = "sandcord", editable = "../../packages/pypi" },
 ]
 
 [[package]]

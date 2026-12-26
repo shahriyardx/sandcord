@@ -1,4 +1,4 @@
-"""Run: python -m unittest discover -s packages/sandcord-python"""
+"""Run: python -m unittest discover -s packages/pypi"""
 
 import os
 import pathlib

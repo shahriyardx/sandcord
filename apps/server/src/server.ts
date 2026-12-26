@@ -31,7 +31,7 @@ const isLoopback = (h: string) => ["localhost", "127.0.0.1", "[::1]", "::1"].inc
 
 export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory:", password = "", container = false }: Options = {}) {
   if (!isLoopback(host) && !password && !container)
-    throw new Error("Set SANDCORD_PASSWORD before you open sandcord to other computers.");
+    throw new Error("Set a password with --password or SANDCORD_PASSWORD before you open sandcord to other computers.");
 
   const db = openDb(dbPath);
   const world = new World(db), log = new Log(), limits = new Limits();

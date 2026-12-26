@@ -28,7 +28,7 @@ def connect(url: str | None = None) -> None:
         return
     url = (url or os.environ.get("SANDCORD_URL") or DEFAULT_URL).rstrip("/")
     if not _is_running(url):
-        raise SandcordError(f"sandcord is not running at {url}. Start it: run 'bun start' in the sandcord folder.")
+        raise SandcordError(f"sandcord is not running at {url}. Start it: run 'sandcord start' in a terminal.")
 
     _block_discord()
     for name, patch in _PATCHES.items():

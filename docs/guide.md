@@ -2,49 +2,87 @@
 
 The details that do not fit in the [README](../README.md).
 
-- [Other ways to start](#other-ways-to-start)
-- [The helper](#the-helper)
-- [Other languages](#other-languages)
+- [More libraries](#more-libraries)
+- [Voice bots](#voice-bots)
+- [Settings](#settings)
+- [Docker](#docker)
 - [Log in with Discord](#log-in-with-discord-and-linked-roles)
 - [Other computers](#other-computers)
 - [Limits](#limits)
 
-## Other ways to start
+## More libraries
 
-- One file, with no Bun: `bun run compile` makes `dist/sandcord-…`. Run it.
-- Docker: `docker compose up`. Keep `127.0.0.1` in `compose.yaml`: without it,
-  other computers can use your sandcord with no password.
+py-cord:
 
-| Setting | What it does |
+```python
+discord.http.Route.API_BASE_URL = "http://127.0.0.1:4500/api/v{API_VERSION}"
+discord.asset.Asset.BASE = "http://127.0.0.1:4500/cdn"
+```
+
+disnake and nextcord. Write `nextcord` in place of `disnake`:
+
+```python
+disnake.http.Route.BASE = "http://127.0.0.1:4500/api/v10"
+disnake.asset.Asset.BASE = "http://127.0.0.1:4500/cdn"
+```
+
+hikari, if your bot reads pictures of people:
+
+```python
+hikari.urls.CDN_URL = "http://127.0.0.1:4500/cdn"
+```
+
+discord.js, in a second file that sends your commands:
+`new REST({ api: "http://127.0.0.1:4500/api" })`. Without it, that file talks to real
+Discord.
+
+All others: find the setting for the API address and use
+`http://127.0.0.1:4500/api/v10`. Most libraries then ask that address for the rest.
+
+Your bot can keep its token. sandcord reads the bot's ID from it and does not store it.
+If you set an address wrong, the bot can still reach real Discord.
+
+## Voice bots
+
+Voice libraries always want an encrypted line, and sandcord has none. The package has
+a small piece of code that changes this. Add it to the bot, as a development package:
+
+```bash
+uv add --dev sandcord          # discord.py
+npm install --save-dev sandcord   # discord.js
+```
+
+Put it before the code that makes the bot, in place of the address lines:
+
+```python
+import sandcord
+sandcord.connect()
+```
+
+```js
+import { connect } from "sandcord";
+connect();
+```
+
+It also blocks real Discord, so a mistake cannot reach it. `SANDCORD=off` turns it off.
+`SANDCORD_URL` gives it another address. It does not catch a bot that uses an HTTP proxy
+or the `uvloop` package, or Bun code that calls `Bun.fetch` by that name.
+
+## Settings
+
+Each flag has a variable, too. A flag wins.
+
+| Flag | Variable |
 |---|---|
-| `SANDCORD_PORT` | The port. 4500 if you set nothing |
-| `SANDCORD_DATA` | The folder for the data. `~/.sandcord` if you set nothing |
-| `SANDCORD_HOST`, `SANDCORD_PASSWORD` | See [Other computers](#other-computers) |
-| `SANDCORD_URL` | For your bot: where sandcord is |
-| `SANDCORD=off` | For your bot: the helper does nothing, and the bot uses real Discord |
+| `--port` | `SANDCORD_PORT` |
+| `--host` | `SANDCORD_HOST` |
+| `--password` | `SANDCORD_PASSWORD`. Better than the flag, which other programs can see |
+| `--data` | `SANDCORD_DATA` |
 
-## The helper
+## Docker
 
-| Library | Use the helper if |
-|---|---|
-| discord.py, py-cord, disnake, nextcord | always |
-| hikari | your bot reads pictures of people |
-| discord.js | your bot uses voice channels |
-
-The helper also blocks real Discord, so a mistake cannot reach it. Your bot can
-keep its token. sandcord reads the bot's ID from it and does not store it.
-
-A bot that uses an HTTP proxy or the `uvloop` package can get past the block. In
-Bun, code that calls `Bun.fetch` by that name can too.
-
-With discord.js and no helper, a second file that sends your commands with
-`new REST()` needs the address too: `new REST({ api: "http://127.0.0.1:4500/api" })`.
-Without it, that file talks to real Discord.
-
-## Other languages
-
-Set the API address to `http://127.0.0.1:4500/api/v10` in your bot. Nothing stops
-such a bot from using real Discord if you set it wrong.
+`docker compose up` in the project folder. Keep `127.0.0.1` in `compose.yaml`: without
+it, other computers can use your sandcord with no password.
 
 ## "Log in with Discord" and linked roles
 
@@ -67,9 +105,9 @@ press "Make this a linked role". A member gets it when the data fits.
 
 ## Other computers
 
-Set `SANDCORD_HOST` and `SANDCORD_PASSWORD`. The web page then asks for the user
-name `sandcord` and the password. Bots put the password in the address:
-`SANDCORD_URL=http://host:4500/PASSWORD`.
+Run `sandcord start --host 0.0.0.0` with a password. The web page then asks for the user
+name `sandcord` and the password. Bots put the password in the address, for example
+`http://host:4500/PASSWORD/api/v10`.
 
 sandcord does not encrypt its traffic, so use it on a network that you trust. A bot
 can set a web address for its interactions, and sandcord sends requests to it, also
@@ -81,9 +119,8 @@ inside your own network. So give the password only to people that you trust.
 
 - There is no end-to-end encryption (DAVE). A voice library that does not know DAVE
   is refused, because real Discord refuses it since March 2026.
-- Voice works with `@discordjs/voice` and discord.py, through the helper. Other
-  voice programs, such as Lavalink, want an encrypted address (`wss`), and sandcord
-  has none.
+- Voice works with `@discordjs/voice` and discord.py, through the piece of
+  code above. Other voice programs, such as Lavalink, do not work yet.
 - Voice uses UDP on the same port number as the web page. If that port is not free,
   it takes another one.
 

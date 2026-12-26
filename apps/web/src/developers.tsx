@@ -96,31 +96,24 @@ function AppEmoji({ id }: { id: string }) {
 
 function Connect() {
   // sandcord needs a password on every address that is not this computer.
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname), url = location.origin.replace("localhost", "127.0.0.1") + (local ? "" : "/PASSWORD"), other = url !== "http://127.0.0.1:4500" ? `"${url}"` : "", home = "/path/to/sandcord/packages";
-  const Step = ({ n, title, about, children }: { n: number; title: string; about: ReactNode; children?: ReactNode }) => <section className="relative grid gap-3 pb-8 pl-12 last:pb-0"><span className="absolute top-0 left-0 grid size-8 place-items-center rounded-full border border-border bg-secondary text-sm font-semibold">{n}</span><div><h3 className="pt-1 text-[15px] font-semibold text-white">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{about}</p></div>{children}</section>;
-  /** Install, two lines, start. `why` says when to use the helper, for a library that can also do it by itself. */
-  const helper = (install: [string, string][], code: string, label: string, start: string, why?: string) => <Card title={why ? "With the helper" : "Three steps"} about={why}><div>
-    <Step n={1} title="Install the helper" about="Do this one time, in the folder of your bot. Put the path of your sandcord folder in place of /path/to/sandcord."><div className="grid gap-2">{install.map(([n, t]) => <Code key={n} label={n} text={t} />)}</div></Step>
-    <Step n={2} title="Add two lines" about="Put them before the code that creates the bot."><Code label={label} text={code} /></Step>
-    <Step n={3} title="Start your bot as always" about="It shows up on the Bots page when it connects."><Code label="Terminal" text={start} /></Step></div></Card>;
-  const own = (label: string, code: string, start: string, more: ReactNode) => <Card title={<span className="flex items-center gap-2">Set the address <Badge>Recommended</Badge></span>} about="The library can use another address by itself, so there is nothing to install."><div className="grid gap-3">
-    <Code label={label} text={code} /><Code label="Start your bot as always" text={start} />{more}</div></Card>;
-  const py = [["uv", `uv add --editable ${home}/sandcord-python`], ["pip", `pip install -e ${home}/sandcord-python`]] as [string, string][], pyCode = `import sandcord\nsandcord.connect(${other})\n\n# your bot, with no other change`;
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname), url = location.origin.replace("localhost", "127.0.0.1") + (local ? "" : "/PASSWORD"), other = url !== "http://127.0.0.1:4500" ? `"${url}"` : "";
+  const lines = (about: string, code: [string, string][], more?: ReactNode) => <Card title="Set the address" about={about}><div className="grid gap-3">{code.map(([label, text]) => <Code key={label} label={label} text={text} />)}{more}</div></Card>;
+  const before = "Put these lines before the code that makes the bot. Then start your bot as always.";
   return (
     <div className="grid max-w-4xl gap-4">
       {!local && <Card title="This sandcord has a password" about="Put it in place of PASSWORD in the code below." />}
       <Tabs defaultValue="hikari" className="gap-4">
-        <TabsList><TabsTrigger value="hikari">hikari</TabsTrigger><TabsTrigger value="djs">discord.js</TabsTrigger><TabsTrigger value="dpy">discord.py</TabsTrigger><TabsTrigger value="other">Other</TabsTrigger></TabsList>
-        <TabsContent value="hikari" className="grid gap-4">
-          {own("main.py", `bot = hikari.GatewayBot(\n    token,\n    rest_url="${url}/api/v10",\n)`, "uv run main.py", <p>Remove the line to go back to real Discord. Pictures of people do not load this way, because hikari has no option for their address.</p>)}
-          {helper(py, pyCode, "main.py", "uv run main.py", "Use it if your bot reads pictures, for example for a welcome card. It also blocks real Discord, so a mistake cannot reach it.")}</TabsContent>
-        <TabsContent value="djs" className="grid gap-4">
-          {own("index.js", `const client = new Client({\n  intents: [/* your intents */],\n  rest: { api: "${url}/api", cdn: "${url}/cdn" },\n});`, "node index.js", <p>Remove the line to go back to real Discord. Do you have a second file that sends your commands with <code>new REST()</code>? Give it the same address, or it talks to real Discord: <code>{`new REST({ api: "${url}/api" })`}</code></p>)}
-          {helper([["npm", `npm install ${home}/sandcord-js`], ["Bun", `bun add ${home}/sandcord-js`]], `import { connect } from "sandcord";\nconnect(${other});\n\n// your bot, with no other change`, "index.js", "node index.js", "Use it if your bot plays or records sound in voice channels. It also blocks real Discord, so a mistake cannot reach it.")}</TabsContent>
-        <TabsContent value="dpy">{helper(py, pyCode, "main.py: discord.py, py-cord, disnake, nextcord", "uv run main.py")}</TabsContent>
+        <TabsList>{[["hikari", "hikari"], ["djs", "discord.js"], ["dpy", "discord.py"], ["pycord", "py-cord"], ["forks", "disnake, nextcord"], ["voice", "Voice bots"], ["other", "Other"]].map(([v, n]) => <TabsTrigger key={v} value={v!}>{n}</TabsTrigger>)}</TabsList>
+        <TabsContent value="hikari">{lines("Then start your bot as always. It shows up on the Bots page.", [["main.py", `bot = hikari.GatewayBot(\n    token,\n    rest_url="${url}/api/v10",\n)`], ["Only if your bot reads pictures", `hikari.urls.CDN_URL = "${url}/cdn"`]])}</TabsContent>
+        <TabsContent value="djs">{lines("Then start your bot as always. It shows up on the Bots page.", [["index.js", `const client = new Client({\n  intents: [/* your intents */],\n  rest: { api: "${url}/api", cdn: "${url}/cdn" },\n});`]], <p>Do you have a second file that sends your commands with <code>new REST()</code>? Give it the same address, or it talks to real Discord: <code>{`new REST({ api: "${url}/api" })`}</code></p>)}</TabsContent>
+        <TabsContent value="dpy">{lines(before, [["main.py", `import discord, yarl\n\ndiscord.http.Route.BASE = "${url}/api/v10"\ndiscord.asset.Asset.BASE = "${url}/cdn"\ndiscord.gateway.DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL("${url.replace("http", "ws")}/gateway")`]])}</TabsContent>
+        <TabsContent value="pycord">{lines(before, [["main.py", `import discord\n\ndiscord.http.Route.API_BASE_URL = "${url}/api/v{API_VERSION}"\ndiscord.asset.Asset.BASE = "${url}/cdn"`]])}</TabsContent>
+        <TabsContent value="forks">{lines(before, ["disnake", "nextcord"].map((x) => [x, `import ${x}\n\n${x}.http.Route.BASE = "${url}/api/v10"\n${x}.asset.Asset.BASE = "${url}/cdn"`]))}</TabsContent>
+        <TabsContent value="voice"><Card title="Bots that play or record sound" about="Voice libraries want an encrypted line, and sandcord has none. The sandcord package has two lines that change this. They take the place of the address lines, and they also block real Discord."><div className="grid gap-3">
+          <Code label="discord.py: install" text="uv add --dev sandcord" /><Code label="main.py" text={`import sandcord\nsandcord.connect(${other})`} /><Code label="discord.js: install" text="npm install --save-dev sandcord" /><Code label="index.js" text={`import { connect } from "sandcord";\nconnect(${other});`} /></div></Card></TabsContent>
         <TabsContent value="other"><Card title="Addresses" about="Find the settings for these addresses in your library."><div className="grid gap-2"><Code label="API" text={`${url}/api/v10`} /><Code label="Gateway" text={`${url.replace("http", "ws")}/gateway`} /><Code label="Pictures" text={`${url}/cdn`} /></div></Card></TabsContent>
       </Tabs>
-      <Card title={<span className="flex items-center gap-2"><Blocks className="size-4" /> Go back to real Discord</span>} about="With the address option: remove the line. With the helper: set SANDCORD=off, or remove the two lines." />
+      <Card title={<span className="flex items-center gap-2"><Blocks className="size-4" /> Go back to real Discord</span>} about="Remove the lines. Your bot then talks to real Discord again." />
     </div>
   );
 }

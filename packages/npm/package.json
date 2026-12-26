@@ -1,0 +1,24 @@
+{
+  "name": "sandcord",
+  "version": "0.1.0",
+  "description": "A fake Discord on your own computer. Test your bot with no alt account.",
+  "keywords": ["discord", "discord-bot", "testing", "simulator", "discord.js", "local"],
+  "bin": { "sandcord": "bin.cjs" },
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "files": ["bin.cjs", "app", "index.cjs", "index.d.ts"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test"
+  },
+  "optionalDependencies": {
+    "@oven/bun-darwin-aarch64": "1.4.0",
+    "@oven/bun-darwin-x64": "1.4.0",
+    "@oven/bun-linux-aarch64": "1.4.0",
+    "@oven/bun-linux-aarch64-musl": "1.4.0",
+    "@oven/bun-linux-x64": "1.4.0",
+    "@oven/bun-linux-x64-musl": "1.4.0",
+    "@oven/bun-windows-aarch64": "1.4.0",
+    "@oven/bun-windows-x64": "1.4.0"
+  }
+}

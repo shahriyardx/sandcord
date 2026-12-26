@@ -8,4 +8,4 @@ dependencies = ["discord.py[voice]==2.7.1", "hikari==2.7.0", "sandcord"]
 package = false
 
 [tool.uv.sources]
-sandcord = { path = "../../packages/sandcord-python", editable = true }
+sandcord = { path = "../../packages/pypi", editable = true }

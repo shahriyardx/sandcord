@@ -14,7 +14,7 @@ let connected = false;
 function connect(url) {
   if (connected || (process.env.SANDCORD || "").toLowerCase() === "off") return;
   url = (url || process.env.SANDCORD_URL || DEFAULT_URL).replace(/\/+$/, "");
-  if (!isRunning(url)) throw new Error(`sandcord is not running at ${url}. Start it: run 'bun start' in the sandcord folder.`);
+  if (!isRunning(url)) throw new Error(`sandcord is not running at ${url}. Start it: run 'sandcord start' in a terminal.`);
   blockDiscord(url);
   const found = patchDiscordJs(url);
   connected = true;

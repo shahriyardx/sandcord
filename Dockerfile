@@ -13,4 +13,4 @@ ENV SANDCORD_HOST=0.0.0.0 SANDCORD_DATA=/data
 USER bun
 VOLUME /data
 EXPOSE 4500 4500/udp
-CMD ["bun", "apps/server/src/cli.ts"]
+CMD ["bun", "apps/server/src/cli.ts", "start"]

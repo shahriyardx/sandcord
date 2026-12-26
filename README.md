@@ -7,12 +7,14 @@
 
 ## Start
 
-You need [Bun](https://bun.sh).
-
 ```bash
-bun install
-bun start
+uvx sandcord start    # with Python
+npx sandcord start    # with Node
 ```
+
+To keep it, use `uv tool install sandcord`, `pipx install sandcord` or
+`npm install -g sandcord`, and run
+`sandcord start`.
 
 | Page | What it is for |
 |---|---|
@@ -20,7 +22,17 @@ bun start
 | <http://localhost:4500/admin> | Simulate events, see the live log |
 | <http://localhost:4500/developers> | Your bots, tokens and intents |
 
+| Flag | |
+|---|---|
+| `-p`, `--port` | The port. Default 4500 |
+| `--host` | Who can open it. Default: this computer only |
+| `--password` | Needed if other computers can open it |
+| `-d`, `--data` | Where the data is. Default `~/.sandcord` |
+| `-o`, `--open` | Open the page in your browser |
+
 ## Connect your bot
+
+Show your library the address of sandcord. Remove the lines to go back to real Discord.
 
 **hikari**
 
@@ -37,25 +49,18 @@ const client = new Client({
 });
 ```
 
-**discord.py, py-cord, disnake, nextcord**
-
-These have no option for the address, so they need a small helper:
-
-```bash
-pip install -e /path/to/sandcord/packages/sandcord-python
-```
+**discord.py**
 
 ```python
-import sandcord
-sandcord.connect()  # before the code that makes the bot
+import discord, yarl
+
+discord.http.Route.BASE = "http://127.0.0.1:4500/api/v10"
+discord.asset.Asset.BASE = "http://127.0.0.1:4500/cdn"
+discord.gateway.DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL("ws://127.0.0.1:4500/gateway")
 ```
 
-discord.js bots that use voice need the helper too:
-`npm install /path/to/sandcord/packages/sandcord-js`, then
-`import { connect } from "sandcord"; connect();`.
-
-The [guide](docs/guide.md) has the rest: Docker, other languages, "Log in with
-Discord", other computers, and the limits.
+The [guide](docs/guide.md) has py-cord, disnake, nextcord, other languages, voice
+bots, Docker, "Log in with Discord", and the limits.
 
 ## What you can test
 
@@ -70,15 +75,19 @@ Discord", other computers, and the limits.
 
 ## Work on sandcord
 
+You need [Bun](https://bun.sh).
+
 ```bash
-bun run dev     # server and page, with live reload
-bun run setup   # one time, before the tests
+bun install
+bun run dev       # server and page, with live reload
+bun run setup     # one time, before the tests
 bun run test
+bun run package   # makes the files for npm and PyPI
 ```
 
 | Folder | What it is |
 |---|---|
 | `apps/server` | The fake Discord: Bun, Hono, SQLite |
 | `apps/web` | The pages: React, Vite, Tailwind, shadcn/ui |
-| `packages` | The helpers for JavaScript and Python |
+| `packages` | What goes to npm and PyPI |
 | `e2e` | Tests with real bots |
