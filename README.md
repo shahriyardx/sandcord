@@ -1,56 +1,48 @@
-<h1><img src="assets/banner.png" alt="sandcord: a Discord sandbox on your own computer. Test your bot with no alt account."></h1>
+<p align="center">
+  <img src="assets/banner.png" alt="sandcord: a Discord sandbox on your own computer. Test your bot with no alt account." width="100%">
+</p>
 
-- Use the bot library that you already have, and start your bot as usual.
-- Act as any member: join, write, click buttons, use commands, kick, ban, boost.
-- See each event and API call live.
-- No login, no internet, no real servers.
+<p align="center">
+  <img src="https://img.shields.io/badge/Python-uvx-f2b456?style=flat-square&labelColor=1c1b20&logo=python&logoColor=white" alt="Python: uvx">
+  <img src="https://img.shields.io/badge/Node-npx-f2b456?style=flat-square&labelColor=1c1b20&logo=nodedotjs&logoColor=white" alt="Node: npx">
+  <img src="https://img.shields.io/badge/Discord%20API-v10-f2b456?style=flat-square&labelColor=1c1b20" alt="Discord API v10">
+</p>
 
-## Start
+<p align="center">
+  <a href="#quick-start">Quick start</a> ·
+  <a href="#connect-your-bot">Connect your bot</a> ·
+  <a href="#test-from-the-terminal">Terminal</a> ·
+  <a href="docs/guide.md">Guide</a>
+</p>
+
+---
+
+sandcord is a Discord that runs on your computer. Your real bot connects to it and
+works as always. You play everyone else: join as a new member, click its buttons, use
+its commands, get banned. No alt account, no test server, no internet.
+
+<p align="center">
+  <img src="assets/window.png" alt="The sandcord window. A bot has welcomed a new member, and a right-click menu shows what you can do with this person" width="92%">
+</p>
+
+## Quick start
 
 ```bash
-uvx sandcord start    # with Python
-npx sandcord start    # with Node
+uvx sandcord start    # Python
+npx sandcord start    # Node
 ```
 
-To keep it, use `uv tool install sandcord`, `pipx install sandcord` or
-`npm install -g sandcord`, and run
-`sandcord start`.
-
-| Page | What it is for |
-|---|---|
-| <http://localhost:4500> | The Discord window. Right-click things to see what you can do |
-| <http://localhost:4500/admin> | Simulate events, see the live log |
-| <http://localhost:4500/developers> | Your bots, tokens and intents |
-
-| Flag | |
-|---|---|
-| `-p`, `--port` | The port. Default 4500 |
-| `--host` | Who can open it. Default: this computer only |
-| `--password` | Needed if other computers can open it |
-| `-d`, `--data` | Where the data is. Default `~/.sandcord` |
-| `-t`, `--temp` | Start empty, on a free port, and keep nothing. Good for tests |
-| `-o`, `--open` | Open the page in your browser |
+Open <http://localhost:4500>, and right-click anything to see what you can do.
+The live log is at [`/admin`](http://localhost:4500/admin), and your bots are at
+[`/developers`](http://localhost:4500/developers).
 
 ## Connect your bot
 
-Show your library the address of sandcord. Remove the lines to go back to real Discord.
+Tell your library where sandcord is. Your token stays the same. Remove the lines to go
+back to real Discord.
 
-**hikari**
-
-```python
-bot = hikari.GatewayBot(token, rest_url="http://127.0.0.1:4500/api/v10")
-```
-
-**discord.js**
-
-```js
-const client = new Client({
-  intents: [/* your intents */],
-  rest: { api: "http://127.0.0.1:4500/api", cdn: "http://127.0.0.1:4500/cdn" },
-});
-```
-
-**discord.py**
+<details open>
+<summary><b>discord.py</b></summary>
 
 ```python
 import discord, yarl
@@ -60,33 +52,60 @@ discord.asset.Asset.BASE = "http://127.0.0.1:4500/cdn"
 discord.gateway.DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL("ws://127.0.0.1:4500/gateway")
 ```
 
-The [guide](docs/guide.md) has py-cord, disnake, nextcord, other languages, voice
-bots, Docker, "Log in with Discord", and the limits.
+</details>
 
-## Test from the terminal
+<details>
+<summary><b>discord.js</b></summary>
 
-You, a script or an AI agent can do everything with commands, too:
-
-```bash
-sandcord join dave --expect "Welcome dave!"
-sandcord send "#general" "!ping" --as bob --wait
-sandcord run /ban user:dave --as alice
-sandcord click "Open" --as bob
+```js
+const client = new Client({
+  intents: [/* your intents */],
+  rest: { api: "http://127.0.0.1:4500/api", cdn: "http://127.0.0.1:4500/cdn" },
+});
 ```
 
-They show what the bot did, and fail if it did nothing. See the
-[guide](docs/guide.md#test-from-the-terminal), or `sandcord help`.
+</details>
+
+<details>
+<summary><b>hikari</b></summary>
+
+```python
+bot = hikari.GatewayBot(token, rest_url="http://127.0.0.1:4500/api/v10")
+```
+
+</details>
+
+<details>
+<summary><b>py-cord, disnake, nextcord and others</b></summary>
+
+<br>
+
+See [More libraries](docs/guide.md#more-libraries) in the guide. Bots that use voice need
+[two more lines](docs/guide.md#voice-bots).
+
+</details>
 
 ## What you can test
 
-| | |
-|---|---|
-| **Servers** | Members, roles, permissions, channels, threads, forums, invites, boosts, audit log |
-| **Messages** | Embeds, polls, stickers, reactions, replies, forwards, webhooks |
-| **Commands** | Slash commands, buttons, menus, forms, command permissions |
-| **Moderation** | AutoMod, timeouts, bans, slow mode, rate limits, server rules |
-| **Voice** | Join, play and record real sound, soundboard, stages |
-| **Money** | Products, purchases and subscriptions, with no real money |
+- **Members:** joins, leaves, roles, permissions, nicknames, boosts, bans, timeouts
+- **Messages:** embeds, buttons, menus, forms, polls, reactions, threads, forums, webhooks
+- **Commands:** slash commands, options, suggestions, permissions, commands on a person or a message
+- **Moderation:** AutoMod, audit log, slow mode, rate limits, server rules
+- **Voice:** join, play and record real sound, soundboard, stages
+- **Shop:** products, purchases and subscriptions, with no real money
+
+## Test from the terminal
+
+Everything also works as a command. So a script, a GitHub action or an AI agent can test
+your bot, and a command fails if the bot does not answer.
+
+<p align="center">
+  <img src="assets/terminal.png" alt="Commands in a terminal: a member joins, a message gets the answer pong, a panel opens and a menu is used" width="86%">
+</p>
+
+The guide has [all commands](docs/guide.md#test-from-the-terminal), an
+[automatic test](docs/guide.md#test-from-the-terminal), and a text for
+[AI agents](docs/guide.md#for-an-ai-agent).
 
 ## Work on sandcord
 
@@ -94,15 +113,18 @@ You need [Bun](https://bun.sh).
 
 ```bash
 bun install
-bun run dev       # server and page, with live reload
-bun run setup     # one time, before the tests
+bun run dev      # the server and the page, with live reload
+bun run setup    # one time, before the tests
 bun run test
-bun run package   # makes the files for npm and PyPI
 ```
 
-| Folder | What it is |
+| | |
 |---|---|
-| `apps/server` | The Discord sandbox: Bun, Hono, SQLite |
-| `apps/web` | The pages: React, Vite, Tailwind, shadcn/ui |
-| `packages` | What goes to npm and PyPI |
-| `e2e` | Tests with real bots |
+| [`apps/server`](apps/server) | The sandbox: Bun, Hono, SQLite |
+| [`apps/web`](apps/web) | The pages: React, Vite, Tailwind, shadcn/ui |
+| [`packages`](packages) | What goes to npm and PyPI |
+| [`e2e`](e2e) | Tests with real bots |
+
+---
+
+<sub>sandcord is not made by Discord and has no connection to it.</sub>
