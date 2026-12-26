@@ -1,7 +1,6 @@
 """Starts sandcord. It runs on Bun, which the person installs. That keeps this package small."""
 
 import os
-import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -15,9 +14,14 @@ More ways: https://bun.sh/docs/installation"""
 
 
 def find_bun() -> str | None:
-    # A terminal that was open before the install of Bun does not find it yet. The second place is where the installer puts it.
+    # Not shutil.which: on Windows it looks in the current folder first, and a strange folder could hold a bad "bun".
+    # The last place is where the installer puts it. A terminal that was open before the install does not have it in PATH.
     home = Path(os.environ.get("BUN_INSTALL") or Path.home() / ".bun")
-    return shutil.which("bun") or shutil.which("bun", path=str(home / "bin"))
+    for folder in [*os.environ.get("PATH", "").split(os.pathsep), str(home / "bin")]:
+        program = os.path.join(folder, "bun.exe" if WINDOWS else "bun")
+        if os.path.isabs(folder) and os.path.isfile(program) and os.access(program, os.X_OK):
+            return program
+    return None
 
 
 def main() -> None:

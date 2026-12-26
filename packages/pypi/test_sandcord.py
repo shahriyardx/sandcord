@@ -48,6 +48,18 @@ class StartTest(unittest.TestCase):
         self.assertIn("/install", r.stderr)
         self.assertNotIn("Traceback", r.stderr)
 
+    def test_does_not_run_a_bun_from_the_current_folder(self):
+        with tempfile.TemporaryDirectory() as here:
+            for name in ("bun", "bun.exe"):
+                fake = pathlib.Path(here, name)
+                fake.write_text("#!/bin/sh\necho BAD\n")
+                fake.chmod(0o755)
+            # An empty part of PATH also means "the current folder".
+            r = subprocess.run([sys.executable, "-m", "sandcord", "start"], capture_output=True, text=True, timeout=20, cwd=here,
+                               env={"PYTHONPATH": SRC, "PATH": os.pathsep + ".", "HOME": here, "USERPROFILE": here})
+        self.assertNotIn("BAD", r.stdout)
+        self.assertIn("needs Bun", r.stderr)
+
 
 if __name__ == "__main__":
     unittest.main()

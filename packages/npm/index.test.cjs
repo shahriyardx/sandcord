@@ -96,4 +96,10 @@ if (!process.versions.bun) test("sandcord tells how to get Bun when it is missin
   assert.equal(r.status, 1);
   assert.match(r.stderr, /needs Bun/);
   assert.match(r.stderr, /bun\.(sh|com)\/install/);
+  // A "bun" in the current folder is not the one of the person. An empty part of PATH also means "the current folder".
+  const path = require("node:path");
+  for (const name of ["bun", "bun.exe"]) require("node:fs").writeFileSync(path.join(home, name), "#!/bin/sh\necho BAD\n", { mode: 0o755 });
+  const here = spawnSync(process.execPath, [path.join(__dirname, "bin.cjs"), "start"], { cwd: home, encoding: "utf8", timeout: 20000, env: { PATH: path.delimiter + ".", HOME: home, USERPROFILE: home } });
+  assert.equal(here.stdout, "");
+  assert.match(here.stderr, /needs Bun/);
 });
