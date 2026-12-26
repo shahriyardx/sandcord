@@ -32,7 +32,7 @@ export function screen(i: Info, o: { art: boolean; color: boolean; width: number
   if (o.art) {
     const logo = draw(LOGO, { o: BUBBLE, "#": SAND }, o.color), wide = o.width >= 66;
     const name = wide ? ["", ...draw(NAME, { "#": WHITE }, o.color), "", `${p(about, GRAY)}  ${p(`v${i.version}`, SAND)}`] : ["", "", `${p("sandcord", WHITE, true)}  ${p(`v${i.version}`, SAND)}`, p(about, GRAY)];
-    rows.push("", ...logo.map((l, y) => `  ${l}   ${name[y] ?? ""}`), "");
+    rows.push("", ...logo.map((l, y) => `  ${l}${wide ? "   " : "  "}${name[y] ?? ""}`), "");
   } else rows.push(`sandcord ${i.version} is running.`, "");
   const row = (label: string, text: string, bold = true) => `  ${p(label.padEnd(13), GRAY)}${p(text, bold ? WHITE : GRAY, bold)}`;
   rows.push(row("Discord", i.page), row("Admin", `${i.page}/admin`), row("Developers", `${i.page}/developers`), "", row("Bot address", i.bot), row("Data", i.data, false), "", `  ${p("Press Ctrl+C to stop.", GRAY)}`);
