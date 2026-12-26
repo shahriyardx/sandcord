@@ -53,6 +53,8 @@ async function readBody(req: Request): Promise<{ body: any; uploads: Upload[] }>
 }
 /** Libraries put the JSON in one field when they send a form. */
 function fromForm(fields: Record<string, any>): any { return fields.payload_json ? parse(String(fields.payload_json)) : fields; }
+/** These addresses hold their own secret or read it from the body. They do not look at the Authorization header as a token. */
+export const NO_TOKEN = /^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)|^\/guilds\/\d+\/widget\.(json|png)$|^\/oauth2\/(token(\/revoke)?|keys)$|^\/partner-sdk\/(token|provisional-accounts\/unmerge)$/;
 /** Takes the secrets out of what we write in the log. */
 const hidePath = (path: string) => path.replace(/^(\/(?:webhooks|interactions)\/\d+\/)[^/]+/, "$1(hidden)");
 const SECRET = new Set(["access_token", "refresh_token", "client_secret", "code_verifier", "id_token", "external_auth_token", "secret"]);
@@ -124,7 +126,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     const bucket = `${c.req.method} ${path.replace(/\/\d{17,20}/g, (id) => (n++ ? "/:id" : id))}`;
     if (path !== "/gateway") try {
       // These addresses hold their own secret, so libraries send no bot token.
-      if (/^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)|^\/guilds\/\d+\/widget\.(json|png)$|^\/oauth2\/(token(\/revoke)?|keys)$|^\/partner-sdk\/(token|provisional-accounts\/unmerge)$/.test(path)) c.set("actor", "0");
+      if (NO_TOKEN.test(path)) c.set("actor", "0");
       else if (as) { c.set("actor", as === "system" ? SYSTEM : world.requireUser(as).id); c.set("app", world.apps.get(as)); }
       else if (/^Bearer /i.test(c.req.header("authorization") ?? "")) {
         const login = findLogin(world, c.req.header("authorization")!.slice(7));

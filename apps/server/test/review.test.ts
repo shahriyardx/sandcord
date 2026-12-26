@@ -91,6 +91,14 @@ test("a browser login stays inside its own app, and the origin null is never goo
   // This grant gives a token of the owner with no consent, so a website cannot use it.
   expect(await token(BOT, mine, { grant_type: "client_credentials", client_secret: "x" })).toBe(403);
   expect(await token(BOT, mine, code, { authorization: `Basic ${btoa(`${other.id}:x`)}` })).toBe(403);
+  // A person's token does not open the calls that read no token.
+  const bearer = { authorization: `Bearer ${giveLogin(s.world, BOT, bob, ["identify"]).access_token}` };
+  for (const app of [BOT, other.id]) expect(await token(app, mine, { grant_type: "client_credentials", client_secret: "x" }, bearer)).toBe(403);
+  for (const path of ["%74oken", "token/", "/token"]) {
+    const r = await fetch(`${s.url}/api/oauth2/${path}`, { method: "POST", body: new URLSearchParams({ client_id: other.id, grant_type: "client_credentials", client_secret: "x" }), headers: { origin: mine, ...bearer } });
+    expect([path, r.ok]).toEqual([path, false]);
+  }
+  expect((await fetch(`${s.url}/api/v10/partner-sdk/token`, { method: "POST", body: "{}", headers: { origin: mine, ...bearer } })).status).toBe(403);
   expect([await token(BOT, mine, refresh), await get(mine, BOT)]).toEqual([400, 200]);
 });
 

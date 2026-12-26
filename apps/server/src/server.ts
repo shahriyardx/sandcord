@@ -7,7 +7,7 @@ import { Interactions } from "./interactions.ts";
 import { Log } from "./log.ts";
 import { defaultAvatar } from "./files.ts";
 import { pages } from "./pages.ts";
-import { createRest, json, Limits } from "./rest.ts";
+import { createRest, json, Limits, NO_TOKEN } from "./rest.ts";
 import { openDb } from "./store.ts";
 import type { App } from "./types.ts";
 import * as wire from "./wire.ts";
@@ -68,10 +68,12 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
   const saved = (app: App | undefined, from: string) => from !== "null" && !!app?.redirect_uris?.some((u) => URL.canParse(u) && new URL(u).origin === from);
   /** A login in the browser: only from an address that the same app has saved, and only for the login and for a person's token. */
   const mayLogIn = async (req: Request, path: string, from: string): Promise<boolean> => {
-    if (!path.startsWith("/api/")) return false;
+    // The router decodes "%74oken" to "token", so an address with a code in it could get around the checks below.
+    if (!path.startsWith("/api/") || path.includes("%")) return false;
     if (req.method === "OPTIONS") return [...world.apps.values()].some((a) => saved(a, from));
     const auth = req.headers.get("authorization");
-    if (auth) return /^Bearer /i.test(auth) && saved(world.apps.get(findLogin(world, auth.slice(7))?.app_id ?? ""), from);
+    // Calls that do not read this token must not get in with it.
+    if (auth) return !NO_TOKEN.test(path.replace(/^\/api(\/v\d+)?/, "")) && /^Bearer /i.test(auth) && saved(world.apps.get(findLogin(world, auth.slice(7))?.app_id ?? ""), from);
     const end = /^\/api(?:\/v\d+)?\/oauth2\/token(\/revoke)?$/.exec(path);
     if (!end || req.method !== "POST" || !(req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")) return false;
     const form = Object.fromEntries(new URLSearchParams(await req.clone().text())); // The same reading as in rest.ts.
