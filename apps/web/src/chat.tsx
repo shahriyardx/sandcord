@@ -1,5 +1,5 @@
 import { AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Info, Sparkle, Speaker, Trash2, UserPlus, Users, Volume2, X, BellOff, Clock, Grid, Link2, Poll as PollIcon, Sticker as StickerIcon, Upload } from "./icons.tsx";
-import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, jumpTo, linkTo, loadOlder, openChannel } from "./api.ts";
 import { EMOJI, PARTS, recent, used } from "./emoji.ts";
@@ -7,7 +7,8 @@ import { allEmoji, emojiKey, EmojiImg, forward, Forwarded, INVITE, InviteCard, n
 import { Gate, inGuild, interactionInfo, paint, RoleIcon, showNotify } from "./look.tsx";
 import { Rich, type RichField } from "./rich.tsx";
 import { RulesGate } from "./safety.tsx";
-import { appItems, CommandBar, Components, dismiss, type Slash, slashes } from "./interact.tsx";
+import { CommandBar, CommandList, findSlashes, Runs } from "./command.tsx";
+import { appItems, Components, dismiss, type Slash } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy, memberMenu, MemberList, showProfile } from "./members.tsx";
 import { can, type Channel, channelOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore, isMuted, type MenuItem, muteItem, readItem, fresh } from "./store.ts";
@@ -66,24 +67,29 @@ export function Chat() {
 }
 
 function Messages({ channel, guild }: { channel: Channel; guild?: Guild }) {
-  const { messages, hasMore } = useStore(), box = useRef<HTMLDivElement>(null), stick = useRef(true), height = useRef(0), loading = useRef(false), last = useRef(0);
+  const { messages, hasMore, me, runs } = useStore(), box = useRef<HTMLDivElement>(null), stick = useRef(true), height = useRef(0), loading = useRef(false), last = useRef(0), size = useRef(""), newest = useRef<string>(undefined);
   // Pictures and the command bar change the height later. The list stays at its end then.
   useEffect(() => {
-    const el = box.current!, watch = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
+    const el = box.current!, watch = new ResizeObserver(() => { size.current = `${el.scrollHeight} ${el.clientHeight}`; if (stick.current) el.scrollTop = el.scrollHeight; });
     watch.observe(el); watch.observe(el.querySelector("ol")!);
     return () => watch.disconnect();
   }, []);
   useLayoutEffect(() => {
-    const el = box.current!;
+    const el = box.current!, end = messages.at(-1);
+    // What a person does themself always comes into view: a message, or the answer to a command.
+    if (end && end.id !== newest.current && (end.author.id === me || end.interaction_metadata?.user.id === me)) stick.current = true;
+    newest.current = end?.id;
     if (stick.current) el.scrollTop = el.scrollHeight;
     else if (loading.current) { el.scrollTop += el.scrollHeight - height.current; loading.current = false; }
     height.current = el.scrollHeight;
   }, [messages]);
   const scroll = () => {
     const el = box.current!;
-    // Only a person who scrolls up leaves the end.
+    // Only a person who scrolls up leaves the end. The browser also moves the list when a message gets shorter, for example
+    // when an answer takes the place of "thinking…". Then the size is new, so that move does not count.
+    const moved = size.current === `${el.scrollHeight} ${el.clientHeight}`;
     const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
-    if (atEnd || el.scrollTop < last.current) stick.current = atEnd;
+    if (atEnd || moved && el.scrollTop < last.current) stick.current = atEnd;
     last.current = el.scrollTop;
     if (el.scrollTop < 100 && hasMore && !loading.current) { loading.current = true; height.current = el.scrollHeight; void loadOlder(); }
   };
@@ -98,8 +104,9 @@ function Messages({ channel, guild }: { channel: Channel; guild?: Guild }) {
         {messages.map((m, i) => {
           const before = messages[i - 1], day = new Date(m.timestamp).toDateString(), newDay = !before || new Date(before.timestamp).toDateString() !== day;
           const first = newDay || before.author.id !== m.author.id || before.author.username !== m.author.username || Date.parse(m.timestamp) - Date.parse(before.timestamp) > 420_000 || m.type !== 0 || !NORMAL.includes(before.type) || m.flags & 64 || before.flags & 64;
-          return <li key={m.id} id={`m${m.id}`}>{newDay && <div className="day"><span>{time(Date.parse(m.timestamp), "D")}</span></div>}<Row m={m} first={!!first} guild={guild} channel={channel} /></li>;
+          return <Fragment key={m.id}><li id={`m${m.id}`}>{newDay && <div className="day"><span>{time(Date.parse(m.timestamp), "D")}</span></div>}<Row m={m} first={!!first} guild={guild} channel={channel} /></li>{runs.length > 0 && <Runs channel={channel.id} after={m.id} />}</Fragment>;
         })}
+        <Runs channel={channel.id} end />
       </ol>
     </div>
   );
@@ -272,7 +279,7 @@ export function EmojiPicker({ at, pick, close, sticker, first = "emoji" }: { at:
 }
 
 // ---- Writing ----
-interface Hint { text: string; label: ReactNode; note?: string; slash?: Slash }
+interface Hint { text: string; label: ReactNode; note?: string }
 function hints(word: string, guild?: Guild): Hint[] {
   const q = word.slice(1).toLowerCase(), has = (n: string | null | undefined) => !!n?.toLowerCase().includes(q);
   if (word[0] === "@" && guild) return [
@@ -292,8 +299,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   const area = useRef<RichField>(null), file = useRef<HTMLInputElement>(null), typed = useRef(0), [caret, setCaret] = useState(0), [pick, setPick] = useState(0);
   const [slash, setSlash] = useState<Slash | null>(null);
   const isCommand = text.startsWith("/") && !text.includes("\n"), word = isCommand ? text : /(?:^|\s)([@#:][^\s@#:]*)$/.exec(text.slice(0, caret))?.[1];
-  const list: Hint[] = !word ? [] : !isCommand ? hints(word, guild)
-    : slashes(s.commands).filter((x) => `/${x.name}`.startsWith(word.trimEnd().toLowerCase())).slice(0, 25).map((x) => ({ text: `/${x.name}${x.command.id}`, label: <><Avatar user={x.command.bot} size={24} /><b>/{x.name}</b> {x.description}</>, note: x.command.bot.username, slash: x }));
+  const commands = isCommand ? findSlashes(s.commands, text) : [], list: Hint[] = word && !isCommand ? hints(word, guild) : [], size = commands.length || list.length;
   useEffect(() => { drafts.set(key, { text, files }); }, [text, files]);
   useEffect(() => setPick(0), [word]);
   useEffect(() => { if (s.reply) area.current?.focus(); }, [s.reply]);
@@ -304,7 +310,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   if (guild && !(BigInt(channel.permissions) & P.SEND_MESSAGES)) return <div className="composer off">{timedOut ? `You are in timeout. It ends ${time(Date.parse(muted!), "R")}.` : "You do not have permission to send messages in this channel."}</div>;
 
   const insert = (value: string, from: number, to: number) => { setText(text.slice(0, from) + value + text.slice(to)); setTimeout(() => { area.current?.focus(); area.current?.setSelectionRange(from + value.length, from + value.length); setCaret(from + value.length); }); };
-  const take = (h: Hint) => h.slash ? (setSlash(h.slash), setText("")) : insert(`${h.text} `, caret - word!.length, caret);
+  const take = (h: Hint) => insert(`${h.text} `, caret - word!.length, caret), use = (x: Slash) => { setSlash(x); setText(""); };
   const wait = (seconds: number) => set({ slow: { ...get().slow, [`${s.me}:${channel.id}`]: Date.now() + seconds * 1000 } });
   const send = async () => {
     if (!text.trim() && !files.length) return;
@@ -319,20 +325,24 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
     } catch (e) { if ((e as any).body?.code === 20016) wait((e as any).body.retry_after); drafts.set(key, before); setText(before.text); setFiles(before.files); set({ reply: before.reply }); }
   };
   const keys = (e: KeyboardEvent) => {
-    if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setPick((pick + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length); return; }
-    if (list.length && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); take(list[pick]!); return; }
+    if (size && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setPick((pick + (e.key === "ArrowDown" ? 1 : size - 1)) % size); return; }
+    if (size && (e.key === "Tab" || e.key === "Enter")) { e.preventDefault(); if (commands.length) use(commands[pick]!); else take(list[pick]!); return; }
     if (e.key === "Escape") set({ reply: null });
     if (e.key === "ArrowUp" && !text) { const last = s.messages.findLast((m) => m.author.id === s.me && (m.type === 0 || m.type === 19)); if (last) { e.preventDefault(); set({ editing: last.id }); } }
     if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); void send(); }
   };
   const change = (v: string) => {
+    // A space after the whole name starts the command, as Enter does.
+    const whole = v.startsWith("/") && v.endsWith(" ") && findSlashes(s.commands, v).filter((x) => `/${x.name} ` === v);
+    if (whole && whole.length === 1) return use(whole[0]!);
     setText(v);
     if (v && Date.now() - typed.current > 8000) { typed.current = Date.now(); void as("POST", `/channels/${channel.id}/typing`, undefined, { self: true, quiet: true }).catch(() => {}); }
   };
   const add = (more: Iterable<File>) => setFiles([...files, ...more].slice(0, 10));
-  if (slash) return <div className="composer"><CommandBar slash={slash} close={() => { setSlash(null); setTimeout(() => area.current?.focus()); }} /><Typing guild={guild} channel={channel} /></div>;
+  if (slash) return <div className="composer"><CommandBar key={slash.name + slash.command.id} slash={slash} close={(back = "") => { setSlash(null); setText(back); setTimeout(() => { area.current?.focus(); area.current?.setSelectionRange(back.length, back.length); }); }} /><Typing guild={guild} channel={channel} /></div>;
   return (
     <div className="composer" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files); }}>
+      {commands.length > 0 && <CommandList list={commands} text={text} pick={pick} setPick={setPick} take={use} />}
       {list.length > 0 && <ul className="hints" role="listbox">{list.map((h, i) => <li key={h.text} role="option" aria-selected={i === pick} onMouseEnter={() => setPick(i)} onMouseDown={(e) => { e.preventDefault(); take(h); }}>{h.label}{h.note && <small>{h.note}</small>}</li>)}</ul>}
       {s.reply && <div className="replybar">Replying to <b>{nameOf(s.reply.author, guild)}</b><span className="space" /><button className={ping ? "plain on" : "plain"} aria-pressed={ping} onClick={() => setPing(!ping)}>@ {ping ? "ON" : "OFF"}</button><button className="icon" aria-label="Stop the reply" onClick={() => set({ reply: null })}><X size={16} /></button></div>}
       {files.length > 0 && <div className="uploads">{files.map((f, i) => <figure key={i}>{f.type.startsWith("image/") ? <img src={URL.createObjectURL(f)} alt="" /> : <FileIcon size={48} />}<figcaption>{f.name}</figcaption><button className="icon red" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x !== f))}><Trash2 size={16} /></button></figure>)}</div>}

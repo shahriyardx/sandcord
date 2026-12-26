@@ -13,10 +13,10 @@ import { Markdown } from "./markdown.tsx";
 import { type Channel, channelOf, type Command, get, type Guild, guildOf, hex, type MenuItem, type Message, nameOf, toast, useStore } from "./store.ts";
 import { Avatar, CloseButton, closeModal, Dialog, mediaUrl, openMenu, openModal } from "./ui.tsx";
 
-type Any = Record<string, any>;
+export type Any = Record<string, any>;
 
 /** Sends an interaction and shows a form if the bot opens one. Gives a text if it failed. */
-async function send(body: Any): Promise<string | null> {
+export async function send(body: Any): Promise<string | null> {
   const s = get();
   try {
     const r = await interact({ user_id: s.me, channel_id: s.channelId, ...body });
@@ -29,7 +29,7 @@ async function send(body: Any): Promise<string | null> {
 
 // ---- Choosing one or more things ----
 /** Type numbers are the select menu numbers of Discord: 3 text, 5 people, 6 roles, 7 both, 8 channels. */
-function choicesFor(type: number, part: Any, guild: Guild | undefined, channel: Channel | undefined): Option[] {
+export function choicesFor(type: number, part: Any, guild: Guild | undefined, channel: Channel | undefined): Option[] {
   if (type === 3) return (part.options as Any[]).map((o) => ({ value: o.value, label: `${o.emoji && !o.emoji.id ? `${o.emoji.name} ` : ""}${o.label}`, ...(o.emoji?.id ? { icon: <EmojiImg e={o.emoji} /> } : {}), note: o.description }));
   const people = guild ? guild.members.map((m) => m.user) : [...(channel?.recipients ?? []), get().view!.me];
   const users = people.map((u) => ({ value: u.id, label: nameOf(u, guild), icon: <Avatar user={u} size={20} />, note: u.username }));
@@ -101,7 +101,7 @@ function Picture({ item, className = "" }: { item: Any; className?: string }) {
 }
 
 // ---- Forms ----
-const readFiles = (list: FileList | null) => Promise.all([...(list ?? [])].map((f) => new Promise<{ filename: string; data: string }>((done, fail) => {
+export const readFiles = (list: FileList | null) => Promise.all([...(list ?? [])].map((f) => new Promise<{ filename: string; data: string }>((done, fail) => {
   const r = new FileReader(); r.onload = () => done({ filename: f.name, data: String(r.result).replace(/^data:;/, "data:application/octet-stream;") }); r.onerror = fail; r.readAsDataURL(f);
 })));
 
@@ -162,72 +162,7 @@ export function packOptions(slash: Slash, values: Any, typing?: string): Any[] {
   return slash.path.reduceRight<Any[]>((inside, p) => [{ name: p.name, options: inside }], options);
 }
 
-export function CommandBar({ slash, close }: { slash: Slash; close: () => void }) {
-  const [values, setValues] = useState<Any>({}), [files, setFiles] = useState<Any>({}), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
-  const { command } = slash, box = useRef<HTMLFormElement>(null);
-  useEffect(() => { (box.current?.querySelector<HTMLElement>("input, [role=combobox]") ?? box.current?.querySelector<HTMLElement>("[data-slot=button]"))?.focus(); }, [slash]);
-  const pack = (typing?: string) => packOptions(slash, values, typing);
-  const base = { app_id: command.application_id, command_id: command.id };
-  const run = async (e: FormEvent) => {
-    e.preventDefault();
-    const missing = slash.options.find((o) => o.required && o.type !== 11 && (values[o.name] === undefined || values[o.name] === ""));
-    if (missing) return setError(`Fill in "${missing.name}".`);
-    setBusy(true); setError(null);
-    const why = await send({ ...base, type: 2, options: pack(), files });
-    setBusy(false);
-    if (why) setError(why); else close();
-  };
-  return (
-    <form className="command" ref={box} onSubmit={run} onKeyDown={(e) => { if (e.key === "Escape") close(); }}>
-      <p><Avatar user={command.bot} size={20} /> <b>/{slash.name}</b> <small>{slash.description}</small><span className="space" /><button type="button" className="icon" aria-label="Cancel the command" onClick={close}><X size={18} /></button></p>
-      {slash.options.map((o) => {
-        const v = values[o.name], put = (x: unknown) => setValues({ ...values, [o.name]: x }), label = `${o.name}: ${o.description}`;
-        return (
-          <div key={o.name} className="option"><span title={o.description}>{o.name}{o.required && <em>*</em>}</span>
-            {o.type === 5 || o.choices?.length ? <Choice label={label} value={v === undefined ? "" : String(v)} onChange={(x) => put(x || undefined)} list={(o.choices ?? [{ name: "True", value: "true" }, { name: "False", value: "false" }]).map((c: Any) => ({ value: String(c.value), label: c.name }))} />
-              : o.type >= 6 && o.type <= 9 ? <Select label={label} part={{ type: { 6: 5, 7: 8, 8: 6, 9: 7 }[o.type as 6], channel_types: o.channel_types, min_values: 0, placeholder: o.description }} value={v ? [v] : []} onChange={(x) => put(x[0])} />
-              : o.type === 11 ? <input type="file" aria-label={label} required={o.required} onChange={async (e) => { const [f] = await readFiles(e.target.files); setFiles((old: Any) => ({ ...old, [o.name]: f })); }} />
-              : o.autocomplete ? <Suggest o={o} label={label} value={v ?? ""} put={put} ask={() => interact({ user_id: get().me, channel_id: get().channelId, ...base, type: 4, options: pack(o.name) })} />
-              : <input aria-label={label} placeholder={o.description} required={o.required} value={v ?? ""} onChange={(e) => put(e.target.value)} {...(o.type === 3 ? { minLength: o.min_length, maxLength: o.max_length } : { type: "number", step: o.type === 4 ? 1 : "any", min: o.min_value, max: o.max_value })} />}
-          </div>
-        );
-      })}
-      {error && <p className="failed" role="alert">{error}</p>}
-      <Button disabled={busy}>{busy ? "The bot works…" : "Run command"}</Button>
-    </form>
-  );
-}
 const cast = (o: Any, v: any) => (o.type === 5 ? v === "true" : o.type === 4 || o.type === 10 ? Number(v) : v);
-
-/** A text field that asks the bot for suggestions while the person types. */
-function Suggest({ o, label, value, put, ask }: { o: Any; label: string; value: any; put: (v: unknown) => void; ask: () => Promise<Any> }) {
-  const [list, setList] = useState<Any[] | null>(null), [open, setOpen] = useState(false), [name, setName] = useState<string | null>(null), [pick, setPick] = useState(0), [note, setNote] = useState("");
-  const latest = useRef(ask), turn = useRef(0);
-  latest.current = ask;
-  useEffect(() => {
-    if (!open) return;
-    const mine = ++turn.current, t = setTimeout(async () => {
-      try {
-        const r = await latest.current();
-        if (mine !== turn.current) return;
-        setList(r.choices ?? []); setPick(0); setNote(r.result === "failed" ? r.text : "No suggestions");
-      } catch (e) { setNote((e as Error).message); setList([]); }
-    }, 200);
-    return () => clearTimeout(t);
-  }, [value, open]);
-  const take = (c: Any) => { put(c.value); setName(c.name); setOpen(false); };
-  return (
-    <span className="suggest">
-      <input aria-label={label} role="combobox" aria-expanded={open} autoComplete="off" placeholder={o.description} required={o.required} value={name ?? value} onFocus={() => setOpen(true)} onBlur={() => setTimeout(() => setOpen(false), 150)}
-        onChange={(e) => { setName(null); put(e.target.value); setOpen(true); }} onKeyDown={(e) => {
-          if (!open || !list?.length) return;
-          if (e.key === "ArrowDown" || e.key === "ArrowUp") { e.preventDefault(); setPick((pick + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length); }
-          if (e.key === "Enter" || e.key === "Tab") { e.preventDefault(); take(list[pick]!); }
-        }} />
-      {open && <ul className="hints" role="listbox">{list === null ? <li>…</li> : list.length ? list.map((c, i) => <li key={i} role="option" aria-selected={i === pick} onMouseEnter={() => setPick(i)} onMouseDown={(e) => { e.preventDefault(); take(c); }}>{c.name}</li>) : <li>{note}</li>}</ul>}
-    </span>
-  );
-}
 
 /** The "Apps" part of a right-click menu. Type 2 is for people, type 3 is for messages. */
 export function appItems(type: 2 | 3, target: string): MenuItem[] {

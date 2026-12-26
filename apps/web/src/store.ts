@@ -1,3 +1,4 @@
+import type { Run } from "./command.tsx";
 import { type ReactNode, useSyncExternalStore } from "react";
 import { toast as note } from "sonner";
 
@@ -45,6 +46,7 @@ export interface State {
   /** Muted channels, categories and servers, as "person:id". The value is when it ends, or 0. Only this page knows them: a bot does not see it on real Discord either. */ muted: Record<string, number>; hideMuted: boolean;
   /** What a person wants to hear about in a server, as "person:server". */ notify: Record<string, Notice>;
   /** When slow mode lets a person write again, as "person:channel". */ slow: Record<string, number>;
+  /** Slash commands that wait for the bot, or that failed. */ runs: Run[];
   /** The voice channel that is open in the middle. */ room: string | null;
   menu: { x: number; y: number; items: MenuItem[] } | null; /** `question` is a small window above `modal`. */ modal: React.ReactNode; question: React.ReactNode;
 }
@@ -55,7 +57,7 @@ const keep = (key: string, value: string) => { try { localStorage.setItem(`sandc
 /** The address holds what is open, as on Discord: /channels/server/channel. */
 const [, atGuild, atChannel] = /^\/channels\/(@me|\d+)(?:\/(\d+))?/.exec(globalThis.location?.pathname ?? "") ?? [];
 let state: State = {
-  server: null, view: null, me: saved("me"), guildId: atGuild ? atGuild.replace("@me", "home") : saved("guild") ?? "", channelId: atChannel ?? saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, slow: {}, notify: JSON.parse(saved("notify") ?? "{}"), reply: null, editing: null,
+  server: null, view: null, me: saved("me"), guildId: atGuild ? atGuild.replace("@me", "home") : saved("guild") ?? "", channelId: atChannel ?? saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, slow: {}, runs: [], notify: JSON.parse(saved("notify") ?? "{}"), reply: null, editing: null,
   power: false, connected: false, showMembers: !(globalThis.innerWidth <= 1000), speaking: {}, talking: null, muted: Object.fromEntries((saved("muted") ?? "").split(" ").filter(Boolean).map((k) => { const [id, end] = k.split("="); return [id!, Number(end) || 0]; })), hideMuted: saved("hideMuted") === "true", room: null, menu: null, modal: null, question: null,
 };
 const listeners = new Set<() => void>();

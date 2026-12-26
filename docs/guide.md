@@ -159,6 +159,12 @@ its redirect address on the developer page. sandcord blocks all other websites.
 A role can follow the data of an app: open the role in the server settings and
 press "Make this a linked role". A member gets it when the data fits.
 
+## Pictures do not load in the bot
+
+Some bots refuse addresses such as `127.0.0.1`, so that nobody can make them read
+private services. Pictures from sandcord have such an address. Let the bot accept it
+while you develop, for example with a setting that is off in production.
+
 ## Other computers
 
 Run `sandcord start --host 0.0.0.0` with a password. The web page then asks for the user
