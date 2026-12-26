@@ -5,6 +5,7 @@ import { as, jumpTo, linkTo, loadOlder, openChannel } from "./api.ts";
 import { EMOJI, PARTS, recent, used } from "./emoji.ts";
 import { allEmoji, emojiKey, EmojiImg, forward, Forwarded, INVITE, InviteCard, newPoll, Poll, showPeople, StickerImg, withOwnEmoji } from "./extras.tsx";
 import { Gate, inGuild, interactionInfo, paint, RoleIcon, showNotify } from "./look.tsx";
+import { Rich, type RichField } from "./rich.tsx";
 import { RulesGate } from "./safety.tsx";
 import { appItems, CommandBar, Components, dismiss, type Slash, slashes } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
@@ -206,7 +207,7 @@ function Editor({ m, path }: { m: Message; path: string }) {
   };
   return (
     <div className="editor">
-      <textarea autoFocus aria-label="Edit message" rows={Math.min(12, text.split("\n").length)} value={text} onChange={(e) => setText(e.target.value)} onFocus={(e) => e.target.setSelectionRange(text.length, text.length)}
+      <Rich autoFocus label="Edit message" value={text} onChange={setText}
         onKeyDown={(e) => { if (e.key === "Escape") stop(); if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void save().catch(() => {}); } }} />
       <small>escape to <button onClick={stop}>cancel</button> • enter to <button onClick={() => void save()}>save</button></small>
     </div>
@@ -288,7 +289,7 @@ function hints(word: string, guild?: Guild): Hint[] {
 const drafts = new Map<string, { text: string; files: File[] }>();
 function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   const s = useStore(), key = `${channel.id} ${s.me}`, [text, setText] = useState(drafts.get(key)?.text ?? ""), [files, setFiles] = useState<File[]>(drafts.get(key)?.files ?? []), [ping, setPing] = useState(true), [picker, setPicker] = useState<{ x: number; y: number; tab: "emoji" | "stickers" } | null>(null);
-  const area = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), typed = useRef(0), [caret, setCaret] = useState(0), [pick, setPick] = useState(0);
+  const area = useRef<RichField>(null), file = useRef<HTMLInputElement>(null), typed = useRef(0), [caret, setCaret] = useState(0), [pick, setPick] = useState(0);
   const [slash, setSlash] = useState<Slash | null>(null);
   const isCommand = text.startsWith("/") && !text.includes("\n"), word = isCommand ? text : /(?:^|\s)([@#:][^\s@#:]*)$/.exec(text.slice(0, caret))?.[1];
   const list: Hint[] = !word ? [] : !isCommand ? hints(word, guild)
@@ -296,7 +297,6 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   useEffect(() => { drafts.set(key, { text, files }); }, [text, files]);
   useEffect(() => setPick(0), [word]);
   useEffect(() => { if (s.reply) area.current?.focus(); }, [s.reply]);
-  useLayoutEffect(() => { const a = area.current; if (a) { a.style.height = "auto"; a.style.height = `${Math.min(a.scrollHeight, innerHeight / 2)}px`; } }, [text]);
   useEffect(() => { const put = (e: Event) => { setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${(e as CustomEvent<string>).detail} `); setTimeout(() => area.current?.focus(), 50); }; addEventListener("sandcord:insert", put); return () => removeEventListener("sandcord:insert", put); }, []);
   const muted = guild?.members.find((m) => m.user.id === s.me)?.communication_disabled_until, timedOut = !!muted && Date.parse(muted) > Date.now();
   if (channel.thread_metadata?.locked && !(BigInt(channel.permissions) & P.MANAGE_THREADS)) return <div className="composer off">This thread is locked.</div>;
@@ -339,8 +339,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
       <div className="write">
         <button className="icon" aria-label="More" title="More" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), list: MenuItem[] = [{ label: "Upload a File", icon: <Upload size={18} />, onClick: () => file.current?.click() }, ...(channel.type === 0 || channel.type === 5 ? [{ label: "Create Thread", icon: <MessagesSquare size={18} />, onClick: () => newThread(channel) }] : []), { label: "Create Poll", icon: <PollIcon size={18} />, onClick: () => newPoll(channel) }, { label: "Use Apps", icon: <Grid size={18} />, onClick: () => { setText("/"); setTimeout(() => { area.current?.focus(); setCaret(1); }, 50); } }]; openMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left - 8, clientY: r.top - list.length * 36 - 26 }, list); }}><Plus size={22} /></button>
         <input ref={file} type="file" tabIndex={-1} multiple aria-label="Add a file" onChange={(e) => { add(e.target.files ?? []); e.target.value = ""; }} />
-        <textarea ref={area} rows={1} maxLength={2000} aria-label="Message" placeholder={`Message ${channel.type === 1 ? "@" : isThread(channel) ? "" : "#"}${titleOf(channel)}`} value={text} onKeyDown={keys}
-          onChange={(e) => { change(e.target.value); setCaret(e.target.selectionStart); }} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files); } }} />
+        <Rich ref={area} label="Message" placeholder={`Message ${channel.type === 1 ? "@" : isThread(channel) ? "" : "#"}${titleOf(channel)}`} value={text} onKeyDown={keys} onChange={change} onCaret={setCaret} onFiles={add} />
         {(["stickers", "emoji"] as const).map((tab) => <button key={tab} className="icon" aria-label={tab === "emoji" ? "Emoji" : "Stickers"} title={tab === "emoji" ? "Emoji" : "Stickers"} onClick={(e) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); setPicker(picker?.tab === tab ? null : { x: r.right, y: r.top - 8, tab }); }}>{tab === "emoji" ? <Smile size={22} /> : <StickerIcon size={22} />}</button>)}
       </div>
       {picker && <EmojiPicker key={picker.tab} at={picker} first={picker.tab} close={() => setPicker(null)} pick={(x, own) => { setPicker(null); if (!own) used(x); insert(own ? `<${own.animated ? "a" : ""}:${x}>` : x, caret, caret); }}

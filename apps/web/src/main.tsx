@@ -20,7 +20,7 @@ class Safe extends Component<{ children: ReactNode }, { error?: Error }> {
 function App() {
   useEffect(() => {
     // Our pages have their own menus. The browser's menu stays for text fields and links.
-    const stop = (e: MouseEvent) => { if (!(e.target as Element).closest("input,textarea,a,pre,.log")) e.preventDefault(); };
+    const stop = (e: MouseEvent) => { if (!(e.target as Element).closest("input,textarea,.rich,a,pre,.log")) e.preventDefault(); };
     addEventListener("contextmenu", stop);
     return () => removeEventListener("contextmenu", stop);
   }, []);
