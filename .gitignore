@@ -1,0 +1,11 @@
+node_modules/
+dist/
+data/
+.env
+.venv/
+__pycache__/
+*.egg-info/
+
+# Local planning files
+docs/superpowers/
+.superpowers/
