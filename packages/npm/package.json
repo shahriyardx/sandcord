@@ -1,6 +1,6 @@
 {
   "name": "sandcord",
-  "version": "0.0.1",
+  "version": "0.0.2",
   "description": "Test your Discord bot on your own computer: a local Discord sandbox with no alt account. For discord.js, discord.py, hikari and more.",
   "license": "MIT",
   "homepage": "https://sandcord.com",
@@ -14,13 +14,5 @@
   "engines": { "node": ">=18" },
   "scripts": {
     "test": "node --test"
-  },
-  "optionalDependencies": {
-    "@oven/bun-linux-aarch64": "1.4.0",
-    "@oven/bun-linux-aarch64-musl": "1.4.0",
-    "@oven/bun-linux-x64": "1.4.0",
-    "@oven/bun-linux-x64-musl": "1.4.0",
-    "@oven/bun-windows-aarch64": "1.4.0",
-    "@oven/bun-windows-x64": "1.4.0"
   }
 }

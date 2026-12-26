@@ -42,6 +42,7 @@ function read() {
 const { flags, name, words } = read(), env = process.env;
 if (flags.version) { console.log(version); process.exit(0); }
 if (flags.help || !name || name === "help") { console.log(help); process.exit(0); }
+if (!Bun.semver.satisfies(Bun.version, ">=1.4.0")) stop(`sandcord needs Bun 1.4 or newer, and this is Bun ${Bun.version}. Run: bun upgrade`);
 if (name !== "start") {
   try { process.exit(await command(name, words, flags, (text) => console.log(text))); } catch (e) {
     // A program that asked for JSON also gets its errors as JSON.

@@ -89,3 +89,11 @@ test("blocks real Discord on every road", async () => {
   server.close();
   assert.equal(out.trim(), "127.0.0.1");
 });
+
+if (!process.versions.bun) test("sandcord tells how to get Bun when it is missing", () => {
+  const { mkdtempSync } = require("node:fs"), home = mkdtempSync(require("node:path").join(require("node:os").tmpdir(), "no-bun-"));
+  const r = spawnSync(process.execPath, [require("node:path").join(__dirname, "bin.cjs"), "start"], { encoding: "utf8", timeout: 20000, env: { PATH: home, HOME: home, USERPROFILE: home } });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /needs Bun/);
+  assert.match(r.stderr, /bun\.(sh|com)\/install/);
+});

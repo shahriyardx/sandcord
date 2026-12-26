@@ -1,6 +1,6 @@
 [project]
 name = "sandcord"
-version = "0.0.1"
+version = "0.0.2"
 description = "Test your Discord bot on your own computer: a local Discord sandbox with no alt account. For discord.py, hikari, py-cord, disnake, nextcord and discord.js."
 readme = "README.md"
 license = "MIT"
@@ -20,6 +20,9 @@ classifiers = [
 ]
 requires-python = ">=3.10"
 dependencies = []
+
+[project.scripts]
+sandcord = "sandcord.__main__:main"
 
 [project.urls]
 Homepage = "https://sandcord.com"

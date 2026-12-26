@@ -4,6 +4,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 import unittest
 
 SRC = str(pathlib.Path(__file__).parent / "src")
@@ -35,6 +36,17 @@ for host in ('discord.com', 'GATEWAY.discord.gg', b'cdn.discordapp.com.'):
 socket.getaddrinfo('127.0.0.1', 80); sandcord._check('notdiscord.com'); print('ok')
 """
         self.assertEqual(run(code).stdout.split(), ["blocked"] * 3 + ["ok"])
+
+
+class StartTest(unittest.TestCase):
+    def test_tells_how_to_get_bun_when_it_is_missing(self):
+        with tempfile.TemporaryDirectory() as home:
+            r = subprocess.run([sys.executable, "-m", "sandcord", "start"], capture_output=True, text=True, timeout=20,
+                               env={"PYTHONPATH": SRC, "PATH": home, "HOME": home, "USERPROFILE": home})
+        self.assertEqual(r.returncode, 1, r.stderr)
+        self.assertIn("needs Bun", r.stderr)
+        self.assertIn("/install", r.stderr)
+        self.assertNotIn("Traceback", r.stderr)
 
 
 if __name__ == "__main__":

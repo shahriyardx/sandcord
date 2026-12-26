@@ -19,7 +19,6 @@
     "test:server": "bun test apps/server apps/web",
     "test:helpers": "node --test packages/npm && bun test packages/npm && python3 -m unittest discover -s packages/pypi",
     "test:e2e": "bun test e2e",
-    "compile": "bun run build && bun scripts/compile.ts",
     "package": "bun scripts/package.ts"
   },
   "devDependencies": {

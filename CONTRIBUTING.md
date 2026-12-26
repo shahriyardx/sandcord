@@ -49,8 +49,7 @@ bun run test:server    # the server and the pages only, a few seconds
 ## Make the packages
 
 ```bash
-bun run package        # npm, and PyPI for your system
-bun run package all    # npm, and PyPI for all systems
+bun run package
 ```
 
 The files go to `dist/`. This uploads nothing.

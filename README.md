@@ -28,7 +28,13 @@ its commands, get banned. No alt account, no test server, no internet.
 
 ## Quick start
 
-Python:
+sandcord runs on [Bun](https://bun.sh). You install Bun one time:
+
+```bash
+curl -fsSL https://bun.sh/install | bash
+```
+
+Then install sandcord. Python:
 
 ```bash
 pip install sandcord
@@ -42,8 +48,8 @@ npm install -g sandcord
 sandcord start
 ```
 
-`uvx sandcord start` and `npx sandcord start` also work, with no install. sandcord runs on
-Linux. There is a Windows version too, but it is not tested yet.
+`uvx sandcord start` and `npx sandcord start` also work, with no install. sandcord is
+tested on Linux. It should also run on Windows, but that is not tested yet.
 
 Open <http://localhost:4500>, and right-click anything to see what you can do.
 The live log is at [`/admin`](http://localhost:4500/admin), and your bots are at

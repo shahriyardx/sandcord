@@ -25,6 +25,14 @@ commands, get banned. You need no alt account, no test server and no internet.
 
 ## Quick start
 
+sandcord runs on [Bun](https://bun.sh). You install Bun one time:
+
+```bash
+curl -fsSL https://bun.sh/install | bash
+```
+
+Then start sandcord:
+
 ```bash
 npx sandcord start
 ```
@@ -112,7 +120,9 @@ sandcord run /ping --as dave --expect pong
 ## Good to know
 
 - **Node** 18 or newer. The package also has types for TypeScript.
-- **Linux** is tested. There is a **Windows** version too, but it is not tested yet.
+- **Bun** 1.4 or newer. On Windows, install it with `powershell -c "irm bun.sh/install.ps1 | iex"`.
+- **Small.** The download is less than 1 MB, because Bun is not inside.
+- **Linux** is tested. **Windows** should work, but it is not tested yet.
 - **Private.** Only your computer can open it, and it does not store your bot token.
 
 ## Links

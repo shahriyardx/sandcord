@@ -53,7 +53,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - name: The tag and the version must be the same
         run: test "$GITHUB_REF_NAME" = "v$(bun -p 'require("./apps/server/package.json").version')"
-      - run: bun run package all
+      - run: bun run package
       - run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --title "sandcord ${GITHUB_REF_NAME#v}" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
