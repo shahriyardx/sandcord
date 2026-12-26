@@ -89,7 +89,7 @@ export function computePermissions(guild: Guild, roles: Role[], member: Member, 
     if (own) apply(BigInt(own.allow), BigInt(own.deny));
     if (!(perms & P.VIEW_CHANNEL)) return 0n;
   }
-  if (member.quarantined || member.timeout_until && Date.parse(member.timeout_until) > Date.now()) {
+  if (member.quarantined || member.pending || member.timeout_until && Date.parse(member.timeout_until) > Date.now()) {
     perms &= P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY;
   }
   return perms;

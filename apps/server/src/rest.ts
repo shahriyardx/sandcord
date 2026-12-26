@@ -93,19 +93,24 @@ const reasonOf = (c: C) => {
   try { return decodeURIComponent(r); } catch { return r; }
 };
 
-/** Real rate limits: 5 requests in 2 seconds for each route. They are off until a developer turns them on. */
-// ponytail: one limit for all routes. Discord's true limits differ by route and are not published.
+/** Real rate limits. They are off until a developer turns them on. */
 export class Limits {
   on = false;
   #used = new Map<string, { left: number; reset: number }>();
   take(key: string, limit = 5, seconds = 2): { left: number; wait: number; limit: number; ok: boolean } {
     if (!this.on) return { left: 49, wait: 1, limit: 50, ok: true };
     const now = Date.now() / 1000;
+    if (this.#used.size > 5000) for (const [k, x] of this.#used) if (x.reset <= now) this.#used.delete(k);
     let b = this.#used.get(key);
     if (!b || b.reset <= now) this.#used.set(key, b = { left: limit, reset: now + seconds });
     return { ok: b.left-- > 0, left: Math.max(0, b.left), wait: b.reset - now, limit };
   }
 }
+
+/** How many requests in how many seconds. A route that is not here gets 5 in 2 seconds. */
+// ponytail: Discord does not publish its limits. These are the ones that bot developers see most, so a bot must still read the headers.
+const RATES: [RegExp, number, number][] = [[/^(PUT|DELETE) .*\/reactions/, 1, 0.25], [/^(POST|PATCH) \/channels\/\d+\/messages(\/:id)?$/, 5, 5], [/^DELETE \/channels\/\d+\/messages\/:id$/, 5, 1]];
+const limited = (wait: number, global = false) => new ApiError(429, 0, "You are being rate limited.", undefined, { retry_after: Math.ceil(wait * 1000) / 1000, global });
 
 export function createRest(world: World, log: Log, limits: Limits, interactions: Interactions): Hono<Env> {
   const api = new Hono<Env>();
@@ -123,10 +128,16 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     let failed: ApiError | null = null, limit: ReturnType<Limits["take"]> | null = null;
     // The part of a path that Discord counts as its own limit is the first id.
     let n = 0;
-    const bucket = `${c.req.method} ${path.replace(/\/\d{17,20}/g, (id) => (n++ ? "/:id" : id))}`;
+    const bucket = `${c.req.method} ${path.replace(/\/\d{17,20}/g, (id) => (n++ ? "/:id" : id)).replace(/\/reactions\/.*/, "/reactions")}`;
+    const count = (who: string) => {
+      const [, most, seconds] = RATES.find(([route]) => route.test(bucket)) ?? [];
+      limit = limits.take(`${who} ${bucket}`, most, seconds);
+      if (!limit.ok) throw limited(limit.wait);
+    };
+    let renames = "";
     if (path !== "/gateway") try {
       // These addresses hold their own secret, so libraries send no bot token.
-      if (NO_TOKEN.test(path)) c.set("actor", "0");
+      if (NO_TOKEN.test(path)) { c.set("actor", "0"); if (path.startsWith("/webhooks/") && !as) count("webhook"); }
       else if (as) { c.set("actor", as === "system" ? SYSTEM : world.requireUser(as).id); c.set("app", world.apps.get(as)); }
       else if (/^Bearer /i.test(c.req.header("authorization") ?? "")) {
         const login = findLogin(world, c.req.header("authorization")!.slice(7));
@@ -140,10 +151,14 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
         if (!id) throw new ApiError(401, 0, "401: Unauthorized");
         c.set("app", world.ensureApp(id));
         c.set("actor", id);
-        limit = limits.take(`${id} ${bucket}`);
-        if (!limit.ok) throw new ApiError(429, 0, "You are being rate limited.", undefined, { retry_after: Math.ceil(limit.wait * 1000) / 1000, global: false });
+        const all = limits.take(`${id} global`, 50, 1);
+        if (!all.ok) throw limited(all.wait, true);
+        count(id);
+        if (/^PATCH \/channels\/\d+$/.test(bucket)) renames = `${id} rename ${path}`;
       }
       const { body, uploads } = c.req.method === "GET" || c.req.method === "HEAD" ? { body: {}, uploads: [] } : await readBody(c.req.raw);
+      // A new name or topic has a hard limit of its own: 2 in 10 minutes.
+      if (renames && (body.name !== undefined || body.topic !== undefined)) { const r = limits.take(renames, 2, 600); if (!r.ok) { limit = r; throw limited(r.wait); } }
       c.set("body", body);
       c.set("uploads", uploads);
     } catch (e) { if (e instanceof ApiError) failed = e; else throw e; }
@@ -163,7 +178,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     c.header("x-ratelimit-reset", (Date.now() / 1000 + wait).toFixed(3));
     c.header("x-ratelimit-reset-after", wait.toFixed(3));
     c.header("x-ratelimit-bucket", new Bun.CryptoHasher("md5").update(bucket).digest("hex"));
-    if (c.res.status === 429) { c.header("retry-after", String(Math.ceil(wait))); c.header("x-ratelimit-scope", "user"); }
+    if (c.res.status === 429) { c.header("retry-after", String(Math.ceil(wait))); const all = !!(failed?.extra as { global?: boolean } | undefined)?.global; c.header("x-ratelimit-scope", all ? "global" : "user"); if (all) c.header("x-ratelimit-global", "true"); }
     // The gateway address can hold the password, so it stays out of the log.
     const response = !path.startsWith("/gateway") && c.res.headers.get("content-type") === "application/json" ? await c.res.clone().json() : undefined;
     log.add({ kind: "rest", app_id: c.get("app")?.id ?? c.get("login")?.app_id ?? null, method: c.req.method, path: hidePath(path), status: c.res.status, request: hide(c.get("body")), response: hide(response) });
@@ -320,6 +335,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   // ---- Servers ----
   r.get("/guilds/:guild", (c) => { const g = guildOf(c); return json({ ...wire.guild(world, g), ...(yes(c, "with_counts") ? counts(g.id) : {}) }); });
   r.patch("/guilds/:guild", (c) => json(wire.guild(world, world.editGuild(me(c), c.req.param("guild"), object(c.get("body"))))));
+  r.post("/guilds/:guild/mfa", (c) => json({ level: world.setMfa(me(c), c.req.param("guild"), object(c.get("body")).level) }));
   r.get("/guilds/:guild/audit-logs", (c) => json(world.auditLog(me(c), c.req.param("guild"), {
     limit: limitOf(c, 100, 50), user_id: idOf(c, "user_id"), target_id: idOf(c, "target_id"), before: idOf(c, "before"), after: idOf(c, "after"),
     action_type: c.req.query("action_type") === undefined ? undefined : numberOf(c, "action_type", 0, 0, 1000),

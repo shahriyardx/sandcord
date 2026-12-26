@@ -85,6 +85,7 @@ const tagsOf = (w: World, actor: Actor, parent: Channel, input: unknown, old: ID
 
 export function createThread(w: World, actor: ID, parentId: ID, b: Fields, o: { type: number; id?: ID; tags?: ID[] }): Channel {
   const parent = w.channels.get(parentId)!, now = new Date().toISOString();
+  w.slowMode(actor, parent, "thread");
   const c: Channel = {
     id: o.id ?? newId(), guild_id: parent.guild_id, type: o.type, name: str(b.name, "name", 1, 100), topic: null, position: 0, parent_id: parentId, overwrites: [], last_message_id: null,
     rate_limit_per_user: b.rate_limit_per_user == null ? parent.default_thread_rate_limit_per_user ?? 0 : int(b.rate_limit_per_user, "rate_limit_per_user", 0, 21600),
@@ -93,6 +94,7 @@ export function createThread(w: World, actor: ID, parentId: ID, b: Fields, o: { 
       locked: false, invitable: b.invitable !== false, message_count: 0, total_message_sent: 0, applied_tags: o.tags ?? [],
     },
   };
+  w.slowUsed.set(`thread:${parentId}:${actor}`, Date.now());
   w.channels.set(c.id, c);
   // Only people can be members. A webhook can make a forum post, too.
   if (w.users.has(actor)) w.threadMembers.set(`${c.id}:${actor}`, { thread_id: c.id, user_id: actor, join_timestamp: now, flags: 1 });
@@ -116,7 +118,7 @@ function fromMessage(w: World, actor: ID, channelId: ID, messageId: ID, b: Field
 export function createPost(w: World, actor: ID, parentId: ID, b: Fields, write: (thread: Channel) => Message): { thread: Channel; message: Message } {
   const parent = w.channels.get(parentId)!, tags = tagsOf(w, actor, parent, b.applied_tags);
   const made = createThread(w, actor, parentId, b, { type: 11, tags });
-  try { const message = write(made); return { thread: w.channels.get(made.id)!, message }; } catch (e) { remove(w, w.channels.get(made.id)!); throw e; }
+  try { const message = write(made); return { thread: w.channels.get(made.id)!, message }; } catch (e) { remove(w, w.channels.get(made.id)!); w.slowUsed.delete(`thread:${parentId}:${actor}`); throw e; }
 }
 
 export function editThread(w: World, actor: Actor, id: ID, b: Fields): Channel {

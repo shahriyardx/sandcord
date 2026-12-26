@@ -1,16 +1,18 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { ALLOW, Combo, DENY, INHERIT, Toggle, Tri } from "./controls.tsx";
-import { ArrowDown, ArrowUp, Badge, Ban, Bot, Check, Clipboard, Door, Grid, Lock, Music, Plug, Plus, Settings, ShieldCheck, Slash, Smile, Sticker, Tag as TagIcon, Trash2, UserPlus, Users, UsersRound, Wave, X } from "./icons.tsx";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { ALLOW, Choice, Combo, DENY, INHERIT, options, Toggle, Tri } from "./controls.tsx";
+import { ArrowDown, ArrowUp, Badge, Ban, Bot, Check, Clipboard, Door, Grid, Key, Lock, Megaphone2, MoreHorizontal, Music, Plug, Plus, Settings, ShieldAlert, ShieldCheck, Slash, Smile, Sparkle, Sticker, Tag as TagIcon, Trash2, UserPlus, UserRound, Users, UsersRound, Wave, X } from "./icons.tsx";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
-import { as, control, onLive } from "./api.ts";
+import { as, control, useLoad } from "./api.ts";
 import { LinkRule } from "./apps.tsx";
 import { time } from "./markdown.tsx";
 import { memberMenu } from "./members.tsx";
+import { Access, born, Boosts, Engagement, Profile, Safety } from "./safety.tsx";
 import { ForumTags, Invites, moreTabs, Webhooks } from "./server.tsx";
-import { can, colorOf, type Guild, guildOf, hex, isForum, nameOf, type Overwrite, type Role, set, useStore } from "./store.ts";
-import { Avatar, closeModal, confirm, Dialog, type Field, GuildIcon, FieldRow, openMenu, Tag } from "./ui.tsx";
+import { can, colorOf, type Guild, guildOf, hex, isForum, type Member, nameOf, type Overwrite, type Role, set, toast, useStore } from "./store.ts";
+import { ask, Avatar, closeModal, confirm, Dialog, type Field, FieldRow, openMenu, Tag } from "./ui.tsx";
 
 const words = (k: string) => k.toLowerCase().replaceAll("_", " ").replace(/^./, (x) => x.toUpperCase()).replace("guild", "server");
 const GROUPS: [string, (keyof typeof P)[]][] = [
@@ -24,8 +26,8 @@ const GROUPS: [string, (keyof typeof P)[]][] = [
 const CHANNEL_GROUPS = GROUPS.map(([g, keys]): [string, (keyof typeof P)[]] => [g, g === "Server" ? ["VIEW_CHANNEL", "MANAGE_CHANNELS", "MANAGE_ROLES", "MANAGE_WEBHOOKS"] : g === "Members" ? ["CREATE_INSTANT_INVITE"] : g === "Advanced" ? [] : keys]);
 
 const ICONS: Record<string, [string, typeof Users]> = {
-  Overview: ["", Settings], Emoji: ["Expression", Smile], Stickers: ["Expression", Sticker], Soundboard: ["Expression", Music], Members: ["People", Users], Roles: ["People", Badge], Invites: ["People", UserPlus], "Requests to join": ["People", Door],
-  Apps: ["Apps", Bot], Integrations: ["Apps", Plug], Webhooks: ["Apps", Plug], "Audit log": ["Moderation", Clipboard], Bans: ["Moderation", Ban], AutoMod: ["Moderation", ShieldCheck], Community: ["Community", UsersRound], Onboarding: ["Community", Wave], Template: ["Community", Grid], Permissions: ["", Lock], Tags: ["", TagIcon],
+  Overview: ["", Settings], "Server Profile": ["", UserRound], Engagement: ["", Megaphone2], "Boost Perks": ["", Sparkle], Emoji: ["Expression", Smile], Stickers: ["Expression", Sticker], Soundboard: ["Expression", Music], Members: ["People", Users], Roles: ["People", Badge], Invites: ["People", UserPlus], Access: ["People", Key], "Requests to Join": ["People", Door],
+  Apps: ["Apps", Bot], Integrations: ["Apps", Plug], Webhooks: ["Apps", Plug], "Safety Setup": ["Moderation", ShieldAlert], "Audit Log": ["Moderation", Clipboard], Bans: ["Moderation", Ban], AutoMod: ["Moderation", ShieldCheck], Community: ["Community", UsersRound], Onboarding: ["Community", Wave], "Server Template": ["Community", Grid], Permissions: ["", Lock], Tags: ["", TagIcon],
 };
 const GROUP_ORDER = ["", "Expression", "People", "Apps", "Moderation", "Community"];
 function Full({ title, tabs, end, start }: { start?: string; title: string; tabs: [string, () => ReactNode][]; /** The last item, for example "delete". */ end?: [string, () => void] }) {
@@ -41,7 +43,7 @@ function Full({ title, tabs, end, start }: { start?: string; title: string; tabs
 }
 
 /** A form that shows a "save" bar only when something is different. */
-function Form({ fields, save }: { fields: Field[]; save: (changed: Record<string, any>) => Promise<unknown> }) {
+export function Form({ fields, save }: { fields: Field[]; save: (changed: Record<string, any>) => Promise<unknown> }) {
   const start = Object.fromEntries(fields.map((f) => [f.name, f.value ?? ""])), [v, setV] = useState<Record<string, any>>({}), [busy, setBusy] = useState(false), changed = Object.keys(v).filter((k) => v[k] !== start[k]);
   return (
     <form className="fields" onSubmit={async (e) => { e.preventDefault(); setBusy(true); await save(Object.fromEntries(changed.map((k) => [k, v[k]]))).then(() => setV({}), () => {}); setBusy(false); }}>
@@ -56,45 +58,43 @@ const orNull = (v: Record<string, any>, ...keys: string[]) => Object.fromEntries
 export function GuildSettings({ id, start }: { id: string; start?: string }) {
   const s = useStore(), g = s.view?.guilds.find((x) => x.id === id);
   if (!g) return null;
-  const may = (p: bigint) => can(g.permissions, p), texts: [string, string][] = [["", "None"], ...g.channels.filter((c) => c.type === 0 || c.type === 5).map((c): [string, string] => [c.id, `#${c.name}`])];
-  const tabs: [string, () => ReactNode][] = [];
-  if (may(P.MANAGE_GUILD)) tabs.push(["Overview", () => <>
-    <div className="crest"><GuildIcon guild={g} size={80} /></div>
-    <Form fields={[
-      { name: "name", label: "Server name", value: g.name, required: true, max: 100 }, { name: "icon", label: "Icon", type: "file" }, { name: "description", label: "Description", type: "textarea", value: g.description ?? "", max: 300 },
-      { name: "system_channel_id", label: "System messages channel", type: "select", value: g.system_channel_id ?? "", options: texts },
-      { name: "welcome", label: "Send a message when someone joins", type: "checkbox", value: !(g.system_channel_flags & 1) },
-      { name: "verification_level", label: "Verification level", type: "select", value: String(g.verification_level), options: ["None", "Low", "Medium", "High", "Highest"].map((x, i) => [String(i), x]) },
-      { name: "afk_channel_id", label: "Inactive voice channel", type: "select", value: g.afk_channel_id ?? "", options: [["", "None"], ...g.channels.filter((c) => c.type === 2).map((c): [string, string] => [c.id, c.name])] },
-      ...(g.owner_id === s.me || s.power ? [{ name: "owner_id", label: "Owner", type: "select" as const, value: g.owner_id, options: g.members.filter((m) => !m.user.bot).map((m): [string, string] => [m.user.id, m.user.username]) }] : []),
-    ]} save={({ welcome, verification_level, ...v }) => as("PATCH", `/guilds/${id}`, {
-      ...orNull(v, "system_channel_id", "afk_channel_id", "description"), ...(verification_level !== undefined ? { verification_level: Number(verification_level) } : {}),
-      ...(welcome !== undefined ? { system_channel_flags: welcome ? g.system_channel_flags & ~1 : g.system_channel_flags | 1 } : {}),
-    })} /></>]);
+  const may = (p: bigint) => can(g.permissions, p), tabs: [string, () => ReactNode][] = [];
+  if (may(P.MANAGE_GUILD)) tabs.push(...([["Server Profile", Profile], ["Engagement", Engagement], ["Boost Perks", Boosts], ["Access", Access], ["Safety Setup", Safety]] as const).map(([name, Page]): [string, () => ReactNode] => [name, () => <Page g={g} />]));
   if (may(P.MANAGE_ROLES)) tabs.push(["Roles", () => <Roles g={g} />]);
   tabs.push(["Members", () => <Members g={g} />]);
   if (may(P.MANAGE_GUILD) && may(P.MANAGE_ROLES)) tabs.push(["Apps", () => <Apps g={g} />]);
   tabs.push(...moreTabs(g, may));
   if (may(P.BAN_MEMBERS)) tabs.push(["Bans", () => <Bans g={g} />]);
-  if (may(P.VIEW_AUDIT_LOG)) tabs.push(["Audit log", () => <Audit g={g} />]);
-  return <Full start={start} title={g.name} tabs={tabs} end={g.owner_id === s.me || s.power ? ["Delete server", () => confirm(`Delete ${g.name}`, "This deletes the server and all its messages. You cannot undo it.", "Delete server", async () => { await control("guild/delete", { guild_id: id, ...(s.power ? {} : { user_id: s.me }) }); set({ modal: null }); })] : undefined} />;
+  if (may(P.VIEW_AUDIT_LOG)) tabs.push(["Audit Log", () => <Audit g={g} />]);
+  const order = Object.keys(ICONS);
+  tabs.sort(([a], [b]) => order.indexOf(a) - order.indexOf(b));
+  return <Full start={start} title={g.name} tabs={tabs} end={g.owner_id === s.me || s.power ? ["Delete Server", () => confirm(`Delete ${g.name}`, "This deletes the server and all its messages. You cannot undo it.", "Delete server", async () => { await control("guild/delete", { guild_id: id, ...(s.power ? {} : { user_id: s.me }) }); set({ modal: null }); })] : undefined} />;
 }
 
 function Roles({ g }: { g: Guild }) {
-  const roles = [...g.roles].sort((a, b) => b.position - a.position), [id, setId] = useState(roles[0]!.id), r = roles.find((x) => x.id === id) ?? roles[0]!, everyone = r.id === g.id;
-  const move = (by: number) => as("PATCH", `/guilds/${g.id}/roles`, [{ id: r.id, position: r.position + by }]);
+  const roles = [...g.roles].sort((a, b) => b.position - a.position), [id, setId] = useState(roles[0]!.id), [q, setQ] = useState(""), [tab, setTab] = useState("display"), r = roles.find((x) => x.id === id) ?? roles[0]!, everyone = r.id === g.id, has = g.members.filter((m) => m.roles.includes(r.id));
+  const move = (by: number) => as("PATCH", `/guilds/${g.id}/roles`, [{ id: r.id, position: r.position + by }]), give = (user: string, on: boolean) => as(on ? "PUT" : "DELETE", `/guilds/${g.id}/members/${user}/roles/${r.id}`).catch(() => {});
   return (
     <div className="split">
-      <div className="side"><Button onClick={async () => setId((await as("POST", `/guilds/${g.id}/roles`, { name: "new role" })).id)}><Plus size={16} /> Create role</Button>
-        {roles.map((x) => <button key={x.id} className={x.id === r.id ? "on" : ""} onClick={() => setId(x.id)}><i className="dot" style={{ background: x.color ? hex(x.color) : "#99aab5" }} />{x.name}<small>{x.id === g.id ? "" : g.members.filter((m) => m.roles.includes(x.id)).length}</small></button>)}</div>
-      <div key={r.id}>
-        {!everyone && <div className="row"><Button variant="secondary" onClick={() => move(1)}><ArrowUp size={16} /> Higher</Button><Button variant="secondary" onClick={() => move(-1)} disabled={r.position <= 1}><ArrowDown size={16} /> Lower</Button>
-          {!r.managed && <Button variant="destructive" onClick={() => as("DELETE", `/guilds/${g.id}/roles/${r.id}`)}><Trash2 size={16} /> Delete</Button>}</div>}
-        {!everyone && <Form fields={[{ name: "name", label: "Role name", value: r.name, required: true, max: 100 }, { name: "color", label: "Color", type: "color", value: r.color ? hex(r.color) : "#99aab5" }, { name: "hoist", label: "Show members of this role in their own group", type: "checkbox", value: r.hoist }, { name: "mentionable", label: "Anyone can mention this role", type: "checkbox", value: r.mentionable }]}
-          save={({ color, ...v }) => as("PATCH", `/guilds/${g.id}/roles/${r.id}`, { ...v, ...(color ? { color: parseInt(color.slice(1), 16) } : {}) })} />}
-        {!everyone && !r.managed && <LinkRule g={g} role={r} />}
-        <Switches r={r} g={g} />
-      </div>
+      <div className="side"><Button onClick={async () => { setId((await as("POST", `/guilds/${g.id}/roles`, { name: "new role" })).id); setTab("display"); }}><Plus size={16} /> Create Role</Button>
+        <Input className="mb-2" placeholder="Search Roles" aria-label="Search roles" value={q} onChange={(e) => setQ(e.target.value)} />
+        {roles.filter((x) => x.name.toLowerCase().includes(q.toLowerCase())).map((x) => <button key={x.id} className={x.id === r.id ? "on" : ""} onClick={() => setId(x.id)}><Dot r={x} />{x.name}<small>{x.id === g.id ? "" : g.members.filter((m) => m.roles.includes(x.id)).length}</small></button>)}</div>
+      <Tabs key={r.id} value={everyone ? "permissions" : tab} onValueChange={setTab}>
+        {!everyone && <TabsList className="mb-4"><TabsTrigger value="display">Display</TabsTrigger><TabsTrigger value="permissions">Permissions</TabsTrigger><TabsTrigger value="members">Members ({has.length})</TabsTrigger></TabsList>}
+        <TabsContent value="display">
+          <div className="row"><Button variant="secondary" onClick={() => move(1)}><ArrowUp size={16} /> Higher</Button><Button variant="secondary" onClick={() => move(-1)} disabled={r.position <= 1}><ArrowDown size={16} /> Lower</Button>
+            {!r.managed && <Button variant="destructive" onClick={() => as("DELETE", `/guilds/${g.id}/roles/${r.id}`)}><Trash2 size={16} /> Delete</Button>}</div>
+          <Form fields={[{ name: "name", label: "Role name", value: r.name, required: true, max: 100 }, { name: "color", label: "Color", type: "color", value: r.color ? hex(r.color) : "#99aab5" }, { name: "hoist", label: "Show members of this role in their own group", type: "checkbox", value: r.hoist }, { name: "mentionable", label: "Anyone can mention this role", type: "checkbox", value: r.mentionable }]}
+            save={({ color, ...v }) => as("PATCH", `/guilds/${g.id}/roles/${r.id}`, { ...v, ...(color ? { color: parseInt(color.slice(1), 16) } : {}) })} />
+          {!r.managed && <LinkRule g={g} role={r} />}
+        </TabsContent>
+        <TabsContent value="permissions">{everyone && <p>These are the default permissions. All members have them.</p>}<Switches r={r} g={g} /></TabsContent>
+        <TabsContent value="members">
+          {r.managed ? <p>Discord controls this role. You cannot give it or take it.</p> : <Combo label="Add a member" placeholder="Add a member…" value={[]} onChange={(v) => give(v[0]!, true)} list={g.members.filter((m) => !m.roles.includes(r.id)).map((m) => ({ value: m.user.id, label: nameOf(m.user, g), icon: <Avatar user={m.user} size={20} /> }))} />}
+          <div className="people">{has.slice(0, 200).map((m) => <div key={m.user.id} className="person"><Avatar user={m.user} /><span><b>{nameOf(m.user, g)}</b><small>{m.user.username}</small></span>{!r.managed && <Button variant="ghost" size="icon" aria-label={`Take the role from ${m.user.username}`} onClick={() => give(m.user.id, false)}><X /></Button>}</div>)}</div>
+          {!has.length && <p>Nobody has this role.</p>}
+        </TabsContent>
+      </Tabs>
     </div>
   );
 }
@@ -106,16 +106,34 @@ function Switches({ r, g }: { r: Role; g: Guild }) {
   </>;
 }
 
+const SORTS: Record<string, [string, (a: Member, b: Member) => number]> = {
+  new: ["Newest members first", (a, b) => Date.parse(b.joined_at) - Date.parse(a.joined_at)], old: ["Oldest members first", (a, b) => Date.parse(a.joined_at) - Date.parse(b.joined_at)], name: ["By name", (a, b) => a.user.username.localeCompare(b.user.username)],
+};
+const day = (ms: number) => time(ms, "D");
 function Members({ g }: { g: Guild }) {
-  const [q, setQ] = useState(""), list = g.members.filter((m) => `${m.nick} ${m.user.username}`.toLowerCase().includes(q.toLowerCase()));
-  return <><Input placeholder="Find a member" aria-label="Find a member" value={q} onChange={(e) => setQ(e.target.value)} /><p>{g.members.length} members. Right-click a person, or press More.</p>
-    <div className="people">{list.slice(0, 200).map((m) => <div key={m.user.id} className="person" onContextMenu={(e) => openMenu(e, memberMenu(m.user, g))}><Avatar user={m.user} status={m.status} /><span><b style={{ color: colorOf(m.user.id, g) }}>{nameOf(m.user, g)}</b><Tag user={m.user} /><small>{m.roles.map((r) => g.roles.find((x) => x.id === r)?.name).join(", ") || "No roles"}</small></span><Button variant="secondary" onClick={(e) => openMenu(e, memberMenu(m.user, g))}>More</Button></div>)}</div></>;
+  const [q, setQ] = useState(""), [sort, setSort] = useState("new"), [role, setRole] = useState(""), list = g.members.filter((m) => `${m.nick} ${m.user.username} ${m.user.id}`.toLowerCase().includes(q.toLowerCase()) && (!role || m.roles.includes(role))).sort(SORTS[sort]![1]);
+  const prune = () => ask("Prune Members", [{ name: "days", label: "Did not write for", type: "select", value: "7", options: [["1", "1 day"], ["7", "7 days"], ["30", "30 days"]] }, { name: "roles", label: "Also people with only these roles", type: "multi", options: g.roles.filter((r) => r.id !== g.id && !r.managed).map((r) => [r.id, r.name]) }], "Count them", async (v) => {
+    const { pruned } = await as("GET", `/guilds/${g.id}/prune?days=${v.days}&include_roles=${(v.roles || []).join(",")}`);
+    if (!pruned) return toast("There is nobody to remove.");
+    confirm(`Remove ${pruned} ${pruned === 1 ? "member" : "members"}`, "They can join again with an invite.", "Prune", () => as("POST", `/guilds/${g.id}/prune`, { days: Number(v.days), include_roles: v.roles || [] }));
+  }, false, "This kicks people who did nothing for some time and have no role.");
+  return <>
+    <div className="row"><Input placeholder="Search by name or ID" aria-label="Find a member" value={q} onChange={(e) => setQ(e.target.value)} /><Choice className="w-52" label="Role" value={role} onChange={setRole} list={options([["", "All roles"], ...g.roles.filter((r) => r.id !== g.id).map((r): [string, string] => [r.id, r.name])])} /><Choice className="w-52" label="Sort" value={sort} onChange={setSort} list={options(Object.entries(SORTS).map(([k, [label]]) => [k, label]))} />
+      {can(g.permissions, P.KICK_MEMBERS) && can(g.permissions, P.MANAGE_GUILD) && <Button variant="secondary" onClick={prune}>Prune</Button>}</div>
+    <table className="member-table"><thead><tr><th>Name</th><th>Member Since</th><th>Joined Discord</th><th>Roles</th><th /></tr></thead>
+      <tbody>{list.slice(0, 200).map((m) => <tr key={m.user.id} onContextMenu={(e) => openMenu(e, memberMenu(m.user, g))}>
+        <td><div className="who"><Avatar user={m.user} status={m.status} /><span><b style={{ color: colorOf(m.user.id, g) }}>{nameOf(m.user, g)}</b><Tag user={m.user} /><small>{m.user.username}{m.pending && " • has not agreed to the rules"}</small></span></div></td>
+        <td>{day(Date.parse(m.joined_at))}</td><td>{day(born(m.user.id))}</td><td>{m.roles.map((r) => g.roles.find((x) => x.id === r)?.name).join(", ") || "—"}</td>
+        <td><Button variant="ghost" size="icon" aria-label={`More for ${m.user.username}`} onClick={(e) => openMenu(e, memberMenu(m.user, g))}><MoreHorizontal /></Button></td></tr>)}</tbody></table>
+    <p>Showing {Math.min(list.length, 200)} of {g.members.length} members.</p></>;
 }
 function Bans({ g }: { g: Guild }) {
-  const [list, setList] = useState<any[] | null>(null), load = () => { void as("GET", `/guilds/${g.id}/bans`).then(setList); };
-  useEffect(load, [g.id]);
-  if (!list) return <p>Loading…</p>;
-  return list.length ? <div className="people">{list.map((b) => <div key={b.user.id} className="person"><Avatar user={b.user} /><span><b>{b.user.username}</b><small>{b.reason ?? "No reason"}</small></span><Button variant="secondary" onClick={() => as("DELETE", `/guilds/${g.id}/bans/${b.user.id}`).then(load)}>Remove ban</Button></div>)}</div> : <p>Nobody is banned.</p>;
+  const [list, again] = useLoad<any[]>(`/guilds/${g.id}/bans?limit=1000`, /^GUILD_BAN/, []), [q, setQ] = useState(""), found = list?.filter((b) => `${b.user.username} ${b.user.id}`.toLowerCase().includes(q.toLowerCase()));
+  if (!found) return <p>Loading…</p>;
+  return <><div className="row"><Input placeholder="Search bans by name or ID" aria-label="Search bans" value={q} onChange={(e) => setQ(e.target.value)} />
+    <Button variant="destructive" onClick={() => ask("Ban a person", [{ name: "user", label: "User ID", required: true, max: 20, hint: "This person does not have to be in the server." }, { name: "reason", label: "Reason", max: 512 }], "Ban", (v) => as("PUT", `/guilds/${g.id}/bans/${encodeURIComponent(v.user.trim())}`, {}, { reason: v.reason }).then(again), true)}>Ban by ID</Button></div>
+    <div className="people">{found.map((b) => <div key={b.user.id} className="person"><Avatar user={b.user} /><span><b>{b.user.username}</b><small>{b.reason ?? "No reason"}</small></span><Button variant="secondary" onClick={() => as("DELETE", `/guilds/${g.id}/bans/${b.user.id}`).then(again, () => {})}>Revoke Ban</Button></div>)}</div>
+    {!found.length && <p>{list!.length ? "No ban fits this search." : "Nobody is banned."}</p>}</>;
 }
 
 /** Who can use which command of each bot. */
@@ -147,14 +165,18 @@ function Apps({ g }: { g: Guild }) {
 
 const ACTIONS: Record<number, string> = { 1: "changed the server", 10: "created a channel", 11: "changed a channel", 12: "deleted a channel", 13: "added channel permissions for", 14: "changed channel permissions for", 15: "removed channel permissions for", 20: "kicked", 21: "removed inactive members", 22: "banned", 23: "removed the ban of", 24: "changed", 25: "changed the roles of", 26: "moved a member in voice", 27: "disconnected a member from voice", 28: "added the bot", 30: "created the role", 31: "changed the role", 32: "deleted the role", 72: "deleted a message of", 73: "deleted many messages", 74: "pinned a message of", 75: "unpinned a message of", 40: "created an invite", 41: "changed an invite", 42: "deleted an invite", 50: "created the webhook", 51: "changed the webhook", 52: "deleted the webhook", 60: "added the emoji", 61: "changed the emoji", 62: "deleted the emoji", 80: "added an integration", 81: "changed an integration", 82: "removed an integration", 83: "started the stage", 84: "changed the stage", 85: "ended the stage", 130: "added the sound", 131: "changed the sound", 132: "deleted the sound", 90: "added the sticker", 91: "changed the sticker", 92: "deleted the sticker", 100: "created the event", 101: "changed the event", 102: "deleted the event", 110: "created the thread", 111: "changed the thread", 112: "deleted the thread", 140: "created the AutoMod rule", 141: "changed the AutoMod rule", 142: "deleted the AutoMod rule", 143: "had a message blocked by AutoMod", 144: "had a message flagged by AutoMod", 145: "got a timeout from AutoMod", 146: "was stopped by AutoMod", 166: "set up onboarding", 167: "changed onboarding", 121: "changed who can use commands" };
 function Audit({ g }: { g: Guild }) {
-  const [log, setLog] = useState<any>(null);
-  useEffect(() => { const load = () => as("GET", `/guilds/${g.id}/audit-logs?limit=100`).then(setLog, () => {}); void load(); return onLive((e) => { if (e.type === "event" && e.t === "GUILD_AUDIT_LOG_ENTRY_CREATE") void load(); }); }, [g.id]);
-  if (!log) return <p>Loading…</p>;
+  const [who, setWho] = useState(""), [action, setAction] = useState(""), [log] = useLoad<any>(`/guilds/${g.id}/audit-logs?limit=100${who && `&user_id=${who}`}${action && `&action_type=${action}`}`, /^GUILD_AUDIT_LOG_ENTRY_CREATE$/);
   const name = (id: string) => log.users.find((u: any) => u.id === id)?.username ?? g.roles.find((r) => r.id === id)?.name ?? g.channels.find((c) => c.id === id)?.name ?? "";
-  return log.audit_log_entries.length ? <div className="audit">{log.audit_log_entries.map((e: any) => (
+  const filters = <div className="mb-4 grid grid-cols-2 gap-3"><Choice label="Filter by user" value={who} onChange={setWho} list={options([["", "All Users"], ...g.members.map((m): [string, string] => [m.user.id, m.user.username])])} /><Choice label="Filter by action" value={action} onChange={setAction} list={options([["", "All Actions"], ...Object.entries(ACTIONS).map(([k, label]): [string, string] => [k, label.replace(/^./, (x) => x.toUpperCase())])])} /></div>;
+  if (!log) return filters;
+  return <>{filters}{log.audit_log_entries.length ? <div className="audit">{log.audit_log_entries.map((e: any) => (
     <details key={e.id}><summary><b>{name(e.user_id)}</b> {ACTIONS[e.action_type] ?? `did action ${e.action_type}`} <b>{e.action_type === 1 ? "" : name(e.target_id) || e.changes?.find((c: any) => c.key === "name")?.new_value || e.changes?.find((c: any) => c.key === "name")?.old_value}</b><time>{time(Date.parse(new Date(Number(BigInt(e.id) >> 22n) + 1420070400000).toISOString()), "R")}</time></summary>
-      {e.reason && <p>Reason: {e.reason}</p>}{e.changes?.map((c: any, i: number) => <p key={i}>{c.key}: {JSON.stringify(c.old_value ?? null)} → {JSON.stringify(c.new_value ?? null)}</p>)}{e.options && <p>{JSON.stringify(e.options)}</p>}</details>))}</div> : <p>Nothing happened yet.</p>;
+      {e.reason && <p>Reason: {e.reason}</p>}{e.changes?.map((c: any, i: number) => <p key={i}>{c.key}: {JSON.stringify(c.old_value ?? null)} → {JSON.stringify(c.new_value ?? null)}</p>)}{e.options && <p>{JSON.stringify(e.options)}</p>}</details>))}</div> : <p>{who || action ? "Nothing fits these filters." : "Nothing happened yet."}</p>}</>;
 }
+
+const SLOW: [number, string][] = [[0, "Off"], [5, "5s"], [10, "10s"], [15, "15s"], [30, "30s"], [60, "1m"], [120, "2m"], [300, "5m"], [600, "10m"], [900, "15m"], [1800, "30m"], [3600, "1h"], [7200, "2h"], [21600, "6h"]];
+/** A bot can set any number of seconds, so the list also shows a value that Discord's own list does not have. */
+const slowOptions = (now: number): [string, string][] => [...SLOW, ...(SLOW.some(([n]) => n === now) ? [] : [[now, `${now}s`] as [number, string]])].sort((a, b) => a[0] - b[0]).map(([n, label]) => [String(n), label]);
 
 export function ChannelSettings({ id }: { id: string }) {
   const s = useStore(), g = guildOf(s), c = g?.channels.find((x) => x.id === id);
@@ -163,10 +185,10 @@ export function ChannelSettings({ id }: { id: string }) {
   const tabs: [string, () => ReactNode][] = [["Overview", () => <>
     <Form fields={[
       { name: "name", label: "Name", value: c.name, required: true, max: 100 },
-      ...(text ? [{ name: "topic", label: forum ? "Guidelines for posts" : "Topic", type: "textarea" as const, value: c.topic ?? "", max: forum ? 4096 : 1024 }, { name: "rate_limit_per_user", label: "Slow mode", type: "select" as const, value: String(c.rate_limit_per_user ?? 0), options: ([[0, "Off"], [5, "5 seconds"], [10, "10 seconds"], [30, "30 seconds"], [60, "1 minute"], [300, "5 minutes"], [3600, "1 hour"], [21600, "6 hours"]] as const).map(([n, l]): [string, string] => [String(n), l]) }, { name: "nsfw", label: "Age-restricted channel", type: "checkbox" as const, value: !!c.nsfw }] : []),
+      ...(text ? [{ name: "topic", label: forum ? "Guidelines for posts" : "Topic", type: "textarea" as const, value: c.topic ?? "", max: forum ? 4096 : 1024 }, { name: "rate_limit_per_user", label: "Slow mode", type: "select" as const, value: String(c.rate_limit_per_user ?? 0), options: slowOptions(c.rate_limit_per_user ?? 0) }, { name: "nsfw", label: "Age-restricted channel", type: "checkbox" as const, value: !!c.nsfw }] : []),
       ...(text ? [{ name: "default_auto_archive_duration", label: "Close threads after no messages for", type: "select" as const, value: String(c.default_auto_archive_duration ?? 4320), options: [["60", "1 hour"], ["1440", "24 hours"], ["4320", "3 days"], ["10080", "1 week"]] as [string, string][] }] : []),
       ...(c.type === 0 || c.type === 5 ? [{ name: "type", label: "Type", type: "select" as const, value: String(c.type), options: [["0", "Text"], ["5", "Announcement"]] as [string, string][] }] : []),
-      ...(c.type === 2 ? [{ name: "user_limit", label: "User limit", type: "number" as const, value: c.user_limit ?? 0, min: 0, max: 99, hint: "0 means no limit." }] : []),
+      ...(c.type === 2 ? [{ name: "rate_limit_per_user", label: "Slow mode", type: "select" as const, value: String(c.rate_limit_per_user ?? 0), options: slowOptions(c.rate_limit_per_user ?? 0) }, { name: "user_limit", label: "User limit", type: "number" as const, value: c.user_limit ?? 0, min: 0, max: 99, hint: "0 means no limit." }] : []),
       ...(c.type !== 4 ? [{ name: "parent_id", label: "Category", type: "select" as const, value: c.parent_id ?? "", options: [["", "None"], ...g.channels.filter((x) => x.type === 4).map((x): [string, string] => [x.id, x.name])] as [string, string][] }] : []),
     ]} save={(v) => as("PATCH", `/channels/${id}`, Object.fromEntries(Object.entries(orNull(v, "topic", "parent_id")).map(([k, x]) => [k, ["rate_limit_per_user", "default_auto_archive_duration", "type"].includes(k) ? Number(x) : x])))} /></>]];
   if (can(c.permissions, P.MANAGE_ROLES)) tabs.push(["Permissions", () => <Overwrites g={g} id={id} />]);

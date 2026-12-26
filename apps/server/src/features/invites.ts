@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { P } from "../permissions.ts";
 import { type C, json, list, none, type Kit, object, type Router, yes } from "../rest.ts";
-import { ApiError, type Channel, type Guild, type ID, type Invite, type Role, type Template, type Upload } from "../types.ts";
+import { ApiError, type Channel, type Guild, type ID, type Invite, type Role, type Template, type Upload, isManaged } from "../types.ts";
 import * as wire from "../wire.ts";
 import { type Actor, int, invalidForm, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
 import { invitesPaused } from "./community.ts";
@@ -43,7 +43,7 @@ export function invite(w: World, i: Invite, more: { counts?: boolean; meta?: boo
   const g = w.guilds.get(i.guild_id)!, c = w.channels.get(i.channel_id)!, all = wire.guild(w, g), people = w.membersOf(g.id);
   return {
     type: 0, code: i.code, guild_id: g.id, expires_at: ends(i), flags: 0, channel: { id: c.id, name: c.name, type: c.type },
-    guild: { id: g.id, name: g.name, splash: null, banner: null, description: all.description, icon: all.icon, features: all.features, verification_level: all.verification_level, vanity_url_code: all.vanity_url_code, nsfw_level: 0, nsfw: false, premium_subscription_count: 0 },
+    guild: { id: g.id, name: g.name, splash: null, banner: null, description: all.description, icon: all.icon, features: all.features, verification_level: all.verification_level, vanity_url_code: all.vanity_url_code, nsfw_level: all.nsfw_level, nsfw: false, premium_subscription_count: 0 },
     ...(w.users.has(i.inviter_id) ? { inviter: wire.user(w.users.get(i.inviter_id)!) } : {}), ...targets(w, i),
     ...(i.role_ids.length ? { roles: i.role_ids.flatMap((id) => { const x = w.roles.get(id); return x ? [{ id, name: x.name, position: x.position, color: x.color, colors: { primary_color: x.color, secondary_color: null, tertiary_color: null }, icon: null, unicode_emoji: null }] : []; }) } : {}),
     ...(more.counts ? { approximate_member_count: people.length, approximate_presence_count: people.filter((m) => w.presence(m.user_id).status !== "offline").length } : {}),
@@ -106,7 +106,7 @@ export function setVanity(w: World, guildId: ID, text: unknown): void {
 // ---- Templates ----
 /** The server with small numbers in place of ids, as Discord does it. */
 function snapshot(w: World, g: Guild) {
-  const s = w.settings(g), roles = w.rolesOf(g.id).filter((r) => !r.bot_id).sort((a, b) => (a.id === g.id ? -1 : b.id === g.id ? 1 : a.position - b.position)), roleNo = new Map(roles.map((r, i) => [r.id, i]));
+  const s = w.settings(g), roles = w.rolesOf(g.id).filter((r) => !isManaged(r)).sort((a, b) => (a.id === g.id ? -1 : b.id === g.id ? 1 : a.position - b.position)), roleNo = new Map(roles.map((r, i) => [r.id, i]));
   const channels = w.channelsOf(g.id).sort((a, b) => Number(b.type === 4) - Number(a.type === 4) || a.position - b.position), no = new Map(channels.map((c, i) => [c.id, i + 1])), ref = (id: ID | null) => (id && no.has(id) ? String(no.get(id)) : null);
   return {
     name: g.name, description: s.description, region: "deprecated", verification_level: s.verification_level, default_message_notifications: s.default_message_notifications, explicit_content_filter: s.explicit_content_filter,

@@ -3,7 +3,7 @@ import { defaultAvatar } from "../files.ts";
 import { newId } from "../ids.ts";
 import { P } from "../permissions.ts";
 import { type C, idOf, json, type Kit, limitOf, none, numberOf, object, type Router, yes } from "../rest.ts";
-import { ApiError, type Guild, type ID, type JoinRequest, type Message } from "../types.ts";
+import { ApiError, type Guild, type ID, type JoinRequest, type Member, type Message } from "../types.ts";
 import * as wire from "../wire.ts";
 import { type Actor, invalidForm, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
 import { createInvite } from "./invites.ts";
@@ -194,6 +194,24 @@ export function community(r: Router, { world: w, me, guildOf }: Kit): void {
     const g = guildOf(c, P.KICK_MEMBERS), status = c.req.query("status"), before = idOf(c, "before"), after = idOf(c, "after");
     const all = [...w.requests.values()].filter((q) => q.guild_id === g.id && (!status || q.status === status) && (!before || BigInt(q.id) < BigInt(before)) && (!after || BigInt(q.id) > BigInt(after))).reverse();
     return json({ total: all.length, guild_join_requests: all.slice(0, limitOf(c, 100, 100)).map((q) => request(w, q)) });
+  });
+  // Discord's app uses the next calls for the server rules. They are not in the public API.
+  const rules = (g: Guild) => ({ version: g.id, enabled: false, description: null, form_fields: [], ...extras(g).rules });
+  r.get("/guilds/:guild/member-verification", (c) => json(rules(guildOf(c))));
+  r.patch("/guilds/:guild/member-verification", (c) => {
+    const g = guildOf(c, P.MANAGE_GUILD), b = object(c.get("body")), old = rules(g);
+    const next = { enabled: b.enabled ?? old.enabled, description: b.description === undefined ? old.description : b.description && str(b.description, "description", 0, 300), form_fields: b.form_fields === undefined ? old.form_fields : list(b.form_fields, "form_fields", 5).map((f, i) => ({
+      field_type: "TERMS", label: str(f.label, `form_fields.${i}.label`, 1, 300), required: true, values: list(f.values, `form_fields.${i}.values`, 16).map((x) => str(x, `form_fields.${i}.values`, 1, 300)) })) };
+    save(w, g, { rules: next });
+    if (!next.enabled) for (const m of w.membersOf(g.id)) if (m.pending) agree(m);
+    return json(rules(w.guilds.get(g.id)!));
+  });
+  const agree = (m: Member) => { w.members.set(`${m.guild_id}:${m.user_id}`, { ...m, pending: false }); w.emitMember(w.member(m.guild_id, m.user_id)!); };
+  r.put("/guilds/:guild/requests/@me", (c) => {
+    const m = w.requireMember(guildOf(c).id, me(c) ?? "");
+    if (!m.pending) throw new ApiError(410, 150009, "This user is already a member.");
+    agree(m);
+    return json({ guild_id: m.guild_id, user_id: m.user_id, application_status: "APPROVED" }, 201);
   });
   r.patch("/guilds/:guild/requests/:request", (c) => {
     const g = guildOf(c, P.KICK_MEMBERS), q = w.requests.get(c.req.param("request")), b = object(c.get("body"));

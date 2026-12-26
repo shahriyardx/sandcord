@@ -5,6 +5,7 @@ import type { World } from "./world.ts";
 import type {
   App, Attachment, AuditEntry, Channel, Command, Emoji, Guild, GuildSettings, ID, InteractionInfo, Member, Message, Overwrite, Poll, Role, Sticker, ThreadMember, User, VoiceState,
 } from "./types.ts";
+import { isManaged } from "./types.ts";
 import { guildSound, soundsOf } from "./features/sounds.ts";
 import { stage } from "./features/stage.ts";
 
@@ -19,8 +20,8 @@ export const selfUser = (u: User) => ({
 });
 
 export const memberOnly = (m: Member) => ({
-  nick: m.nick, avatar: null, banner: null, roles: m.roles, joined_at: m.joined_at, premium_since: null,
-  flags: (m.onboarded ? 2 | 8 : 0) | (m.quarantined ? 128 : 0), pending: false, communication_disabled_until: m.timeout_until,
+  nick: m.nick, avatar: null, banner: null, roles: m.roles, joined_at: m.joined_at, premium_since: m.premium_since ?? null,
+  flags: (m.onboarded ? 2 | 8 : 0) | (m.quarantined ? 128 : 0), pending: !!m.pending, communication_disabled_until: m.timeout_until,
 });
 
 export const member = (w: World, m: Member) => {
@@ -32,8 +33,8 @@ export const role = (r: Role) => ({
   id: r.id, name: r.name, description: null, color: r.color,
   colors: { primary_color: r.color, secondary_color: null, tertiary_color: null },
   hoist: r.hoist, icon: null, unicode_emoji: null, position: r.position, permissions: r.permissions,
-  managed: r.bot_id !== null, mentionable: r.mentionable, flags: 0,
-  ...(r.bot_id ? { tags: { bot_id: r.bot_id } } : r.links ? { tags: { guild_connections: null } } : {}),
+  managed: isManaged(r), mentionable: r.mentionable, flags: 0,
+  ...(r.bot_id ? { tags: { bot_id: r.bot_id } } : r.booster ? { tags: { premium_subscriber: null } } : r.links ? { tags: { guild_connections: null } } : {}),
 });
 
 const overwrite = (o: Overwrite) => ({ id: o.id, type: o.type, allow: o.allow, deny: o.deny });
@@ -96,21 +97,23 @@ export const packSticker = (id: ID) => PACK.stickers.find((s) => s.id === id);
 export const DEFAULT_SETTINGS: GuildSettings = {
   description: null, verification_level: 0, default_message_notifications: 0, explicit_content_filter: 0, afk_channel_id: null,
   afk_timeout: 300, rules_channel_id: null, public_updates_channel_id: null, preferred_locale: "en-US", system_channel_flags: 0,
-  premium_progress_bar_enabled: false,
+  premium_progress_bar_enabled: false, mfa_level: 0, nsfw_level: 0, safety_alerts_channel_id: null,
 };
+
+export const boostTier = (n: number) => (n >= 14 ? 3 : n >= 7 ? 2 : n >= 2 ? 1 : 0);
 
 /** What the server can do. Bots look at this list before they use some calls. */
 const features = (w: World, g: Guild): string[] => {
   const c = g.community ?? {};
-  return [...new Set([...(c.features ?? []), ...(c.features?.includes("COMMUNITY") ? ["NEWS"] : []), ...(g.vanity ? ["VANITY_URL"] : []), ...(c.welcome_screen?.enabled ? ["WELCOME_SCREEN_ENABLED"] : []), ...([...w.rules.values()].some((r) => r.guild_id === g.id) ? ["AUTO_MODERATION"] : [])])];
+  return [...new Set([...(c.features ?? []), ...(c.features?.includes("COMMUNITY") ? ["NEWS"] : []), ...(g.vanity ? ["VANITY_URL"] : []), ...(c.rules?.enabled ? ["MEMBER_VERIFICATION_GATE_ENABLED"] : []), ...(c.welcome_screen?.enabled ? ["WELCOME_SCREEN_ENABLED"] : []), ...([...w.rules.values()].some((r) => r.guild_id === g.id) ? ["AUTO_MODERATION"] : [])])];
 };
 
 export const guild = (w: World, g: Guild) => ({
   id: g.id, name: g.name, icon: g.icon ?? null, home_header: null, splash: null, discovery_splash: null, owner_id: g.owner_id,
-  roles: w.rolesOf(g.id).map(role), emojis: [...w.emojis.values()].filter((e) => e.guild_id === g.id).map((e) => guildEmoji(w, e)), stickers: [...w.stickers.values()].filter((s) => s.guild_id === g.id).map((s) => guildSticker(w, s)), features: features(w, g), mfa_level: 0, application_id: null,
+  roles: w.rolesOf(g.id).map(role), emojis: [...w.emojis.values()].filter((e) => e.guild_id === g.id).map((e) => guildEmoji(w, e)), stickers: [...w.stickers.values()].filter((s) => s.guild_id === g.id).map((s) => guildSticker(w, s)), features: features(w, g), application_id: null,
   system_channel_id: g.system_channel_id, max_members: 500000, max_presences: null, max_video_channel_users: 25,
-  max_stage_video_channel_users: 50, vanity_url_code: g.vanity?.code ?? null, banner: null, premium_tier: 0, premium_subscription_count: 0,
-  safety_alerts_channel_id: null, nsfw_level: 0, nsfw: false, widget_enabled: g.community?.widget?.enabled ?? false, widget_channel_id: g.community?.widget?.channel_id ?? null, region: "deprecated",
+  max_stage_video_channel_users: 50, vanity_url_code: g.vanity?.code ?? null, banner: null, premium_tier: boostTier(w.boosts(g.id)), premium_subscription_count: w.boosts(g.id),
+  nsfw: g.settings?.nsfw_level === 3, widget_enabled: g.community?.widget?.enabled ?? false, widget_channel_id: g.community?.widget?.channel_id ?? null, region: "deprecated",
   incidents_data: g.community?.incidents ? { ...g.community.incidents, dm_spam_detected_at: null, raid_detected_at: null } : null, ...DEFAULT_SETTINGS, ...g.settings,
 });
 

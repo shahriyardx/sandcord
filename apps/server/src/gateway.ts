@@ -48,6 +48,8 @@ type Socket = ServerWebSocket<GatewayData>;
 class Connection {
   session: Session | null = null;
   payloadCompression = false;
+  /** How many payloads came in this minute. */
+  got = { count: 0, end: 0 };
   #stream: zlib.Deflate | zlib.ZstdCompress | null = null;
   #chunks: Buffer[] = [];
   #queue: Promise<void> = Promise.resolve();
@@ -217,6 +219,8 @@ export class Gateway {
     }
   }
   #message(conn: Connection, raw: string | Buffer): void {
+    if (Date.now() > conn.got.end) conn.got = { count: 0, end: Date.now() + 60_000 };
+    if (++conn.got.count > 120 && this.limits.on) return conn.close(4008, "Rate limited.");
     let p: any;
     try { p = parseJson(raw.toString()); } catch { return conn.close(4002, "Decode error."); }
     if (typeof p !== "object" || p === null) return conn.close(4002, "Decode error.");

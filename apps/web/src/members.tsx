@@ -6,6 +6,7 @@ import { P } from "@sandcord/server/src/permissions.ts";
 import { editConnections } from "./apps.tsx";
 import { as, become, control, openDm } from "./api.ts";
 import { appItems } from "./interact.tsx";
+import { agree, boost } from "./safety.tsx";
 import { time } from "./markdown.tsx";
 import { can, colorOf, get, type Guild, guildOf, hex, type Member, type MenuItem, nameOf, type Role, set, toast, topRole, type User, useStore } from "./store.ts";
 import { isVoice, speakerMenu } from "./voice.tsx";
@@ -36,6 +37,8 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
     { label: "Profile", onClick: () => showProfile(user) },
     ...(!user.bot && !self ? [{ label: `Act as ${name}`, onClick: () => become(user.id) }] : []),
     ...(!user.bot ? [{ label: "Set Status", children: [...STATUS.map(([x, label]) => ({ label, ...(m ? { checked: m.status === x } : {}), onClick: () => control("presence", { user_id: user.id, status: x }) })), "-" as const, { label: "Set Activity…", onClick: () => setActivity(user.id) }] }, { label: "New Random Look", onClick: () => control("look", { user_id: user.id }) }] : []),
+    ...(m && guild && !user.bot ? [{ label: "Boost Server", children: [...[1, 2, 7, 14].map((n) => ({ label: n === 1 ? "1 Boost" : `${n} Boosts`, onClick: () => boost(guild, user.id, n) })), ...(m.premium_since ? ["-" as const, { label: "Stop Boosting", danger: true, onClick: () => boost(guild, user.id, 0) }] : [])] }] : []),
+    ...(m?.pending && guild ? [{ label: "Agree to Server Rules", onClick: () => agree(guild, user.id) }] : []),
     ...(guild ? [{ label: "Mention", onClick: () => { dispatchEvent(new CustomEvent("sandcord:insert", { detail: `<@${user.id}>` })); } }] : []),
     ...(!self ? [{ label: "Message", onClick: () => openDm(user.id) }] : []), "-",
     ...appItems(2, user.id),

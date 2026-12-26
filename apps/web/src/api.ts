@@ -11,7 +11,7 @@ async function call(url: string, init: RequestInit = {}): Promise<any> {
     else if (e && typeof e === "object") for (const k of Object.keys(e)) walk(e[k], path ? `${path}.${k}` : k);
   };
   walk(body?.errors, "");
-  throw Object.assign(new Error(details.join("\n") || body?.message || `Error ${r.status}`), { code: body?.code });
+  throw Object.assign(new Error(details.join("\n") || body?.message || `Error ${r.status}`), { code: body?.code, body });
 }
 const failed = (e: unknown) => { toast((e as Error).message, true); throw e; };
 

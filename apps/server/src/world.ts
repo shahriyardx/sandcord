@@ -9,6 +9,7 @@ import { Table, undoable } from "./store.ts";
 import {
   ApiError, type App, type AutomodRule, type Attachment, type AuditEntry, type Ban, type Channel, type Guild, type GuildSettings, type ID, type Member,
   type Message, type Overwrite, type Presence, type Emoji, type Invite, type JoinRequest, type Role, type ScheduledEvent, type SoundboardSound, type Stage, type Sticker, type Template, type ThreadMember, type Upload, type Webhook, type User, type Sku, type Entitlement, type Subscription, type Login, type LinkData, type Lobby, type Activity, type VoiceState, type WorldEvent,
+  isManaged,
 } from "./types.ts";
 import * as wire from "./wire.ts";
 
@@ -199,7 +200,7 @@ export class World {
   /** Finds a role that the actor can give to other people. */
   giveable(actor: Actor, guildId: ID, id: ID): Role {
     const r = this.role(guildId, id);
-    if (r.bot_id || r.id === guildId) throw missingPermissions();
+    if (isManaged(r) || r.id === guildId) throw missingPermissions();
     this.requireAboveRole(actor, r);
     return r;
   }
@@ -314,8 +315,8 @@ export class World {
       return v === null ? null : String(v);
     };
     if (patch.system_channel_id !== undefined) g.system_channel_id = channelOf("system_channel_id");
-    for (const k of ["afk_channel_id", "rules_channel_id", "public_updates_channel_id"]) if (patch[k] !== undefined) set[k] = channelOf(k);
-    for (const [k, max] of [["verification_level", 4], ["default_message_notifications", 1], ["explicit_content_filter", 2], ["afk_timeout", 3600], ["system_channel_flags", 1023]] as const)
+    for (const k of ["afk_channel_id", "rules_channel_id", "public_updates_channel_id", "safety_alerts_channel_id"]) if (patch[k] !== undefined) set[k] = channelOf(k);
+    for (const [k, max] of [["verification_level", 4], ["default_message_notifications", 1], ["explicit_content_filter", 2], ["afk_timeout", 3600], ["nsfw_level", 3], ["system_channel_flags", 1023]] as const)
       if (patch[k] !== undefined) set[k] = int(patch[k] ?? 0, k, 0, max);
     if (patch.description !== undefined) set.description = patch.description === null ? null : str(patch.description, "description", 0, 300);
     if (patch.preferred_locale !== undefined) set.preferred_locale = String(patch.preferred_locale ?? "en-US");
@@ -329,6 +330,37 @@ export class World {
     this.emit({ t: "GUILD_UPDATE", guild_id: id, d: wire.guild(this, g) });
     this.writeAudit(id, actor, 1, id, { changes: [...diff(old, g, ["name", "icon", "owner_id", "system_channel_id"]), ...diff(this.settings(old), set, Object.keys(set))] });
     return g;
+  }
+
+  /** Only the owner can say if moderators need two-factor login. */
+  setMfa(actor: Actor, id: ID, level: unknown): number {
+    const old = this.guild(actor, id), mfa_level = int(level, "level", 0, 1);
+    if (actor !== SYSTEM && actor !== old.owner_id) throw missingPermissions();
+    const g: Guild = { ...old, settings: { ...this.settings(old), mfa_level } };
+    this.guilds.set(id, g);
+    this.emit({ t: "GUILD_UPDATE", guild_id: id, d: wire.guild(this, g) });
+    this.writeAudit(id, actor, 1, id, { changes: diff(this.settings(old), g.settings!, ["mfa_level"]) });
+    return mfa_level;
+  }
+
+  // ---- Boosts ----
+  boosts(id: ID): number { return this.membersOf(id).reduce((n, m) => n + (m.boosts ?? 0), 0); }
+  /** Sets how many boosts a person gives to a server. 0 takes them away. */
+  boost(guildId: ID, userId: ID, count: number): Member {
+    return this.atomic(() => {
+      const g = this.guild(SYSTEM, guildId), old = this.requireMember(guildId, userId), more = int(count, "count", 0, 30) - (old.boosts ?? 0), before = wire.boostTier(this.boosts(guildId));
+      if (this.users.get(userId)!.bot) throw invalidForm("user_id", "BOT_CANNOT_BOOST", "A bot cannot boost a server.");
+      const role = this.rolesOf(guildId).find((r) => r.booster) ?? (count ? this.createRole(guildId, "Server Booster", { color: 0xf47fff, booster: true }) : undefined);
+      const roles = old.roles.filter((r) => r !== role?.id);
+      const m: Member = { ...old, roles: count && role ? [...roles, role.id] : roles, boosts: count, premium_since: count ? old.premium_since ?? new Date().toISOString() : null };
+      this.members.set(`${guildId}:${userId}`, m);
+      this.emitMember(m);
+      const tier = wire.boostTier(this.boosts(guildId)), c = g.system_channel_id && this.channels.get(g.system_channel_id);
+      this.emit({ t: "GUILD_UPDATE", guild_id: guildId, d: wire.guild(this, g) });
+      // Types 9 to 11 say that the server reached a new level.
+      if (more > 0 && c && !(this.settings(g).system_channel_flags & 2)) this.post(c, userId, { type: tier > before ? 8 + tier : 8, content: more > 1 ? String(more) : "" });
+      return m;
+    });
   }
 
   deleteGuild(actor: Actor, id: ID): void { this.atomic(() => this.#deleteGuild(actor, id)); }
@@ -429,7 +461,7 @@ export class World {
   deleteRole(actor: Actor, guildId: ID, id: ID): void {
     this.guild(actor, guildId, P.MANAGE_ROLES);
     const r = this.role(guildId, id);
-    if (id === guildId || r.bot_id) throw new ApiError(400, 50028, "Invalid Role");
+    if (id === guildId || isManaged(r)) throw new ApiError(400, 50028, "Invalid Role");
     this.requireAboveRole(actor, r);
     this.#dropRole(r);
     this.writeAudit(guildId, actor, 32, id, { changes: diff(r, {}, ["name", "color", "hoist", "mentionable", "permissions"]) });
@@ -561,9 +593,9 @@ export class World {
     this.channels.delete(id);
     for (const child of this.channelsOf(c.guild_id)) if (child.parent_id === id) this.saveChannel({ ...child, parent_id: null });
     const g = this.guilds.get(c.guild_id)!, s = this.settings(g);
-    if ([g.system_channel_id, s.afk_channel_id, s.rules_channel_id, s.public_updates_channel_id].includes(id)) {
+    if ([g.system_channel_id, s.afk_channel_id, s.rules_channel_id, s.public_updates_channel_id, s.safety_alerts_channel_id].includes(id)) {
       const drop = (v: ID | null) => (v === id ? null : v);
-      const fixed = { ...g, system_channel_id: drop(g.system_channel_id), settings: { ...s, afk_channel_id: drop(s.afk_channel_id), rules_channel_id: drop(s.rules_channel_id), public_updates_channel_id: drop(s.public_updates_channel_id) } };
+      const fixed = { ...g, system_channel_id: drop(g.system_channel_id), settings: { ...s, afk_channel_id: drop(s.afk_channel_id), rules_channel_id: drop(s.rules_channel_id), public_updates_channel_id: drop(s.public_updates_channel_id), safety_alerts_channel_id: drop(s.safety_alerts_channel_id) } };
       this.guilds.set(g.id, fixed);
       this.emit({ t: "GUILD_UPDATE", guild_id: g.id, d: wire.guild(this, fixed) });
     }
@@ -641,6 +673,7 @@ export class World {
     if (this.bans.has(`${guildId}:${userId}`)) throw new ApiError(403, 40007, "The user is banned from this guild.");
     const m: Member = {
       guild_id: g.id, user_id: userId, nick: null, roles: [], joined_at: new Date().toISOString(), timeout_until: null,
+      ...(!u.bot && !quiet && g.community?.rules?.enabled ? { pending: true } : {}),
     };
     if (u.bot) m.roles.push(this.createRole(guildId, u.username, {
       permissions: (permissions & ALL).toString(), bot_id: userId,
@@ -761,7 +794,7 @@ export class World {
       for (const id of [...next.filter((r) => !m.roles.includes(r)), ...m.roles.filter((r) => !next.includes(r))]) {
         const r = this.role(guildId, id);
         if (id === guildId) throw unknown("Role", 10011);
-        if (r.bot_id) throw missingPermissions();
+        if (isManaged(r)) throw missingPermissions();
         this.requireAboveRole(actor, r);
       }
       m.roles = next;
@@ -918,6 +951,15 @@ export class World {
     });
   }
 
+  /** When each person last wrote or made a thread. A deleted message still counts. It is not saved, so a restart ends the wait. */
+  slowUsed = new Map<string, number>();
+  /** Slow mode counts messages and new threads apart. It never stops a bot. */
+  slowMode(actor: ID, c: Channel, kind: "message" | "thread"): void {
+    if (!c.rate_limit_per_user || this.users.get(actor)?.bot !== false || this.permissions(actor, c.guild_id, c) & P.BYPASS_SLOWMODE) return;
+    const wait = ((this.slowUsed.get(`${kind}:${c.id}:${actor}`) ?? 0) - Date.now()) / 1000 + c.rate_limit_per_user;
+    if (wait > 0) throw new ApiError(429, 20016, "This action cannot be performed due to slowmode rate limit.", undefined, { retry_after: Math.ceil(wait * 1000) / 1000, global: false });
+  }
+
   /** `id` is set for the first message of a forum post, which has the id of its thread. */
   createMessage(author: ID, channelId: ID, body: NewMessage, uploads: Upload[] = [], id?: ID): Message {
     const c = this.channel(author, channelId, P.SEND_MESSAGES), perms = this.permissions(author, c.guild_id, c);
@@ -936,11 +978,7 @@ export class World {
       throw new ApiError(400, 50006, "Cannot send an empty message");
     if (uploads.length && !(perms & P.ATTACH_FILES)) throw missingPermissions();
     if (parts.embeds.length && !(perms & P.EMBED_LINKS)) throw missingPermissions();
-    if (c.rate_limit_per_user && !(perms & (P.MANAGE_MESSAGES | P.MANAGE_CHANNELS | P.BYPASS_SLOWMODE))) {
-      const last = [...this.messages.values()].findLast((m) => m.channel_id === c.id && m.author_id === author && m.type !== 7);
-      const wait = last ? Date.parse(last.timestamp) / 1000 + c.rate_limit_per_user - Date.now() / 1000 : 0;
-      if (wait > 0) throw new ApiError(429, 20016, "This action cannot be performed due to slowmode rate limit.", undefined, { retry_after: Math.ceil(wait * 1000) / 1000, global: false });
-    }
+    this.slowMode(author, c, "message");
 
     let replyTo: ID | null = !forward && body.message_reference?.message_id ? String(body.message_reference.message_id) : null;
     const target = replyTo ? this.messages.get(replyTo) : undefined;
@@ -960,6 +998,7 @@ export class World {
       ...parts, ...mentions, attachments, reply_to: replyTo, type: replyTo ? 19 : 0, tts: body.tts === true && !!(perms & P.SEND_TTS_MESSAGES),
       flags: (Number(body.flags) || 0) & MAY_SET | (forward ? 16384 : 0), ...(poll ? { poll } : {}), ...(sticker_ids ? { sticker_ids } : {}), ...forward, ...(id ? { id } : {}),
     }, body.nonce);
+    this.slowUsed.set(`message:${c.id}:${author}`, Date.now());
     after?.(m);
     return m;
   }

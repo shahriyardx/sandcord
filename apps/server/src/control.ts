@@ -79,6 +79,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     const userId = b.user_id ?? world.createUser(username, { ...look, ...(b.id ? { id: String(b.id) } : {}) }).id;
     return wire.member(world, b.invite ? useInvite(world, String(b.invite), userId) : world.join(b.guild_id, userId));
   });
+  post("/boost", (b) => wire.member(world, world.boost(id(b, "guild_id"), id(b, "user_id"), b.count ?? 1)));
   post("/leave", (b) => world.leave(id(b, "guild_id"), id(b, "user_id")));
   post("/kick", (b) => world.kick(SYSTEM, id(b, "guild_id"), id(b, "user_id")));
   post("/ban", (b) => world.ban(SYSTEM, id(b, "guild_id"), id(b, "user_id")));

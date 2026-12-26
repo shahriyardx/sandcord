@@ -8,6 +8,7 @@ import { as, control, useLoad } from "./api.ts";
 import { EmojiImg, emojiText, inviteLink, newInvite, parseEmoji, StickerImg } from "./extras.tsx";
 import { time } from "./markdown.tsx";
 import { copy } from "./members.tsx";
+import { flip, PauseInvites } from "./safety.tsx";
 import { type Channel, get, type Guild, isText, nameOf, type Sound, toast } from "./store.ts";
 import { ask, Avatar, avatarUrl, confirm, type Field } from "./ui.tsx";
 
@@ -23,7 +24,7 @@ const Act = ({ onClick, children, red }: { onClick: () => void; children: ReactN
 export function Emojis({ g }: { g: Guild }) {
   const base = `/guilds/${g.id}/emojis`;
   return <>
-    <p>Use an emoji in a message as :name:. A bot sees it as &lt;:name:id&gt;.</p>
+    <p>Add up to 50 emoji that stand still and 50 that move. {50 - g.emojis.filter((e) => !e.animated).length} and {50 - g.emojis.filter((e) => e.animated).length} slots are free. Use an emoji in a message as :name:. A bot sees it as &lt;:name:id&gt;.</p>
     <Button onClick={() => ask("Add emoji", [{ name: "name", label: "Name", required: true, max: 32, hint: "Letters, numbers and _" }, { name: "image", label: "Picture, 256 KB or less", type: "file" }, { name: "roles", label: "Only for these roles", type: "multi", options: roles(g) }], "Add", (v) => as("POST", base, { ...v, roles: v.roles || [] }))}><Plus size={16} /> Add emoji</Button>
     <div className="people">{g.emojis.map((e) => <Item key={e.id} icon={<EmojiImg e={e} size={32} />} title={`:${e.name}:`} note={e.animated ? "moves" : undefined}>
       <Act onClick={() => copy(`<${e.animated ? "a" : ""}:${e.name}:${e.id}>`)}>Copy for bot</Act><Act onClick={() => ask("Rename", [{ name: "name", label: "Name", required: true, value: e.name, max: 32 }], "Save", (v) => as("PATCH", `${base}/${e.id}`, v))}>Rename</Act><Act red onClick={() => quiet(as("DELETE", `${base}/${e.id}`))}>Delete</Act></Item>)}</div>
@@ -81,7 +82,7 @@ export function Invites({ g, channel }: { g: Guild; channel?: Channel }) {
     <div className="people">{list?.map((i) => <Item key={i.code} title={i.code} note={`#${i.channel?.name} • ${i.uses}${i.max_uses ? ` of ${i.max_uses}` : ""} uses • by ${i.inviter?.username ?? "?"} • ${i.expires_at ? `stops ${time(Date.parse(i.expires_at), "R")}` : "never stops"}${i.temporary ? " • temporary" : ""}`}>
       <Act onClick={() => copy(inviteLink(i.code))}>Copy link</Act><Act onClick={() => ask("Someone uses this invite", [{ name: "username", label: "Name", placeholder: "Leave empty for a random name", max: 32 }], "Join", (v) => control("join", { invite: i.code, username: v.username || undefined }))}>Someone uses it</Act><Act red onClick={() => quiet(as("DELETE", `/invites/${i.code}`))}>Delete</Act></Item>)}</div>
     {list && !list.length && <p>There are no invites.</p>}
-    {!channel && <><h3 className="label">Own link of the server</h3><Item title={vanity?.code ? inviteLink(vanity.code) : "None"} note={vanity?.code ? `${vanity.uses} uses` : "Discord calls this a vanity URL."}><Act onClick={() => ask("Own link", [{ name: "code", label: "Word", value: vanity?.code ?? "", placeholder: "Leave empty to remove it", max: 25 }], "Save", (v) => control("vanity", { guild_id: g.id, code: v.code || null }).then(again))}>Change</Act></Item></>}</>;
+    {!channel && <><PauseInvites g={g} /><h3 className="label">Own link of the server</h3><Item title={vanity?.code ? inviteLink(vanity.code) : "None"} note={vanity?.code ? `${vanity.uses} uses` : "Discord calls this a vanity URL."}><Act onClick={() => ask("Own link", [{ name: "code", label: "Word", value: vanity?.code ?? "", placeholder: "Leave empty to remove it", max: 25 }], "Save", (v) => control("vanity", { guild_id: g.id, code: v.code || null }).then(again))}>Change</Act></Item></>}</>;
 }
 
 // ---- Automod ----
@@ -112,22 +113,20 @@ export function Automod({ g }: { g: Guild }) {
     {list && !list.length && <p>There are no rules.</p>}</>;
 }
 
-// ---- Community, welcome screen, widget, safety ----
+// ---- Community, welcome screen ----
+const LANGUAGES: [string, string][] = [["en-US", "English, US"], ["en-GB", "English, UK"], ["bg", "Bulgarian"], ["zh-CN", "Chinese, China"], ["zh-TW", "Chinese, Taiwan"], ["hr", "Croatian"], ["cs", "Czech"], ["da", "Danish"], ["nl", "Dutch"], ["fi", "Finnish"], ["fr", "French"], ["de", "German"], ["el", "Greek"], ["hi", "Hindi"], ["hu", "Hungarian"], ["id", "Indonesian"], ["it", "Italian"], ["ja", "Japanese"], ["ko", "Korean"], ["lt", "Lithuanian"], ["no", "Norwegian"], ["pl", "Polish"], ["pt-BR", "Portuguese, Brazil"], ["ro", "Romanian"], ["ru", "Russian"], ["es-ES", "Spanish"], ["es-419", "Spanish, Latin America"], ["sv-SE", "Swedish"], ["th", "Thai"], ["tr", "Turkish"], ["uk", "Ukrainian"], ["vi", "Vietnamese"]];
 export function Community({ g }: { g: Guild }) {
-  const base = `/guilds/${g.id}`, on = (f: string) => g.features.includes(f), SWITCH = ["COMMUNITY", "INVITES_DISABLED", "DISCOVERABLE", "RAID_ALERTS_DISABLED"], flip = (f: string, more = {}) => as("PATCH", base, { ...more, features: SWITCH.filter((x) => (x === f ? !on(x) : on(x))) });
-  const [welcome] = useLoad<any>(`${base}/welcome-screen`, /^GUILD_UPDATE/, { description: null, welcome_channels: [] }), [widget] = useLoad<any>(`${base}/widget`, /^GUILD_UPDATE/), now = (g as any).incidents_data, paused = (x?: string | null) => !!x && Date.parse(x) > Date.now();
-  const save = (b: object) => quiet(as("PATCH", `${base}/welcome-screen`, b)), rooms = texts(g), pause = (key: string, off: boolean) => quiet(as("PUT", `${base}/incident-actions`, { [key]: off ? null : new Date(Date.now() + 3600_000).toISOString() }));
+  const base = `/guilds/${g.id}`, on = (f: string) => g.features.includes(f);
+  const [welcome] = useLoad<any>(`${base}/welcome-screen`, /^GUILD_UPDATE/, { description: null, welcome_channels: [] });
+  const save = (b: object) => quiet(as("PATCH", `${base}/welcome-screen`, b)), rooms = texts(g);
   return <>
-    <fieldset><legend>Community</legend><Toggle on={on("COMMUNITY")} onChange={() => on("COMMUNITY") ? quiet(flip("COMMUNITY")) : ask("Turn on Community", [{ name: "rules_channel_id", label: "Rules channel", type: "select", value: g.rules_channel_id ?? rooms[0]?.[0], options: rooms }, { name: "public_updates_channel_id", label: "News for moderators", type: "select", value: g.public_updates_channel_id ?? rooms[0]?.[0], options: rooms }], "Turn on", (v) => flip("COMMUNITY", v))}>This is a Community server<small>Bots see COMMUNITY in the list of features.</small></Toggle></fieldset>
+    <fieldset><legend>Community</legend><Toggle on={on("COMMUNITY")} onChange={() => on("COMMUNITY") ? quiet(flip(g, "COMMUNITY")) : ask("Turn on Community", [{ name: "rules_channel_id", label: "Rules channel", type: "select", value: g.rules_channel_id ?? rooms[0]?.[0], options: rooms }, { name: "public_updates_channel_id", label: "News for moderators", type: "select", value: g.public_updates_channel_id ?? rooms[0]?.[0], options: rooms }], "Turn on", (v) => flip(g, "COMMUNITY", v))}>This is a Community server<small>Bots see COMMUNITY in the list of features.</small></Toggle></fieldset>
     <fieldset><legend>Welcome screen</legend><Toggle on={on("WELCOME_SCREEN_ENABLED")} onChange={() => save({ enabled: !on("WELCOME_SCREEN_ENABLED") })}>Show it to new members</Toggle>
       <Item title={welcome?.description || "No text yet"}><Act onClick={() => ask("Welcome text", [{ name: "description", label: "Text", max: 140, value: welcome?.description ?? "" }], "Save", async (v) => save({ description: v.description || null }))}>Change</Act></Item>
       {welcome?.welcome_channels.map((c: any) => <Item key={c.channel_id} icon={<EmojiImg e={{ id: c.emoji_id, name: c.emoji_name }} />} title={c.description} note={`#${g.channels.find((x) => x.id === c.channel_id)?.name}`}><Act red onClick={() => save({ welcome_channels: welcome.welcome_channels.filter((x: any) => x !== c) })}>Remove</Act></Item>)}
       {(welcome?.welcome_channels.length ?? 0) < 5 && <Act onClick={() => ask("Add a channel", [{ name: "channel_id", label: "Channel", type: "select", value: rooms[0]?.[0], options: rooms }, { name: "description", label: "What people do there", required: true, max: 50 }, { name: "emoji", label: "Emoji", value: "👋" }], "Add", async ({ emoji, ...v }) => { const e = parseEmoji(emoji); save({ welcome_channels: [...(welcome?.welcome_channels ?? []), { ...v, emoji_id: e?.id ?? null, emoji_name: e?.name ?? null }] }); })}>Add a channel</Act>}</fieldset>
-    <fieldset><legend>Widget</legend><Toggle on={!!widget?.enabled} onChange={() => quiet(as("PATCH", `${base}/widget`, { enabled: !widget?.enabled }))}>Everyone can read a small card about this server<small>For websites. No login is needed.</small></Toggle>
-      <div className="field"><b>Invite channel</b><Choice label="Invite channel" value={widget?.channel_id ?? ""} onChange={(v) => quiet(as("PATCH", `${base}/widget`, { channel_id: v || null }))} list={options([["", "No invite"], ...rooms])} /></div>
-      {widget?.enabled && <Act onClick={() => copy(`${location.origin}/api/v10/guilds/${g.id}/widget.json`)}>Copy address</Act>}</fieldset>
-    <fieldset><legend>Safety</legend><Toggle on={on("INVITES_DISABLED")} onChange={() => quiet(flip("INVITES_DISABLED"))}>Stop all invites</Toggle>
-      {([["invites_disabled_until", "Stop invites for one hour"], ["dms_disabled_until", "Stop private messages between members for one hour"]] as const).map(([key, label]) => <Toggle key={key} on={paused(now?.[key])} onChange={() => pause(key, paused(now?.[key]))}>{label}</Toggle>)}</fieldset></>;
+    <fieldset><legend>Settings</legend>{([["rules_channel_id", "Rules or Guidelines Channel"], ["public_updates_channel_id", "Community Updates Channel"]] as const).map(([key, label]) => <div key={key} className="field"><b>{label}</b><Choice label={label} value={g[key] ?? ""} onChange={(v) => quiet(as("PATCH", base, { [key]: v || null }))} list={options([...(on("COMMUNITY") ? [] : [["", "None"] as [string, string]]), ...rooms])} /></div>)}
+      <div className="field"><b>Server Primary Language</b><Choice label="Server Primary Language" value={g.preferred_locale} onChange={(v) => quiet(as("PATCH", base, { preferred_locale: v }))} list={options(LANGUAGES)} /><small>Bots read this as preferred_locale.</small></div></fieldset></>;
 }
 
 // ---- Onboarding ----
@@ -181,7 +180,7 @@ export function ForumTags({ c }: { c: Channel }) {
 export function moreTabs(g: Guild, may: (p: bigint) => boolean): [string, () => ReactNode][] {
   const all: [bigint, string, (p: { g: Guild }) => ReactNode][] = [
     [P.CREATE_GUILD_EXPRESSIONS, "Emoji", Emojis], [P.CREATE_GUILD_EXPRESSIONS, "Stickers", Stickers], [P.CREATE_GUILD_EXPRESSIONS, "Soundboard", Sounds], [P.MANAGE_GUILD, "Integrations", Integrations], [P.MANAGE_GUILD, "Invites", Invites], [P.MANAGE_GUILD, "AutoMod", Automod],
-    [P.MANAGE_GUILD, "Community", Community], [P.MANAGE_GUILD | P.MANAGE_ROLES, "Onboarding", Onboarding], [P.MANAGE_GUILD, "Template", Templates], [P.KICK_MEMBERS, "Requests to join", Requests],
+    [P.MANAGE_GUILD, "Community", Community], [P.MANAGE_GUILD | P.MANAGE_ROLES, "Onboarding", Onboarding], [P.MANAGE_GUILD, "Server Template", Templates], [P.KICK_MEMBERS, "Requests to Join", Requests],
   ];
   return all.filter(([p, name]) => may(p) || (/Emoji|Stickers|Soundboard/.test(name) && may(P.MANAGE_GUILD_EXPRESSIONS))).map(([, name, Tab]) => [name, () => <Tab g={g} />]);
 }

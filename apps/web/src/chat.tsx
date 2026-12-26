@@ -1,9 +1,10 @@
-import { AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Trash2, UserPlus, Users, Volume2, X, BellOff, Clock, Grid, Link2, Poll as PollIcon, Sticker as StickerIcon, Upload } from "./icons.tsx";
+import { AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Sparkle, Trash2, UserPlus, Users, Volume2, X, BellOff, Clock, Grid, Link2, Poll as PollIcon, Sticker as StickerIcon, Upload } from "./icons.tsx";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, jumpTo, linkTo, loadOlder, openChannel } from "./api.ts";
 import { EMOJI, PARTS, recent, used } from "./emoji.ts";
 import { allEmoji, emojiKey, EmojiImg, forward, Forwarded, INVITE, InviteCard, newPoll, Poll, showPeople, StickerImg, withOwnEmoji } from "./extras.tsx";
+import { RulesGate } from "./safety.tsx";
 import { appItems, CommandBar, Components, dismiss, type Slash, slashes } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy, memberMenu, MemberList, showProfile } from "./members.tsx";
@@ -138,9 +139,10 @@ function Row({ m: loaded, first, guild, channel, still = false }: { m: Message; 
     <article className="message system" onContextMenu={menu}><BarChart3 size={18} /><p>The poll of {who} <b>{f.poll_question_text}</b> has closed. {f.victor_answer_text ? <>Winner: <b>{f.victor_answer_text}</b> ({f.victor_answer_votes} of {f.total_votes} votes).</> : "There is no winner."} <time>{when(m.timestamp)}</time></p></article>); }
   if (system) return (
     <article className="message system" onContextMenu={menu}>
-      {m.type === 7 ? <UserPlus size={18} color="#23a55a" /> : m.type === 18 ? <MessagesSquare size={18} /> : [27, 28, 29, 31].includes(m.type) ? <Radio size={18} color="#23a55a" /> : m.type === 6 ? <Pin size={18} /> : <Bell size={18} />}
+      {m.type === 7 ? <UserPlus size={18} color="#23a55a" /> : m.type === 18 ? <MessagesSquare size={18} /> : m.type >= 8 && m.type <= 11 ? <Sparkle size={18} color="#f47fff" /> : [27, 28, 29, 31].includes(m.type) ? <Radio size={18} color="#23a55a" /> : m.type === 6 ? <Pin size={18} /> : <Bell size={18} />}
       <p>{m.type === 7 ? (() => { const [a, b] = JOINED[Number(BigInt(m.id) >> 22n) % JOINED.length]!.split("%s"); return <>{a}<button className="name" {...person}>{nameOf(m.author, guild)}</button>{b}</>; })()
         : m.type === 6 ? <>{who} pinned a message to this channel.</> : m.type === 18 ? <>{who} started a thread: {guild?.threads.some((t) => t.id === m.message_reference?.channel_id) ? place(m.message_reference?.channel_id) : <b>{m.content}</b>}</>
+        : m.type >= 8 && m.type <= 11 ? <>{who} just boosted the server{m.content && <> <b>{m.content}</b> times</>}!{m.type > 8 && <> {guild?.name} has achieved <b>Level {m.type - 8}!</b></>}</>
         : m.type === 12 ? <>{who} added <b>{m.content}</b> to this channel. Its news will show here.</>
         : m.type === 27 ? <>{who} started the stage <b>{m.content}</b>.</> : m.type === 28 ? <>{who} ended the stage <b>{m.content}</b>.</> : m.type === 29 ? <>{who} is now a speaker.</> : m.type === 31 ? <>{who} changed the stage topic: <b>{m.content}</b></> : m.content} <time>{when(m.timestamp)}</time></p>
       <Reactions m={m} react={react} />
@@ -294,10 +296,12 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   useEffect(() => { const put = (e: Event) => { setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${(e as CustomEvent<string>).detail} `); setTimeout(() => area.current?.focus(), 50); }; addEventListener("sandcord:insert", put); return () => removeEventListener("sandcord:insert", put); }, []);
   const muted = guild?.members.find((m) => m.user.id === s.me)?.communication_disabled_until, timedOut = !!muted && Date.parse(muted) > Date.now();
   if (channel.thread_metadata?.locked && !(BigInt(channel.permissions) & P.MANAGE_THREADS)) return <div className="composer off">This thread is locked.</div>;
+  if (guild?.members.find((m) => m.user.id === s.me)?.pending) return <RulesGate g={guild} />;
   if (guild && !(BigInt(channel.permissions) & P.SEND_MESSAGES)) return <div className="composer off">{timedOut ? `You are in timeout. It ends ${time(Date.parse(muted!), "R")}.` : "You do not have permission to send messages in this channel."}</div>;
 
   const insert = (value: string, from: number, to: number) => { setText(text.slice(0, from) + value + text.slice(to)); setTimeout(() => { area.current?.focus(); area.current?.setSelectionRange(from + value.length, from + value.length); setCaret(from + value.length); }); };
   const take = (h: Hint) => h.slash ? (setSlash(h.slash), setText("")) : insert(`${h.text} `, caret - word!.length, caret);
+  const wait = (seconds: number) => set({ slow: { ...get().slow, [`${s.me}:${channel.id}`]: Date.now() + seconds * 1000 } });
   const send = async () => {
     if (!text.trim() && !files.length) return;
     const before = { text, files, reply: get().reply };
@@ -307,7 +311,8 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
         content: withOwnEmoji(before.text.trim()), ...(before.reply ? { message_reference: { message_id: before.reply.id }, allowed_mentions: { parse: ["users", "roles", "everyone"], replied_user: ping } } : {}),
       }, { files: before.files, self: true });
       typed.current = 0;
-    } catch { drafts.set(key, before); setText(before.text); setFiles(before.files); set({ reply: before.reply }); }
+      if (channel.rate_limit_per_user && !can(channel.permissions, P.BYPASS_SLOWMODE)) wait(channel.rate_limit_per_user);
+    } catch (e) { if ((e as any).body?.code === 20016) wait((e as any).body.retry_after); drafts.set(key, before); setText(before.text); setFiles(before.files); set({ reply: before.reply }); }
   };
   const keys = (e: KeyboardEvent) => {
     if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setPick((pick + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length); return; }
@@ -321,7 +326,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
     if (v && Date.now() - typed.current > 8000) { typed.current = Date.now(); void as("POST", `/channels/${channel.id}/typing`, undefined, { self: true, quiet: true }).catch(() => {}); }
   };
   const add = (more: Iterable<File>) => setFiles([...files, ...more].slice(0, 10));
-  if (slash) return <div className="composer"><CommandBar slash={slash} close={() => { setSlash(null); setTimeout(() => area.current?.focus()); }} /><Typing guild={guild} /></div>;
+  if (slash) return <div className="composer"><CommandBar slash={slash} close={() => { setSlash(null); setTimeout(() => area.current?.focus()); }} /><Typing guild={guild} channel={channel} /></div>;
   return (
     <div className="composer" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files); }}>
       {list.length > 0 && <ul className="hints" role="listbox">{list.map((h, i) => <li key={h.text} role="option" aria-selected={i === pick} onMouseEnter={() => setPick(i)} onMouseDown={(e) => { e.preventDefault(); take(h); }}>{h.label}{h.note && <small>{h.note}</small>}</li>)}</ul>}
@@ -336,14 +341,17 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
       </div>
       {picker && <EmojiPicker key={picker.tab} at={picker} first={picker.tab} close={() => setPicker(null)} pick={(x, own) => { setPicker(null); if (!own) used(x); insert(own ? `<${own.animated ? "a" : ""}:${x}>` : x, caret, caret); }}
         sticker={(x) => { setPicker(null); void as("POST", `/channels/${channel.id}/messages`, { sticker_ids: [x.id] }, { self: true }).catch(() => {}); }} />}
-      <Typing guild={guild} />
+      <Typing guild={guild} channel={channel} />
     </div>
   );
 }
 
-function Typing({ guild }: { guild?: Guild }) {
+const clock = (n: number) => `${n >= 3600 ? `${Math.floor(n / 3600)}:` : ""}${String(Math.floor(n % 3600 / 60)).padStart(n >= 3600 ? 2 : 1, "0")}:${String(n % 60).padStart(2, "0")}`;
+/** The words under the message box while slow mode is on. */
+export const SlowNote = ({ seconds, free, left }: { seconds: number; free: boolean; left: number }) => <span className="slow" title={free ? "You can skip slow mode." : `Members can send one message every ${clock(seconds)}.`}>{!free && left > 0 ? clock(Math.ceil(left)) : `Slowmode is enabled${free ? ", but you are immune" : ""}.`} <Clock size={14} /></span>;
+function Typing({ guild, channel }: { guild?: Guild; channel: Channel }) {
   const s = useStore(), [, tick] = useState(0);
   useEffect(() => { const t = setInterval(() => tick((n) => n + 1), 1000); return () => clearInterval(t); }, []);
   const names = Object.entries(s.typing).filter(([, end]) => end > Date.now()).map(([id]) => s.server!.users.find((u) => u.id === id)).filter((u) => !!u).map((u) => nameOf(u, guild));
-  return <p className="typing" aria-live="polite">{names.length > 0 && <><i /><i /><i /> <b>{names.length > 3 ? "Several people" : names.join(", ")}</b> {names.length === 1 ? "is" : "are"} typing…</>}</p>;
+  return <p className="typing" aria-live="polite">{names.length > 0 && <><i /><i /><i /> <b>{names.length > 3 ? "Several people" : names.join(", ")}</b> {names.length === 1 ? "is" : "are"} typing…</>}{!!channel.rate_limit_per_user && <SlowNote seconds={channel.rate_limit_per_user} free={can(channel.permissions, P.BYPASS_SLOWMODE)} left={((s.slow[`${s.me}:${channel.id}`] ?? 0) - Date.now()) / 1000} />}</p>;
 }

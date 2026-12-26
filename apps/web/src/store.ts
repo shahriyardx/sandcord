@@ -2,7 +2,7 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import { toast as note } from "sonner";
 
 export interface User { id: string; username: string; global_name: string | null; avatar: string | null; bot: boolean; dms_open?: boolean; connections?: { type: string; name: string }[] }
-export interface Member { user: User; nick: string | null; roles: string[]; joined_at: string; communication_disabled_until: string | null; status: string; activities: { name: string; type: number; state?: string }[]; mute: boolean; deaf: boolean }
+export interface Member { user: User; nick: string | null; roles: string[]; joined_at: string; communication_disabled_until: string | null; status: string; activities: { name: string; type: number; state?: string }[]; mute: boolean; deaf: boolean; pending: boolean; premium_since: string | null }
 export interface Role { id: string; name: string; color: number; hoist: boolean; mentionable: boolean; permissions: string; position: number; managed: boolean; links?: { app_id: string; rules: { key: string; value: number }[] } }
 export interface Overwrite { id: string; type: 0 | 1; allow: string; deny: string }
 export interface Emoji { id: string; name: string; animated: boolean }
@@ -22,6 +22,8 @@ export interface Guild {
   id: string; name: string; icon: string | null; owner_id: string; permissions: string; description: string | null; system_channel_id: string | null; system_channel_flags: number;
   verification_level: number; afk_channel_id: string | null; roles: Role[]; channels: Channel[]; threads: Channel[]; members: Member[]; voice_states: Voice[]; emojis: Emoji[]; stickers: Sticker[]; features: string[]; stage_instances: { channel_id: string; topic: string }[]; soundboard_sounds: Sound[];
   rules_channel_id: string | null; public_updates_channel_id: string | null; explicit_content_filter: number; vanity_url_code: string | null;
+  default_message_notifications: number; afk_timeout: number; preferred_locale: string; premium_progress_bar_enabled: boolean; premium_tier: number; premium_subscription_count: number; mfa_level: number; nsfw_level: number;
+  safety_alerts_channel_id: string | null; incidents_data: { invites_disabled_until: string | null; dms_disabled_until: string | null } | null;
 }
 export interface View { me: User; presence: { status: string; activities: any[] }; guilds: Guild[]; dms: Channel[] }
 export interface Message {
@@ -41,6 +43,7 @@ export interface State {
   commands: Command[]; typing: Record<string, number>; unread: Record<string, number>; reply: Message | null; editing: string | null; power: boolean; connected: boolean; showMembers: boolean;
   /** The people that make sound now. */ speaking: Record<string, true>; /** What we send to the voice channel. */ talking: "microphone" | "tone" | null;
   /** Muted channels, categories and servers, as "person:id". The value is when it ends, or 0. Only this page knows them: a bot does not see it on real Discord either. */ muted: Record<string, number>; hideMuted: boolean;
+  /** When slow mode lets a person write again, as "person:channel". */ slow: Record<string, number>;
   /** The voice channel that is open in the middle. */ room: string | null;
   menu: { x: number; y: number; items: MenuItem[] } | null; /** `question` is a small window above `modal`. */ modal: React.ReactNode; question: React.ReactNode;
 }
@@ -51,7 +54,7 @@ const keep = (key: string, value: string) => { try { localStorage.setItem(`sandc
 /** The address holds what is open, as on Discord: /channels/server/channel. */
 const [, atGuild, atChannel] = /^\/channels\/(@me|\d+)(?:\/(\d+))?/.exec(globalThis.location?.pathname ?? "") ?? [];
 let state: State = {
-  server: null, view: null, me: saved("me"), guildId: atGuild ? atGuild.replace("@me", "home") : saved("guild") ?? "", channelId: atChannel ?? saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, reply: null, editing: null,
+  server: null, view: null, me: saved("me"), guildId: atGuild ? atGuild.replace("@me", "home") : saved("guild") ?? "", channelId: atChannel ?? saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, slow: {}, reply: null, editing: null,
   power: false, connected: false, showMembers: !(globalThis.innerWidth <= 1000), speaking: {}, talking: null, muted: Object.fromEntries((saved("muted") ?? "").split(" ").filter(Boolean).map((k) => { const [id, end] = k.split("="); return [id!, Number(end) || 0]; })), hideMuted: saved("hideMuted") === "true", room: null, menu: null, modal: null, question: null,
 };
 const listeners = new Set<() => void>();

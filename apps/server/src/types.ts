@@ -59,16 +59,19 @@ export interface GuildSettings {
   description: string | null; verification_level: number; default_message_notifications: number; explicit_content_filter: number;
   afk_channel_id: ID | null; afk_timeout: number; rules_channel_id: ID | null; public_updates_channel_id: ID | null;
   preferred_locale: string; system_channel_flags: number; premium_progress_bar_enabled: boolean;
+  mfa_level: number; nsfw_level: number; safety_alerts_channel_id: ID | null;
 }
 export interface Guild { id: ID; name: string; owner_id: ID; system_channel_id: ID | null; icon?: string | null; settings?: Partial<GuildSettings>;
   /** The short address of the server. */
   vanity?: { code: string; uses: number };
   /** Settings that few servers use, in Discord's own format. */
-  community?: { features?: string[]; welcome_screen?: any; onboarding?: any; widget?: { enabled: boolean; channel_id: ID | null }; incidents?: { invites_disabled_until: string | null; dms_disabled_until: string | null }; home?: any };
+  community?: { rules?: { enabled: boolean; description: string | null; form_fields: any[] }; features?: string[]; welcome_screen?: any; onboarding?: any; widget?: { enabled: boolean; channel_id: ID | null }; incidents?: { invites_disabled_until: string | null; dms_disabled_until: string | null }; home?: any };
 }
 export interface Role {
   id: ID; guild_id: ID; name: string; color: number; hoist: boolean; mentionable: boolean;
   permissions: string; position: number; bot_id: ID | null; links?: RoleLink;
+  /** The role of all people who boost the server. */
+  booster?: boolean;
 }
 export interface Overwrite { id: ID; type: 0 | 1; allow: string; deny: string }
 /** Types: 0 text, 1 direct message, 2 voice, 4 category, 5 announcement, 10 to 12 threads, 13 stage, 15 forum, 16 media. */
@@ -118,10 +121,15 @@ export interface Poll {
 }
 
 export interface GuildChannel extends Channel { guild_id: ID }
+/** Discord controls these roles. People cannot give, take or delete them. */
+export const isManaged = (r: Role): boolean => r.bot_id !== null || !!r.booster;
 export interface Member {
   guild_id: ID; user_id: ID; nick: string | null; roles: ID[]; joined_at: string; timeout_until: string | null;
   /** Automod stopped this person because of the name. */
   quarantined?: boolean; onboarded?: boolean;
+  /** This person has not agreed to the server rules yet. */
+  pending?: boolean;
+  premium_since?: string | null; boosts?: number;
 }
 export interface Ban { guild_id: ID; user_id: ID; reason: string | null }
 export interface Attachment {

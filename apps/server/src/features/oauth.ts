@@ -4,7 +4,7 @@ import { newId } from "../ids.ts";
 import { P } from "../permissions.ts";
 import { PROVIDERS } from "../providers.ts";
 import { type C, json, type Kit, list, object, type Router } from "../rest.ts";
-import { ApiError, type App, type ID, type Login, type RoleLink } from "../types.ts";
+import { ApiError, type App, type ID, type Login, type RoleLink, isManaged } from "../types.ts";
 import * as wire from "../wire.ts";
 import { invalidForm, str, SYSTEM, unknown, type World } from "../world.ts";
 import { createWebhook, webhook } from "./webhooks.ts";
@@ -160,7 +160,7 @@ export function syncLinks(w: World, userId: ID): void {
 }
 export function setRoleLinks(w: World, b: Fields) {
   const r = w.roles.get(String(b.role_id)), app = b.app_id ? w.apps.get(String(b.app_id)) : null;
-  if (!r || r.guild_id !== b.guild_id || r.bot_id || r.id === r.guild_id) throw unknown("Role", 10011);
+  if (!r || r.guild_id !== b.guild_id || isManaged(r) || r.id === r.guild_id) throw unknown("Role", 10011);
   if (app === undefined) throw unknown("Application", 10002);
   const rules = (Array.isArray(b.rules) ? b.rules : []).map((x: Fields) => {
     if (!app?.role_metadata?.some((m) => m.key === x?.key)) throw bad("rules", `Unknown key "${x?.key}".`);
