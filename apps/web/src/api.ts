@@ -141,7 +141,12 @@ export function useLoad<T = any>(path: string | null, on?: RegExp, fallback: T |
   return [value, again];
 }
 
-let line: WebSocket | null = null;
+let line: WebSocket | null = null, version: string | null = null;
+/** After an update of sandcord, this tab still runs the old page. It loads the new one, but never throws away what a person writes. */
+function newPage(): void {
+  const writing = document.querySelector("[role=dialog], .command") || document.querySelector(".composer .rich")?.textContent;
+  if (writing) toast("sandcord has a new version. Reload this page when you are ready."); else location.reload();
+}
 export const sendLive = (message: object) => { if (line?.readyState === WebSocket.OPEN) line.send(JSON.stringify(message)); };
 export function connectLive(): void {
   const ws = line = new WebSocket(`${location.origin.replace(/^http/, "ws")}/sandcord/live`);
@@ -153,6 +158,7 @@ export function connectLive(): void {
   ws.onclose = () => { set({ connected: false }); setTimeout(connectLive, 1000); };
   ws.onmessage = (raw) => {
     const e = JSON.parse(raw.data);
+    if (e.type === "page") { if (version && version !== e.version) newPage(); version = e.version; return; }
     for (const fn of live) fn(e);
     if (e.type === "sound") return;
     if (e.type === "log") {

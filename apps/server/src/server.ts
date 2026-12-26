@@ -7,7 +7,7 @@ import { Interactions } from "./interactions.ts";
 import { Log } from "./log.ts";
 import { defaultAvatar } from "./files.ts";
 import { faces, icons } from "./looks.ts";
-import { pages } from "./pages.ts";
+import { pages, pageVersion } from "./pages.ts";
 import { createRest, json, Limits, NO_TOKEN } from "./rest.ts";
 import { openDb } from "./store.ts";
 import type { App } from "./types.ts";
@@ -153,6 +153,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
         if (ws.data.kind === "gateway") return gateway.open(ws as ServerWebSocket<GatewayData>);
         if (ws.data.kind === "voice") return voice.open(ws as ServerWebSocket<VoiceData>);
         listeners.add(ws);
+        void pageVersion().then((version) => ws.send(JSON.stringify({ type: "page", version })));
         const a = world.onEvent((e) => ws.send(JSON.stringify({ type: "event", ...e, ...(e.guild_id === null && e.channel_id ? { recipient_ids: world.channels.get(e.channel_id)?.recipient_ids } : {}) })));
         const b = log.onEntry((e) => ws.send(JSON.stringify({ type: "log", ...e })));
         ws.data.stop = () => { a(); b(); listeners.delete(ws); };

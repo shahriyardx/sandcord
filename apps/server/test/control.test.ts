@@ -21,7 +21,7 @@ test("a new test user joins with a chosen id", async () => {
 test("a test user sends a message, and the page sees it live", async () => {
   const ws = new WebSocket(`${s.url.replace("http", "ws")}/sandcord/live`);
   await new Promise((f) => { ws.onopen = f; });
-  const live = new Promise<any>((f) => { ws.onmessage = (e) => f(JSON.parse(String(e.data))); });
+  const live = new Promise<any>((f) => { ws.onmessage = (e) => { const m = JSON.parse(String(e.data)); if (m.type !== "page") f(m); }; });
   await post("/message", { user_id: s.userId("bob"), channel_id: s.channelId, content: "hi" });
   expect(await live).toMatchObject({ type: "event", t: "MESSAGE_CREATE", d: { content: "hi" } });
   ws.close();
@@ -94,4 +94,11 @@ test("a busy port gives a clear message", () => {
   rmSync(dir, { recursive: true });
   expect(r.exitCode).toBe(1);
   expect(r.stderr.toString()).toContain("sandcord could not start");
+});
+
+test("the live line starts with the version of the page, so an old page can load itself again", async () => {
+  const js = await (await fetch(`${s.url}/assets/app.js`)).arrayBuffer(), ws = new WebSocket(`${s.url.replace("http", "ws")}/sandcord/live`);
+  const first: any = await new Promise((done) => { ws.onmessage = (e) => done(JSON.parse(String(e.data))); setTimeout(() => done(null), 1000); });
+  ws.close();
+  expect(first).toEqual({ type: "page", version: Bun.hash(js).toString(36) });
 });
