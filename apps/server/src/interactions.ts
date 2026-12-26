@@ -1,3 +1,4 @@
+import { MAX_FILE } from "./files.ts";
 import { launch } from "./features/lobbies.ts";
 import { owned } from "./features/shop.ts";
 import { createPrivateKey, randomBytes, sign } from "node:crypto";
@@ -17,7 +18,7 @@ type Any = Record<string, any>;
 export type Result = { id: ID; result: "message" | "deferred" | "update" | "modal" | "choices" | "launch" | "premium" | "failed"; message_id?: ID; modal?: Any; choices?: Any[]; text?: string; activity?: Activity };
 interface Interaction {
   id: ID; token: string; app_id: ID; type: number; user_id: ID; channel_id: ID; at: number; info: InteractionInfo;
-  state: "waiting" | "answered" | "failed"; source_id?: ID; original_id?: ID; modal?: Any; settle: (r: Omit<Result, "id">) => void;
+  state: "waiting" | "answered" | "failed"; source_id?: ID; original_id?: ID; modal?: Any; /** The person sent the form. */ sent?: boolean; settle: (r: Omit<Result, "id">) => void;
 }
 const LIFE = 15 * 60_000;
 const EPHEMERAL = 64, LOADING = 128;
@@ -65,6 +66,13 @@ export class Interactions {
   }
   #present(a: App, c: Channel) { return c.guild_id ? !!this.world.member(c.guild_id, a.id) : !!c.recipient_ids?.includes(a.id); }
 
+  /** The newest form that a bot opened for a person, and that is not sent yet. */
+  form(userId: ID) {
+    const i = [...this.#byToken.values()].findLast((x) => x.user_id === userId && x.modal && !x.sent);
+    if (!i) throw new ApiError(404, 0, "No form is open for this person.");
+    return { id: i.id, channel_id: i.channel_id, modal: i.modal };
+  }
+
   /** Someone uses a command (2), a button or menu (3), types in an option (4), or sends a form (5). */
   async run(b: Any): Promise<Result> {
     const w = this.world, user = w.requireUser(String(b.user_id)), type = Number(b.type);
@@ -101,6 +109,7 @@ export class Interactions {
       };
       data = { custom_id: parent!.modal!.custom_id, components: parent!.modal!.components.map(answer), ...found.json() };
       info.parent = parent!.info;
+      parent!.sent = true;
     } else throw invalidForm("type", "BASE_TYPE_CHOICES", "Value must be one of (2, 3, 4, 5).");
 
     const guild = c.guild_id ? w.guilds.get(c.guild_id)! : undefined, perms = (id: ID) => w.permissions(id, c.guild_id, c).toString();
@@ -116,7 +125,7 @@ export class Interactions {
       id: i.id, application_id: appId, type, data, token: i.token, version: 1, channel_id: c.id, channel: { ...wire.channel(w, c, appId), permissions: perms(user.id) },
       ...(guild ? { guild_id: guild.id, guild: { id: guild.id, locale: w.settings(guild).preferred_locale, features: [] }, guild_locale: w.settings(guild).preferred_locale, member: { ...wire.member(w, w.member(guild.id, user.id)!), permissions: perms(user.id) } } : { user: wire.user(user) }),
       ...(message ? { message: wire.message(w, message, appId) } : {}),
-      app_permissions: perms(appId), locale: String(b.locale ?? "en-US"), entitlements: owns, entitlement_sku_ids: owns.map((x) => x.sku_id), authorizing_integration_owners: { 0: guild?.id ?? "0" }, context: guild ? 0 : 1, attachment_size_limit: 10485760,
+      app_permissions: perms(appId), locale: String(b.locale ?? "en-US"), entitlements: owns, entitlement_sku_ids: owns.map((x) => x.sku_id), authorizing_integration_owners: { 0: guild?.id ?? "0" }, context: guild ? 0 : 1, attachment_size_limit: MAX_FILE,
     };
     const fail = (text: string) => { if (i.state === "waiting") { i.state = "failed"; settle({ result: "failed", text }); } };
     const timer = setTimeout(() => fail("The application did not respond"), this.wait);

@@ -61,3 +61,12 @@ test("a new server gets an icon that bots can load, and the icon can still go aw
     expect(s.world.guilds.get(g.id)!.icon ?? null).toBeNull();
   } finally { await s.stop(); }
 });
+test("the first people have a picture, and a person can get another one and keep the name", async () => {
+  const s = setup(), u = () => s.world.users.get(s.userId("you"))!, first = u().avatar;
+  expect([...s.world.users.values()].filter((x) => !x.bot && !x.avatar)).toEqual([]);
+  expect((await fetch(`${s.url}/cdn/avatars/${u().id}/${first}.png`)).status).toBe(200);
+  const seen = new Set([first]);
+  for (let i = 0; i < 12; i++) { await fetch(`${s.url}/sandcord/face`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ user_id: u().id }) }); seen.add(u().avatar); }
+  expect(seen.size).toBeGreaterThan(3); expect(u().username).toBe("you");
+  await s.stop();
+});

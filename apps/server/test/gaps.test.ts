@@ -109,6 +109,7 @@ test("server banner and splash, a banner of a person, and a look for one server"
   expect((await fetch(`${s.url}/cdn/guilds/${s.guildId}/users/${BOT}/avatars/${member.avatar}.png`)).status).toBe(200);
   expect((await fetch(`${s.url}/cdn/guilds/${s.guildId}/users/${BOT}/banners/${member.banner}.png`)).status).toBe(200);
   // Nobody can change the look of another person.
+  // The picture in one server stays empty, whatever the normal picture is.
   await s.api("PATCH", `${g()}/members/${s.userId("bob")}`, { avatar: PNG });
   expect((await s.api("GET", `${g()}/members/${s.userId("bob")}`)).body.avatar).toBeNull();
 });

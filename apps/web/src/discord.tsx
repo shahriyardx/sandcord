@@ -1,6 +1,6 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Logo, Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, FolderPlus, Headphones, HeadphoneOff, IdCard, Link2, LogOut, MessageCircle, Mic, MicOff, Plus, PlusCircle, Settings, Shield, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound, Wrench, EyeOff, Gamepad, Pencil, Search, Swap } from "./icons.tsx";
+import { Logo, Sync, Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, FolderPlus, Headphones, HeadphoneOff, IdCard, Link2, LogOut, MessageCircle, Mic, MicOff, Plus, PlusCircle, Settings, Shield, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound, Wrench, EyeOff, Gamepad, Pencil, Search, Swap } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, linkTo, openGuild, useLoad } from "./api.ts";
@@ -15,10 +15,31 @@ import { threadMenu, threadsOf } from "./threads.tsx";
 import { Audience, HandUp, isVoice, stageMenu, VoicePanel, VoiceRoom } from "./voice.tsx";
 import { ask, Avatar, CloseButton, confirm, Dialog, GuildIcon, openMenu, openModal, Tag } from "./ui.tsx";
 
+/** The first person has this name until they choose one. */
+const NOBODY = "you", greeted = () => { try { return !!localStorage.getItem("sandcord.greeted"); } catch { return false; } };
+/** The first thing that a new user sees: a name, and a random picture. */
+function Welcome() {
+  const s = useStore(), me = s.server!.users.find((u) => u.username === NOBODY), [name, setName] = useState(""), [busy, setBusy] = useState(false);
+  const face = () => control("face", { user_id: me!.id }).catch(() => {});
+  useEffect(() => { try { localStorage.setItem("sandcord.greeted", "1"); } catch { /* private window */ } if (me && !me.avatar) void face(); }, []);
+  if (!me) return null;
+  return <Dialog label="Welcome to sandcord" className="welcome"><form onSubmit={async (e) => {
+    e.preventDefault(); setBusy(true);
+    // A username is small letters with no spaces, as on Discord. The display name keeps what you typed.
+    const shown = name.trim(), username = shown.toLowerCase().replace(/[^\p{L}\p{N}._]+/gu, "_").replace(/^_+|_+$/g, "") || "someone";
+    await control("user", { user_id: me.id, username: username === NOBODY ? "you_" : username, global_name: shown }).then(() => set({ modal: null }), () => setBusy(false));
+  }}>
+    <div className="hello"><Avatar user={me} size={96} /><button type="button" className="plain" onClick={face}><Sync size={14} /> Another picture</button></div>
+    <h2>Welcome to sandcord</h2><p>This is your own fake Discord. What is your name?</p>
+    <Input autoFocus required maxLength={32} aria-label="Your name" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} />
+    <Button disabled={busy || !name.trim()}>Start</Button></form></Dialog>;
+}
+
 export function Discord() {
   // Discord shows "delete" on a message while you hold Shift.
   useEffect(() => { const on = (e: KeyboardEvent) => document.body.classList.toggle("shift", e.shiftKey), off = () => document.body.classList.remove("shift"); addEventListener("keydown", on); addEventListener("keyup", on); addEventListener("blur", off); return () => { removeEventListener("keydown", on); removeEventListener("keyup", on); removeEventListener("blur", off); off(); }; }, []);
-  const s = useStore(), guild = guildOf(s);
+  const s = useStore(), guild = guildOf(s), nameless = s.server?.users.some((u) => u.username === NOBODY);
+  useEffect(() => { if (nameless && !greeted()) openModal(<Welcome />); }, [nameless]);
   if (!s.view || !s.server) return <div className="loading">Loading…</div>;
   return (
     <div className="discord">

@@ -28,6 +28,7 @@ To keep it, use `uv tool install sandcord`, `pipx install sandcord` or
 | `--host` | Who can open it. Default: this computer only |
 | `--password` | Needed if other computers can open it |
 | `-d`, `--data` | Where the data is. Default `~/.sandcord` |
+| `-t`, `--temp` | Start empty, on a free port, and keep nothing. Good for tests |
 | `-o`, `--open` | Open the page in your browser |
 
 ## Connect your bot
@@ -61,6 +62,20 @@ discord.gateway.DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL("ws://127.0.0.1:4500
 
 The [guide](docs/guide.md) has py-cord, disnake, nextcord, other languages, voice
 bots, Docker, "Log in with Discord", and the limits.
+
+## Test from the terminal
+
+You, a script or an AI agent can do everything with commands, too:
+
+```bash
+sandcord join dave --expect "Welcome dave!"
+sandcord send "#general" "!ping" --as bob --wait
+sandcord run /ban user:dave --as alice
+sandcord click "Open" --as bob
+```
+
+They show what the bot did, and fail if it did nothing. See the
+[guide](docs/guide.md#test-from-the-terminal), or `sandcord help`.
 
 ## What you can test
 

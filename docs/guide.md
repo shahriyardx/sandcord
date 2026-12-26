@@ -2,6 +2,7 @@
 
 The details that do not fit in the [README](../README.md).
 
+- [Test from the terminal](#test-from-the-terminal)
 - [More libraries](#more-libraries)
 - [Voice bots](#voice-bots)
 - [Settings](#settings)
@@ -9,6 +10,57 @@ The details that do not fit in the [README](../README.md).
 - [Log in with Discord](#log-in-with-discord-and-linked-roles)
 - [Other computers](#other-computers)
 - [Limits](#limits)
+
+## Test from the terminal
+
+`sandcord start` runs in one terminal. The other commands control it from a second one.
+
+| Command | What it does |
+|---|---|
+| `status` | Servers, people and bots. `--wait --bot MyBot` waits until the bot is online |
+| `messages "#general"`, `commands`, `log --errors` | Look |
+| `send "#general" "hi @alice"` | A person writes. `send @MyBot "hi"` is a private message |
+| `run /ban user:bob` | A slash command. Sub-commands are words: `run /role add user:bob` |
+| `click "Open"`, `click "Color" Red` | A button, or a choice in a menu |
+| `submit Name:Ann Color:Red` | The form that the bot opened |
+| `react 👍`, `join dave`, `leave`, `kick`, `ban`, `timeout`, `role`, `nick`, `fill 20` | People |
+| `bot MyBot` | Makes a bot and prints its token |
+| `api POST /boost '{…}'` | Everything else. With `--as bob`, it is Discord's own API as this person |
+
+- `--as bob` says who does it. Names work everywhere, so you need no long numbers.
+- `--wait` waits for the bot and shows its messages and actions. `run`, `click` and
+  `submit` always wait. `--expect "text"` fails if the bot does not write this text.
+- `--json` gives output for programs.
+- The exit code is 0 for good, 1 for an error, and 2 if the bot did not answer.
+
+An automatic test, for example on GitHub:
+
+```bash
+sandcord start --temp --port 4600 &
+export SANDCORD_URL=http://127.0.0.1:4600
+sandcord status --wait
+python bot.py &                 # your bot, with the address 127.0.0.1:4600
+sandcord status --wait --bot MyBot
+sandcord join dave --expect "Welcome dave!"
+sandcord run /ping --as dave --expect pong
+```
+
+### For an AI agent
+
+Put this in the file that your agent reads, such as `AGENTS.md` or `CLAUDE.md`:
+
+```markdown
+Test the bot with sandcord, a fake Discord on this computer. Never use real Discord.
+- Start: `sandcord start --temp --port 4600` in the background, and set
+  `SANDCORD_URL=http://127.0.0.1:4600`. Then `sandcord status --wait`.
+- Start the bot with that address, then `sandcord status --wait --bot <name>`.
+- Act as people: `sandcord send|run|click|submit|join|kick … --as <person> --wait --json`.
+- `sandcord commands` lists the bot's commands. `sandcord log --errors` shows its API errors.
+- Exit code 2 means that the bot did not answer. `sandcord help` shows all commands.
+```
+
+An agent can do all that you can do in the window, also delete things. With `--temp` it
+works in its own sandcord, and your servers stay as they are.
 
 ## More libraries
 

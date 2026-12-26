@@ -703,6 +703,8 @@ export class World {
     this.users.set(id, { ...this.requireUser(id), ...newLook(this.names()), avatar: newFace() });
     return this.editUser(id, {});
   }
+  /** A new random picture. The name stays. */
+  randomFace(id: ID): User { this.users.set(id, { ...this.requireUser(id), avatar: newFace() }); return this.editUser(id, {}); }
   populate(guildId: ID, count: number): void {
     this.guild(SYSTEM, guildId);
     int(count, "count", 1, 5000);
@@ -1286,7 +1288,7 @@ export class World {
   // ---- First-run data ----
   seed(): void { this.atomic(() => this.#seed()); }
   #seed(): void {
-    const you = this.createUser("you", { global_name: "You" });
+    const you = this.createUser("you", { global_name: "You", avatar: newFace() });
     const g = this.createGuild("Test Server", you.id);
     this.createChannel(g.id, "bot-commands", { parent_id: this.channels.get(g.system_channel_id!)!.parent_id });
     this.createRole(g.id, "Member", { color: 0x2ecc71, permissions: DEFAULT_EVERYONE.toString() });
@@ -1296,7 +1298,7 @@ export class World {
       permissions: (DEFAULT_EVERYONE | P.KICK_MEMBERS | P.BAN_MEMBERS | P.MODERATE_MEMBERS | P.MANAGE_MESSAGES | P.MANAGE_NICKNAMES | P.MUTE_MEMBERS | P.MOVE_MEMBERS).toString(),
     });
     this.moveRoles(SYSTEM, g.id, [{ id: mod.id, position: 2 }]);
-    for (const name of ["alice", "bob", "charlie"]) this.join(g.id, this.createUser(name).id);
+    for (const name of ["alice", "bob", "charlie"]) this.join(g.id, this.createUser(name, { avatar: newFace() }).id);
     const alice = [...this.users.values()].find((u) => u.username === "alice")!;
     this.setMemberRole(SYSTEM, g.id, alice.id, mod.id, true);
     this.audit.clear();

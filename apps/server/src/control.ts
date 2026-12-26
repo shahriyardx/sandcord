@@ -60,6 +60,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   });
   app.get("/messages/:channel", (c) => json(world.history(SYSTEM, c.req.param("channel")).map((m) => wire.message(world, m))));
   app.get("/commands/:channel", (c) => json(interactions.available(c.req.query("user") ?? "", c.req.param("channel"))));
+  app.get("/form/:user", (c) => json(interactions.form(c.req.param("user"))));
   app.get("/log", () => json(log.entries));
 
   const post = (path: string, fn: (b: any) => unknown) => app.post(path, async (c) => {
@@ -104,6 +105,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   post("/voice", (b) => world.setVoice(id(b, "user_id"), id(b, "guild_id"), b));
   post("/presence", (b) => world.setPresence(id(b, "user_id"), b));
   post("/user", (b) => wire.user(b.user_id ? world.editUser(id(b, "user_id"), b) : world.createUser(b.username, { avatar: newFace(), ...(b.global_name ? { global_name: String(b.global_name) } : {}) })));
+  post("/face", (b) => wire.user(world.randomFace(id(b, "user_id"))));
   post("/look", (b) => wire.user(world.randomLook(id(b, "user_id"))));
   post("/guild", (b) => wire.guild(world, b.template ? guildFromTemplate(world, String(b.template), b.name, id(b, "owner_id")) : world.createGuild(b.name, id(b, "owner_id"))));
   post("/event/interest", (b) => setInterest(world, id(b, "user_id"), id(b, "event_id"), b.on !== false, b.exception_id));

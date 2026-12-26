@@ -45,4 +45,4 @@ export function line(at: string, who: string, what: string, color: boolean): str
   const [mark, ink] = on ? ["●", GREEN] : what === "disconnected" ? ["○", GRAY] : ["▲", SAND];
   return `  ${p(new Date(at).toTimeString().slice(0, 8), GRAY)}  ${p(mark, ink)} ${p(clean(who), WHITE, true)} ${p(clean(what), on ? WHITE : GRAY)}`;
 }
-export const problem = (why: string, color: boolean) => `${paint(color)("✖ sandcord could not start", RED, true)}\n  ${why.replaceAll("\n", "\n  ")}`;
+export const problem = (why: string, color: boolean, title = "sandcord could not start") => `${paint(color)(`✖ ${title}`, RED, true)}\n  ${why.replaceAll("\n", "\n  ")}`;
