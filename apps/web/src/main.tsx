@@ -4,8 +4,10 @@ import { Admin } from "./admin.tsx";
 import { connectLive } from "./api.ts";
 import { Developers } from "./developers.tsx";
 import { Discord } from "./discord.tsx";
+import { joinByInvite } from "./extras.tsx";
+import { get } from "./store.ts";
 import "./style.css";
-import { Overlays } from "./ui.tsx";
+import { ask, Overlays } from "./ui.tsx";
 
 function App() {
   useEffect(() => {
@@ -17,4 +19,10 @@ function App() {
   return <>{location.pathname === "/admin" ? <Admin /> : location.pathname === "/developers" ? <Developers /> : <Discord />}<Overlays /></>;
 }
 connectLive();
+// A link to /invite/abc opens a question first.
+const code = /^\/invite\/([\w-]+)/.exec(location.pathname)?.[1];
+if (code) {
+  history.replaceState(null, "", "/");
+  const wait = setInterval(() => { if (!get().view) return; clearInterval(wait); ask("Join a server", [], "Join", () => joinByInvite(code), false, `You use the invite ${code} as ${get().view!.me.username}.`); }, 100);
+}
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

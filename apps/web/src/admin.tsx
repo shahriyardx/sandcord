@@ -49,6 +49,10 @@ function Simulate({ server }: { server: Server }) {
       <Card title="Voice">
         <div className="row">{g.channels.filter((c) => c.type === 2).map((c) => <button key={c.id} className="button gray" onClick={run("voice", { channel_id: c.id })}>Join {c.name}</button>)}<button className="button gray" onClick={run("voice", { channel_id: null })}>Leave voice</button></div>
       </Card>
+      <Card title="Clock">
+        <p>Polls, invites, threads and events end by the clock. Let the clock jump, so you do not wait. The time shown on messages stays the same.</p>
+        <div className="row">{([["1 hour", 60], ["1 day", 1440], ["1 week", 10080]] as const).map(([label, minutes]) => <button key={label} className="button gray" onClick={() => control("tick", { minutes }).then(() => toast(`All that ends in the next ${label} has ended.`), () => {})}>Jump {label}</button>)}</div>
+      </Card>
       <Card title="Bot connection">
         {server.bots.length === 0 && <p>No bot has connected yet.</p>}
         {server.bots.map((b) => { const u = server.users.find((x) => x.id === b.id)!; return (

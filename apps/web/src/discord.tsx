@@ -1,11 +1,13 @@
-import { ChevronDown, ChevronRight, Compass, Headphones, HeadphoneOff, Mic, MicOff, PhoneOff, Plus, Settings, Shield, ShieldCheck, UserRound, UserRoundCog, Wrench } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronRight, Compass, Headphones, HeadphoneOff, Mic, MicOff, PhoneOff, Plus, Settings, Shield, ShieldCheck, UserRound, UserRoundCog, Wrench } from "lucide-react";
 import { useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
-import { as, become, control, openChannel, openDm, openGuild } from "./api.ts";
+import { as, become, control, openChannel, openDm, openGuild, useLoad } from "./api.ts";
 import { ChannelIcon, Chat } from "./chat.tsx";
+import { joinByInvite, newInvite, showEvents } from "./extras.tsx";
 import { copy, leave, memberMenu, MemberList, showProfile } from "./members.tsx";
 import { ChannelSettings, GuildSettings } from "./settings.tsx";
-import { can, type Channel, get, type Guild, guildOf, isText, type MenuItem, nameOf, set, useStore } from "./store.ts";
+import { can, type Channel, get, type Guild, guildOf, isForum, isText, type MenuItem, nameOf, set, useStore } from "./store.ts";
+import { threadMenu, threadsOf } from "./threads.tsx";
 import { ask, Avatar, confirm, Dialog, GuildIcon, openMenu, openModal, Tag } from "./ui.tsx";
 
 export function Discord() {
@@ -31,18 +33,22 @@ export const newGuild = () => ask("Create a server", [{ name: "name", label: "Se
   if (v.count) await control("populate", { guild_id: g.id, count: v.count });
   await openGuild(g.id);
 });
+const fromTemplate = () => ask("Create a server from a template", [{ name: "template", label: "Template code", required: true }, { name: "name", label: "Server name", required: true, max: 100 }], "Create", async (v) => { const g = await control("guild", { template: v.template.trim().split("/").pop(), name: v.name, owner_id: get().me }); await openGuild(g.id); }, false, "Make a template in the settings of a server.");
+const useAnInvite = () => ask("Join a server", [{ name: "code", label: "Invite link or code", required: true }], "Join", (v) => joinByInvite(v.code.trim().split("/").pop()!));
 export const fill = (g: { id: string }) => ask("Fill the server with members", [{ name: "count", label: "How many", type: "number", value: 50, min: 1, max: 5000, required: true }], "Add members", (v) => control("populate", { guild_id: g.id, count: v.count }), false, "They look as if they were always here, so bots get no join events. Bots connect again to read the new list.");
 export function join(g: Pick<Guild, "id" | "members">): void {
   const here = new Set(g.members.map((m) => m.user.id));
   ask("Someone joins", [
     { name: "user", label: "Who", type: "select", value: "", options: [["", "A new person"], ...get().server!.users.filter((u) => !here.has(u.id)).map((u): [string, string] => [u.id, u.username + (u.bot ? " (bot)" : "")])] },
     { name: "username", label: "Name of the new person", placeholder: "Leave empty for a random name", max: 32 },
-  ], "Join", (v) => control("join", { guild_id: g.id, ...(v.user ? { user_id: v.user } : { username: v.username || undefined }) }), false, "Bots get the same event as for a real join.");
+    { name: "invite", label: "With invite code", placeholder: "Optional. The use of the invite counts." },
+  ], "Join", (v) => control("join", { ...(v.invite ? { invite: v.invite.trim().split("/").pop() } : { guild_id: g.id }), ...(v.user ? { user_id: v.user } : { username: v.username || undefined }) }), false, "Bots get the same event as for a real join.");
 }
 
 function guildMenu(g: Guild): MenuItem[] {
   const may = (p: bigint) => can(g.permissions, p);
   return [
+    ...(may(P.CREATE_INSTANT_INVITE) ? [{ label: "Invite people…", onClick: () => { const c = g.channels.find((x) => x.id === g.system_channel_id) ?? g.channels.find(isText); if (c) newInvite(c, g); } }] : []), { label: "Events", onClick: () => showEvents(g.id) }, "-",
     { label: "Someone joins…", onClick: () => join(g) }, { label: "Fill with members…", onClick: () => fill(g) }, "-",
     ...(may(P.MANAGE_GUILD) || may(P.MANAGE_ROLES) || may(P.BAN_MEMBERS) || may(P.VIEW_AUDIT_LOG) ? [{ label: "Server settings", onClick: () => openModal(<GuildSettings id={g.id} />) }] : []),
     ...(may(P.MANAGE_CHANNELS) ? [{ label: "Create channel", onClick: () => newChannel(g, null) }, { label: "Create category", onClick: () => newChannel(g, null, 4) }] : []), "-",
@@ -68,7 +74,7 @@ function Rail() {
       {item("home", "Direct messages", s.view!.dms.map((c) => c.id), <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden><path d="M10 25V8h13M10 16h10" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>)}
       <hr />
       {s.view!.guilds.map((g) => item(g.id, g.name, g.channels.map((c) => c.id), <GuildIcon guild={g} />, guildMenu(g)))}
-      <li><button className="server green" aria-label="Add a server" title="Add a server" onClick={newGuild}><Plus size={24} /></button></li>
+      <li><button className="server green" aria-label="Add a server" title="Add a server" onClick={(e) => openMenu(e, [{ label: "Create a server…", onClick: newGuild }, { label: "Create from a template…", onClick: fromTemplate }, { label: "Join with an invite…", onClick: useAnInvite }])}><Plus size={24} /></button></li>
       <li><a className="server green" href="/admin" title="Admin panel" aria-label="Admin panel"><Wrench size={20} /></a></li>
       <li><a className="server green" href="/developers" title="Developer dashboard" aria-label="Developer dashboard"><Compass size={22} /></a></li>
     </ul></nav>
@@ -79,22 +85,25 @@ function Rail() {
 function newChannel(g: Guild, parent: string | null, type?: number): void {
   ask(type === 4 ? "Create category" : "Create channel", [
     { name: "name", label: "Name", required: true, max: 100 },
-    ...(type === 4 ? [] : [{ name: "type", label: "Type", type: "select" as const, value: String(type ?? 0), options: [["0", "Text"], ["2", "Voice"], ["5", "Announcement"]] as [string, string][] }]),
+    ...(type === 4 ? [] : [{ name: "type", label: "Type", type: "select" as const, value: String(type ?? 0), options: [["0", "Text"], ["2", "Voice"], ["5", "Announcement"], ["15", "Forum"], ["13", "Stage"]] as [string, string][] }]),
     { name: "secret", label: "Private", type: "checkbox" as const, hint: "Only members with the right to manage, or the ones you choose later, can see it." },
   ], "Create", async (v) => {
     const c = await as("POST", `/guilds/${g.id}/channels`, { name: v.name, type: type ?? Number(v.type), parent_id: parent, ...(v.secret ? { permission_overwrites: [{ id: g.id, type: 0, allow: "0", deny: String(P.VIEW_CHANNEL) }] } : {}) });
-    if (isText(c)) setTimeout(() => void openChannel(c.id), 150);
+    if (isText(c) || isForum(c)) setTimeout(() => void openChannel(c.id), 150);
   });
 }
 function channelMenu(g: Guild, c: Channel): MenuItem[] {
   const may = can(c.permissions, P.MANAGE_CHANNELS);
   return [
+    ...(c.type !== 4 && can(c.permissions, P.CREATE_INSTANT_INVITE) ? [{ label: "Invite people…", onClick: () => newInvite(c, g) }] : []),
+    ...(c.type === 5 ? [{ label: "Follow…", onClick: () => { const to = get().view!.guilds.flatMap((x) => x.channels.filter((y) => y.type === 0 && can(y.permissions, P.MANAGE_WEBHOOKS)).map((y): [string, string] => [y.id, `${x.name} / #${y.name}`])); ask(`Follow #${c.name}`, [{ name: "to", label: "Show its news in", type: "select", value: to[0]?.[0], options: to }], "Follow", (v) => as("POST", `/channels/${c.id}/followers`, { webhook_channel_id: v.to }), false, "Each message that someone publishes goes there."); } }] : []),
     ...(may ? [{ label: c.type === 4 ? "Edit category" : "Edit channel", onClick: () => openModal(<ChannelSettings id={c.id} />) }, ...(c.type === 4 ? [{ label: "Create channel", onClick: () => newChannel(g, c.id) }] : [])] : []),
     ...(may ? [{ label: "Move up", onClick: () => move(g, c, -1) }, { label: "Move down", onClick: () => move(g, c, 1) }, "-" as const, { label: c.type === 4 ? "Delete category" : "Delete channel", danger: true, onClick: () => confirm(`Delete ${c.name}`, "You cannot undo this.", "Delete", () => as("DELETE", `/channels/${c.id}`)) }] : []), "-",
     { label: "Copy channel ID", onClick: () => copy(c.id) },
   ];
 }
-const order = (a: Channel, b: Channel) => Number(a.type === 2) - Number(b.type === 2) || a.position - b.position || a.id.localeCompare(b.id);
+const isVoice = (c: Channel) => c.type === 2 || c.type === 13;
+const order = (a: Channel, b: Channel) => Number(isVoice(a)) - Number(isVoice(b)) || a.position - b.position || a.id.localeCompare(b.id);
 async function move(g: Guild, c: Channel, by: number) {
   const list = g.channels.filter((x) => (c.type === 4 ? x.type === 4 : x.type !== 4 && x.parent_id === c.parent_id)).sort(order), i = list.findIndex((x) => x.id === c.id);
   if (!list[i + by]) return;
@@ -103,16 +112,17 @@ async function move(g: Guild, c: Channel, by: number) {
 }
 
 function Channels({ guild: g }: { guild: Guild }) {
-  const [shut, setShut] = useState<Set<string>>(new Set()), s = useStore();
+  const [shut, setShut] = useState<Set<string>>(new Set()), s = useStore(), [events] = useLoad<any[]>(`/guilds/${g.id}/scheduled-events`, /^GUILD_SCHEDULED_EVENT_(C|D|UPDATE)/, []);
   const row = (c: Channel) => {
     const inside = g.voice_states.filter((v) => v.channel_id === c.id), manage = can(c.permissions, P.MANAGE_CHANNELS);
     return (
       <li key={c.id} className={`${s.channelId === c.id ? "on" : ""}${c.id in s.unread ? " fresh" : ""}`}>
         <div className="channel" onContextMenu={(e) => openMenu(e, channelMenu(g, c))}>
-          <button onClick={() => void (c.type === 2 ? enter(g, c) : openChannel(c.id))}><ChannelIcon type={c.type} /><span>{c.name}</span>{!!c.user_limit && <small>{inside.length}/{c.user_limit}</small>}</button>
+          <button onClick={() => void (isVoice(c) ? enter(g, c) : openChannel(c.id))}><ChannelIcon type={c.type} /><span>{c.name}</span>{!!c.user_limit && <small>{inside.length}/{c.user_limit}</small>}</button>
           {(s.unread[c.id] ?? 0) > 0 && <b className="badge">{s.unread[c.id]}</b>}
           {manage && <button className="icon gear" aria-label={`Edit ${c.name}`} onClick={() => openModal(<ChannelSettings id={c.id} />)}><Settings size={16} /></button>}
         </div>
+        {threadsOf(g, c.id).filter((t) => t.id === s.channelId || (t.member && !t.thread_metadata!.archived)).map((t) => <div key={t.id} className={`channel thread${t.id === s.channelId ? " here" : ""}${t.id in s.unread ? " new" : ""}`} onContextMenu={(e) => openMenu(e, threadMenu(g, t))}><button onClick={() => void openChannel(t.id)}><span>{t.name}</span></button>{(s.unread[t.id] ?? 0) > 0 && <b className="badge">{s.unread[t.id]}</b>}</div>)}
         {inside.length > 0 && <ul className="inside">{inside.map((v) => {
           const u = g.members.find((m) => m.user.id === v.user_id)?.user;
           return u && <li key={u.id}><button onClick={(e) => showProfile(u, e)} onContextMenu={(e) => openMenu(e, memberMenu(u, g))}><Avatar user={u} size={24} /><span>{nameOf(u, g)}</span>
@@ -126,7 +136,7 @@ function Channels({ guild: g }: { guild: Guild }) {
     <>
       <button className="title" onClick={(e) => openMenu({ preventDefault() {}, stopPropagation() {}, clientX: e.currentTarget.getBoundingClientRect().left + 10, clientY: 54 }, guildMenu(g))} onContextMenu={(e) => openMenu(e, guildMenu(g))}><span>{g.name}</span><ChevronDown size={18} /></button>
       <div className="list">
-        <ul>{inside(null).map(row)}</ul>
+        <ul>{!!events?.length && <li><div className="channel"><button onClick={() => showEvents(g.id)}><CalendarDays size={20} /><span>{events.length} {events.length === 1 ? "event" : "events"}{events.some((e) => e.status === 2) && " • now"}</span></button></div></li>}{inside(null).map(row)}</ul>
         {g.channels.filter((c) => c.type === 4).sort(order).map((c) => (
           <section key={c.id}>
             <div className="category" onContextMenu={(e) => openMenu(e, channelMenu(g, c))}>

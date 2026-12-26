@@ -2,6 +2,7 @@
 import { Check, ChevronDown, ExternalLink, File as FileIcon, MoreHorizontal, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { control, interact } from "./api.ts";
+import { EmojiImg } from "./extras.tsx";
 import { Markdown } from "./markdown.tsx";
 import { type Channel, channelOf, type Command, get, type Guild, guildOf, hex, type MenuItem, type Message, nameOf, toast, useStore } from "./store.ts";
 import { Avatar, closeModal, Dialog, mediaUrl, openMenu, openModal } from "./ui.tsx";
@@ -24,7 +25,7 @@ async function send(body: Any): Promise<string | null> {
 interface Choice { value: string; label: string; icon?: ReactNode; note?: string }
 /** Type numbers are the select menu numbers of Discord: 3 text, 5 people, 6 roles, 7 both, 8 channels. */
 function choicesFor(type: number, part: Any, guild: Guild | undefined, channel: Channel | undefined): Choice[] {
-  if (type === 3) return (part.options as Any[]).map((o) => ({ value: o.value, label: `${o.emoji && !o.emoji.id ? `${o.emoji.name} ` : ""}${o.label}`, note: o.description }));
+  if (type === 3) return (part.options as Any[]).map((o) => ({ value: o.value, label: `${o.emoji && !o.emoji.id ? `${o.emoji.name} ` : ""}${o.label}`, ...(o.emoji?.id ? { icon: <EmojiImg e={o.emoji} /> } : {}), note: o.description }));
   const people = guild ? guild.members.map((m) => m.user) : [...(channel?.recipients ?? []), get().view!.me];
   const users = people.map((u) => ({ value: u.id, label: nameOf(u, guild), icon: <Avatar user={u} size={20} />, note: u.username }));
   const roles = (guild?.roles ?? []).map((r) => ({ value: r.id, label: r.name, icon: <i className="dot" style={{ background: r.color ? hex(r.color) : "#99aab5" }} />, note: "role" }));
@@ -92,7 +93,7 @@ function Part({ c, press, busy }: { c: Any; press: Press; busy: string | null })
   switch (c.type) {
     case 1: return <div className="row">{inside(c.components)}</div>;
     case 2: {
-      const text = <>{emojiOf(c.emoji)} {c.label}{c.style === 6 && "Buy"}</>;
+      const text = <>{c.emoji && <EmojiImg e={c.emoji} />} {c.label}{c.style === 6 && "Buy"}</>;
       if (c.style === 5) return c.disabled ? <button className={STYLES[5]} disabled>{text} <ExternalLink size={14} /></button> : <a className={STYLES[5]} href={c.url} target="_blank" rel="noreferrer">{text} <ExternalLink size={14} /></a>;
       return <button className={STYLES[c.style]} disabled={c.disabled || busy === c.custom_id || c.style === 6} onClick={() => press(c)}>{busy === c.custom_id ? "…" : text}</button>;
     }

@@ -1,5 +1,6 @@
 import { Check, ChevronRight, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { get, type Guild, hex, type MenuItem, set, type User, useStore } from "./store.ts";
 
 /** Pictures come from our own server, so the address has no host. */
@@ -63,7 +64,7 @@ function MenuList({ items, x, y, nested = false }: { items: MenuItem[]; x: numbe
 
 // ---- Windows ----
 export const openModal = (modal: ReactNode) => set({ modal, menu: null });
-export const closeModal = () => set({ modal: null });
+export const closeModal = () => set(get().question ? { question: null } : { modal: null });
 export function Dialog({ children, className = "", label }: { children: ReactNode; className?: string; label: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { ref.current!.showModal(); ref.current!.querySelector<HTMLElement>(".fields :is(input, textarea, select, button)")?.focus(); }, []);
@@ -74,17 +75,17 @@ export function Dialog({ children, className = "", label }: { children: ReactNod
   );
 }
 
-export interface Field { name: string; label: string; type?: "text" | "number" | "textarea" | "select" | "checkbox" | "color" | "datetime-local" | "file"; value?: any; options?: [string, string][]; required?: boolean; placeholder?: string; max?: number; min?: number; hint?: string }
+export interface Field { name: string; label: string; type?: "text" | "number" | "textarea" | "select" | "checkbox" | "color" | "datetime-local" | "file" | "multi"; value?: any; options?: [string, string][]; required?: boolean; placeholder?: string; max?: number; min?: number; hint?: string }
 /** Asks some questions in a small window. `done` gets the answers. The window stays open if `done` fails. */
 export function ask(title: string, fields: Field[], button: string, done: (values: Record<string, any>) => unknown, danger = false, text?: ReactNode): void {
-  openModal(<Ask key={Math.random()} {...{ title, fields, button, done, danger, text }} />);
+  set({ question: <Ask key={Math.random()} {...{ title, fields, button, done, danger, text }} />, menu: null });
 }
 function Ask({ title, fields, button, done, danger, text }: { title: string; fields: Field[]; button: string; done: (v: Record<string, any>) => unknown; danger: boolean; text?: ReactNode }) {
   const [v, setV] = useState<Record<string, any>>(() => Object.fromEntries(fields.map((f) => [f.name, f.value ?? (f.type === "checkbox" ? false : "")]))), [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
     e.preventDefault(); setBusy(true);
-    const mine = get().modal;
-    try { await done(v); if (get().modal === mine) closeModal(); } catch { setBusy(false); }
+    const mine = get().question;
+    try { await done(v); if (get().question === mine) closeModal(); } catch { setBusy(false); }
   };
   return (
     <Dialog label={title}>
@@ -106,6 +107,7 @@ export function Input({ field: f, value, onChange, autoFocus }: { field: Field; 
     <label className="field"><b>{f.label}{f.required && <em> *</em>}</b>
       {f.type === "textarea" ? <textarea {...common} rows={4} maxLength={f.max} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
         : f.type === "select" ? <select {...common} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>{f.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
+        : f.type === "multi" ? <select multiple size={Math.min(6, Math.max(2, f.options!.length))} value={value || []} onChange={(e) => onChange([...e.target.selectedOptions].map((o) => o.value))}>{f.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         : f.type === "file" ? <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; const r = new FileReader(); r.onload = () => onChange(r.result); r.readAsDataURL(file); }} />
         : <input {...common} type={f.type ?? "text"} min={f.min} max={f.type === "number" ? f.max : undefined} maxLength={f.type === "number" ? undefined : f.max} value={value ?? ""} onChange={(e) => onChange(f.type === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} />}
       {f.hint && <small>{f.hint}</small>}
@@ -116,10 +118,12 @@ export const confirm = (title: string, text: ReactNode, button: string, done: ()
 
 /** Menus, windows and short notes. They are above all pages. */
 export function Overlays() {
-  const { menu, modal, toasts, connected, server } = useStore();
+  const { menu, modal, question, toasts, connected, server } = useStore(), notes = useRef<HTMLDivElement>(null), busy = toasts.length > 0 || (!connected && !!server);
+  // An open window covers all else. A popover that opens later is above it.
+  useEffect(() => { notes.current?.hidePopover(); if (busy) notes.current?.showPopover(); }, [toasts, busy, modal, question]);
   useEffect(() => {
     if (!menu) return;
-    const close = (e: Event) => { if (e.type === "keydown" ? (e as KeyboardEvent).key === "Escape" : !(e.target as Element).closest?.(".menu")) set({ menu: null }); };
+    const close = (e: Event) => { if (e.type === "keydown" ? (e as KeyboardEvent).key === "Escape" && (e.preventDefault(), true) : !(e.target as Element).closest?.(".menu")) set({ menu: null }); };
     for (const t of ["mousedown", "keydown", "wheel"]) addEventListener(t, close, true);
     addEventListener("resize", close);
     return () => { for (const t of ["mousedown", "keydown", "wheel"]) removeEventListener(t, close, true); removeEventListener("resize", close); };
@@ -127,8 +131,10 @@ export function Overlays() {
   return (
     <>
       {modal}
-      {menu && <MenuList key={`${menu.x},${menu.y}`} {...menu} />}
-      <div className="toasts" role="status">
+      {question}
+      {/* A window blocks all that is outside it, so the menu goes into the top window. */}
+      {menu && createPortal(<MenuList key={`${menu.x},${menu.y}`} {...menu} />, [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body)}
+      <div className="toasts" role="status" ref={notes} popover="manual">
         {!connected && server && <p className="bad">The server does not answer. I try again each second.</p>}
         {toasts.map((t) => <p key={t.id} className={t.bad ? "bad" : ""}>{t.text}</p>)}
       </div>

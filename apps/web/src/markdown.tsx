@@ -1,6 +1,7 @@
 // Discord's text format. It makes React nodes only, never HTML text, so a message cannot run code.
 import { type ReactNode, useState } from "react";
 import { openChannel } from "./api.ts";
+import { EmojiImg } from "./extras.tsx";
 import { get, guildOf, hex, nameOf } from "./store.ts";
 
 const link = (url: string, label: ReactNode, key: number) => <a key={key} href={url} target="_blank" rel="noreferrer noopener">{label}</a>;
@@ -26,7 +27,7 @@ export function time(ms: number, style = "f"): string {
 function mention(kind: string, id: string, key: number): ReactNode {
   const s = get(), g = guildOf(s);
   if (kind === "#") {
-    const c = g?.channels.find((x) => x.id === id);
+    const c = g?.channels.find((x) => x.id === id) ?? g?.threads.find((x) => x.id === id);
     return <button key={key} className="mention" onClick={() => c && void openChannel(c.id)}>#{c?.name ?? "unknown"}</button>;
   }
   if (kind === "@&") {
@@ -53,7 +54,7 @@ const RULES: Rule[] = [
   [/^@(everyone|here)\b/, (m, _i, k) => <span key={k} className="mention">{m[0]}</span>],
   [/^<t:(-?\d{1,13})(?::([tTdDfFR]))?>/, (m, _i, k) => (Math.abs(Number(m[1])) > 8.64e12 ? m[0] : <time key={k} className="stamp" title={time(Number(m[1]) * 1000, "F")}>{time(Number(m[1]) * 1000, m[2])}</time>)],
   [/^<\/([^:>]+):\d+>/, (m, _i, k) => <span key={k} className="mention">/{m[1]}</span>],
-  [/^<a?:(\w+):(\d+)>/, (m, _i, k) => <span key={k} title={`:${m[1]}:`}>:{m[1]}:</span>],
+  [/^<a?:(\w+):(\d+)>/, (m, _i, k) => <EmojiImg key={k} e={{ id: m[2], name: m[1], animated: m[0][1] === "a" }} size={22} />],
   [/^\[([^\]]+)\]\(<?(https?:\/\/[^\s)>]+)>?\)/, (m, i, k) => link(m[2]!, i(m[1]!), k)],
   [/^<(https?:\/\/[^\s>]+)>/, (m, _i, k) => link(m[1]!, m[1], k)],
   [/^https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|]/, (m, _i, k) => link(m[0], m[0], k)],
@@ -79,6 +80,7 @@ const EMOJI_ONLY = /^(?:\s*(?:\p{RI}{2}|\p{Emoji}\uFE0F?\u20E3|\p{Extended_Picto
 
 export function Markdown({ text, small = false }: { text: string; small?: boolean }) {
   if (!small && EMOJI_ONLY.test(text)) return <span className="jumbo">{text}</span>;
+  if (!small && /^(?:\s*<a?:\w+:\d+>){1,27}\s*$/.test(text)) return <span className="jumbo">{inline(text)}</span>;
   const out: ReactNode[] = [];
   const parts = text.split(/```(?:([\w+-]+)\n)?\n?([\s\S]+?)\n?```/g);
   for (let i = 0; i < parts.length; i += 3) {

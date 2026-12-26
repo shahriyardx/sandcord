@@ -1,6 +1,7 @@
 import { Copy, Plus } from "lucide-react";
-import { useState } from "react";
-import { control } from "./api.ts";
+import { useEffect, useState } from "react";
+import { asBot, control } from "./api.ts";
+import { EmojiImg } from "./extras.tsx";
 import { LiveLog } from "./log.tsx";
 import { copy } from "./members.tsx";
 import { Card, Shell } from "./shell.tsx";
@@ -54,6 +55,7 @@ function Bot({ bot, server }: { bot: Server["bots"][number]; server: Server }) {
       <Card title={`Commands (${bot.commands.length})`}>
         {bot.commands.length ? <ul className="plainlist">{bot.commands.map((c) => <li key={c.id}><b>{c.type === 1 ? "/" : ""}{c.name}</b> <small>{c.type === 1 ? c.description : c.type === 2 ? "on a person" : c.type === 3 ? "on a message" : "activity"}{c.guild_id && ` • only in ${server.guilds.find((g) => g.id === c.guild_id)?.name}`}</small></li>)}</ul> : <p>This bot has no commands yet. It must send them to Discord first.</p>}
       </Card>
+      <AppEmoji id={bot.id} />
       <Card title="Commands by web address">
         <p>Only for bots that are a web server and do not stay connected. Leave it empty for all other bots.</p>
         <Input field={{ name: "url", label: "Interactions endpoint URL", placeholder: "http://localhost:3000/interactions" }} value={url} onChange={setUrl} />
@@ -62,6 +64,15 @@ function Bot({ bot, server }: { bot: Server["bots"][number]; server: Server }) {
       <Card title="What this bot does"><LiveLog kinds={["rest", "event", "gateway"]} bot={bot.id} /></Card>
     </div>
   );
+}
+
+/** Emoji that belong to the bot. It can use them in all servers. */
+function AppEmoji({ id }: { id: string }) {
+  const base = `/applications/${id}/emojis`, [list, setList] = useState<any[]>([]), load = () => asBot(id, "GET", base).then((r) => setList(r.items), () => {});
+  useEffect(() => { void load(); }, [id]);
+  return <Card title={`Emoji of this bot (${list.length})`}><p>The bot can use these in all servers.</p>
+    {list.map((e) => <div key={e.id} className="person"><EmojiImg e={e} size={32} /><span><b>:{e.name}:</b></span><button className="button gray" onClick={() => copy(`<${e.animated ? "a" : ""}:${e.name}:${e.id}>`)}>Copy for bot</button><button className="button red" onClick={() => asBot(id, "DELETE", `${base}/${e.id}`).then(load, () => {})}>Delete</button></div>)}
+    <button className="button gray" onClick={() => ask("Add emoji", [{ name: "name", label: "Name", required: true, max: 32 }, { name: "image", label: "Picture, 256 KB or less", type: "file" }], "Add", (v) => asBot(id, "POST", base, v).then(load))}><Plus size={16} /> Add emoji</button></Card>;
 }
 
 function Connect() {

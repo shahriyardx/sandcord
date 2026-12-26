@@ -1,4 +1,5 @@
-import { channelOf, get, isText, type Message, type Server, set, toast, type View } from "./store.ts";
+import { useEffect, useReducer, useState } from "react";
+import { channelOf, get, isForum, isText, type Message, type Server, set, toast, useStore, type View } from "./store.ts";
 
 async function call(url: string, init: RequestInit = {}): Promise<any> {
   const r = await fetch(url, init), text = await r.text();
@@ -28,6 +29,8 @@ export function as(method: string, path: string, body?: unknown, opts: { files?:
   const p = call(`/fakecord/as/${who}${path}`, init);
   return opts.quiet ? p : p.catch(failed);
 }
+/** Uses Discord's own API as a bot. */
+export const asBot = (id: string, method: string, path: string, body?: unknown): Promise<any> => call(`/fakecord/as/${id}${path}`, { method, ...(body ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}) }).catch(failed);
 /** Uses fakecord's own API, for things that Discord does not have. */
 export const control = async (path: string, body: object = {}) => {
   const r = await call(`/fakecord/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }).catch(failed);
@@ -54,7 +57,7 @@ export async function refresh(): Promise<void> {
   const guildId = s.guildId === "home" || view.guilds.some((g) => g.id === s.guildId) ? s.guildId : view.guilds[0]?.id ?? "home";
   set({ server, view, me, guildId });
   const c = channelOf(get());
-  if (!c || !isText(c)) await openChannel(firstChannel());
+  if (!c || !(isText(c) || isForum(c))) await openChannel(firstChannel());
   else if (!s.view) await openChannel(c.id);
   else await loadCommands();
 }
@@ -75,7 +78,8 @@ export async function openChannel(id: string | null): Promise<void> {
   const { [id ?? ""]: _, ...unread } = get().unread;
   set({ channelId: id, messages: [], hasMore: false, commands: [], typing: {}, reply: null, editing: null, unread });
   void loadCommands();
-  if (!id) return;
+  const c = channelOf(get());
+  if (!id || (c && isForum(c))) return;
   const list: Message[] = await as("GET", `/channels/${id}/messages?limit=${PAGE}`, undefined, { self: true });
   if (get().channelId === id) set({ messages: list.reverse(), hasMore: list.length === PAGE });
 }
@@ -109,6 +113,19 @@ export type LiveListener = (e: any) => void;
 const live = new Set<LiveListener>();
 export const onLive = (fn: LiveListener) => { live.add(fn); return () => { live.delete(fn); }; };
 
+/** Loads something now, and again after each event that fits. The second value loads it again. */
+export function useLoad<T = any>(path: string | null, on?: RegExp, fallback: T | null = null): [T | null, () => void] {
+  const [value, setValue] = useState<T | null>(null), [n, again] = useReducer((x: number) => x + 1, 0), { power, me } = useStore();
+  useEffect(() => {
+    if (!path) return;
+    let here = true;
+    as("GET", path, undefined, { quiet: true }).then((v) => here && setValue(v), () => here && setValue(fallback));
+    return () => { here = false; };
+  }, [path, n, power, me]);
+  useEffect(() => (on ? onLive((e) => { if (e.t && on.test(e.t)) again(); }) : undefined), []);
+  return [value, again];
+}
+
 export function connectLive(): void {
   const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/fakecord/live`);
   ws.onopen = () => {
@@ -132,14 +149,14 @@ export function connectLive(): void {
       if (here && !s.messages.some((m) => m.id === e.d.id)) set({ messages: [...s.messages, { ...e.d, nonce: undefined }], typing });
       if (e.guild_id === null && !s.view?.dms.some((c) => c.id === e.channel_id)) refreshSoon();
       // A direct message between two other people is not for us.
-      const visible = e.guild_id === null ? e.d.author.id !== s.me && e.recipient_ids?.includes(s.me) : s.view?.guilds.some((g) => g.channels.some((c) => c.id === e.channel_id));
+      const visible = e.guild_id === null ? e.d.author.id !== s.me && e.recipient_ids?.includes(s.me) : s.view?.guilds.some((g) => g.channels.some((c) => c.id === e.channel_id) || g.threads.some((c) => c.id === e.channel_id && c.member));
       if (!here && visible && e.d.author.id !== s.me) {
         const mine = s.view?.guilds.find((g) => g.id === e.guild_id)?.members.find((m) => m.user.id === s.me)?.roles ?? [];
         const ping = e.guild_id === null || e.d.mention_everyone || e.d.mentions.some((u: any) => u.id === s.me) || e.d.mention_roles.some((r: string) => mine.includes(r));
         set({ unread: { ...s.unread, [e.channel_id]: (s.unread[e.channel_id] ?? 0) + (ping ? 1 : 0) } });
       }
     } else if (e.t === "MESSAGE_UPDATE") { if (here) void reload(e.d.id); }
-    else if (e.t.startsWith("MESSAGE_REACTION")) { if (here) void reload(e.d.message_id); }
+    else if (e.t.startsWith("MESSAGE_REACTION") || e.t.startsWith("MESSAGE_POLL")) { if (here) void reload(e.d.message_id); }
     else if (e.t === "MESSAGE_DELETE") { if (here) set({ messages: s.messages.filter((m) => m.id !== e.d.id) }); }
     else if (e.t === "MESSAGE_DELETE_BULK") { if (here) set({ messages: s.messages.filter((m) => !e.d.ids.includes(m.id)) }); }
     else if (e.t === "TYPING_START") {

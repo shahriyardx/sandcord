@@ -1,0 +1,88 @@
+// Threads and forums.
+import { Lock, MessageSquare, MessagesSquare, Pin, Plus, X } from "lucide-react";
+import { useState } from "react";
+import { P } from "@fakecord/server/src/permissions.ts";
+import { as, openChannel, refresh, useLoad } from "./api.ts";
+import { EmojiImg, withOwnEmoji } from "./extras.tsx";
+import { Markdown, time } from "./markdown.tsx";
+import { copy } from "./members.tsx";
+import { can, type Channel, get, type Guild, isForum, type MenuItem, type Message, nameOf, set, type Tag, useStore } from "./store.ts";
+import { ask, Avatar, confirm, Dialog, openMenu, openModal } from "./ui.tsx";
+
+export const threadsOf = (g: Guild, parent: string) => g.threads.filter((t) => t.parent_id === parent);
+const lastTime = (t: Channel) => Number(BigInt(t.last_message_id ?? t.id) >> 22n) + 1420070400000;
+const HOW_LONG: [string, string][] = [["60", "1 hour"], ["1440", "24 hours"], ["4320", "3 days"], ["10080", "1 week"]];
+
+export function newThread(channel: Channel, m?: Message): void {
+  const secret = !m && channel.type === 0 && can(channel.permissions, P.CREATE_PRIVATE_THREADS);
+  ask("Create thread", [
+    { name: "name", label: "Thread name", required: true, max: 100, value: m?.content.slice(0, 40) }, ...(m ? [] : [{ name: "text", label: "First message", type: "textarea" as const, max: 2000 }]),
+    ...(secret ? [{ name: "secret", label: "Private thread", type: "checkbox" as const, hint: "Only people that you add, and moderators, can see it." }] : []),
+  ], "Create thread", async (v) => {
+    const t = await as("POST", m ? `/channels/${channel.id}/messages/${m.id}/threads` : `/channels/${channel.id}/threads`, { name: v.name, ...(m ? {} : { type: v.secret ? 12 : channel.type === 5 ? 10 : 11 }) }, { self: true });
+    if (v.text) await as("POST", `/channels/${t.id}/messages`, { content: withOwnEmoji(v.text) }, { self: true });
+    await refresh(); await openChannel(t.id);
+  });
+}
+
+export function threadMenu(g: Guild, t: Channel): MenuItem[] {
+  const s = get(), parent = g.channels.find((c) => c.id === t.parent_id), manage = can(t.permissions, P.MANAGE_THREADS), own = manage || t.owner_id === s.me, data = t.thread_metadata!, edit = (b: object) => as("PATCH", `/channels/${t.id}`, b), forum = !!parent && isForum(parent), tags = parent?.available_tags ?? [];
+  return [
+    t.member ? { label: "Leave thread", onClick: () => as("DELETE", `/channels/${t.id}/thread-members/@me`, undefined, { self: true }) } : { label: "Join thread", onClick: () => as("PUT", `/channels/${t.id}/thread-members/@me`, undefined, { self: true }) },
+    { label: "Add a person…", onClick: () => ask("Add a person", [{ name: "id", label: "Who", type: "select", value: g.members[0]?.user.id, options: g.members.map((m): [string, string] => [m.user.id, nameOf(m.user, g)]) }], "Add", (v) => as("PUT", `/channels/${t.id}/thread-members/${v.id}`)) }, "-",
+    ...(own ? [{ label: "Edit thread…", onClick: () => ask("Edit thread", [{ name: "name", label: "Name", value: t.name, required: true, max: 100 }, { name: "auto_archive_duration", label: "Hide after no messages for", type: "select", value: String(data.auto_archive_duration), options: HOW_LONG },
+      ...(manage ? [{ name: "rate_limit_per_user", label: "Slow mode, in seconds", type: "number" as const, min: 0, max: 21600, value: t.rate_limit_per_user ?? 0 }] : [])], "Save", ({ auto_archive_duration, ...v }) => edit({ ...v, auto_archive_duration: Number(auto_archive_duration) })) }] : []),
+    ...(own && forum && tags.length ? [{ label: "Tags", children: tags.map((x): MenuItem => { const on = !!t.applied_tags?.includes(x.id); return { label: `${x.emoji_name ?? ""} ${x.name}`.trim(), checked: on, onClick: () => edit({ applied_tags: on ? t.applied_tags!.filter((id) => id !== x.id) : [...(t.applied_tags ?? []), x.id] }) }; }) }] : []),
+    ...(manage && forum ? [{ label: (t.flags ?? 0) & 2 ? "Unpin post" : "Pin post", onClick: () => edit({ flags: (t.flags ?? 0) ^ 2 }) }] : []),
+    ...(own ? [{ label: data.archived ? "Open again" : "Close thread", onClick: () => edit({ archived: !data.archived }) }] : []),
+    ...(manage ? [{ label: data.locked ? "Unlock thread" : "Lock thread", onClick: () => edit({ locked: !data.locked, ...(data.locked ? {} : { archived: true }) }) }, { label: "Delete thread", danger: true, onClick: () => confirm(`Delete ${t.name}`, "This deletes the thread and its messages. You cannot undo it.", "Delete", async () => { await as("DELETE", `/channels/${t.id}`); if (get().channelId === t.id) await openChannel(t.parent_id); }) }] : []), "-",
+    { label: "Copy thread ID", onClick: () => copy(t.id) },
+  ];
+}
+
+const go = (id: string) => { set({ modal: null }); void openChannel(id); };
+export const showThreads = (id: string) => openModal(<Threads id={id} />);
+function Threads({ id }: { id: string }) {
+  const s = useStore(), g = s.view!.guilds.find((x) => x.channels.some((c) => c.id === id)), channel = g?.channels.find((c) => c.id === id);
+  if (!g || !channel) return null;
+  const all = threadsOf(g, id).sort((a, b) => lastTime(b) - lastTime(a));
+  const part = (title: string, list: Channel[]) => list.length > 0 && <section><h3 className="label">{title} — {list.length}</h3>{list.map((t) => <button key={t.id} className="person" onClick={() => go(t.id)} onContextMenu={(e) => openMenu(e, threadMenu(g, t))}><MessageSquare size={20} /><span><b>{t.name}</b><small>{t.message_count} messages • {time(lastTime(t), "R")}{t.type === 12 && " • private"}{t.thread_metadata!.locked && " • locked"}</small></span></button>)}</section>;
+  return (
+    <Dialog label="Threads"><header><h2>Threads</h2><span className="space" />{can(channel.permissions, P.CREATE_PUBLIC_THREADS) && <button className="button" onClick={() => newThread(channel)}>Create</button>}<button className="icon" aria-label="Close" onClick={() => set({ modal: null })}><X size={22} /></button></header>
+      <div className="fields">{!all.length && <p>There are no threads. A thread is a small talk next to the channel.</p>}{part("Joined", all.filter((t) => !t.thread_metadata!.archived && t.member))}{part("Other open threads", all.filter((t) => !t.thread_metadata!.archived && !t.member))}{part("Closed", all.filter((t) => t.thread_metadata!.archived))}</div></Dialog>
+  );
+}
+
+/** The line under a message that opens its thread. */
+export function ThreadChip({ t, g }: { t: Channel; g?: Guild }) {
+  const now = g?.threads.find((x) => x.id === t.id) ?? t;
+  return <button className="threadchip" onClick={() => void openChannel(t.id)} onContextMenu={(e) => g && now.permissions !== undefined && openMenu(e, threadMenu(g, now))}><MessagesSquare size={18} /><b>{now.name}</b><span>{now.message_count ?? 0} messages ›</span></button>;
+}
+
+// ---- Forums ----
+const TagChip = ({ t, on, onClick }: { t: Tag; on?: boolean; onClick?: () => void }) => { const body = <>{(t.emoji_id || t.emoji_name) && <EmojiImg e={{ id: t.emoji_id, name: t.emoji_name }} size={14} />} {t.name}</>; return onClick ? <button className={on ? "chip on" : "chip"} aria-pressed={on} onClick={onClick}>{body}</button> : <span className="chip">{body}</span>; };
+function newPost(forum: Channel): void {
+  const tags = (forum.available_tags ?? []).filter((t) => !t.moderated || can(forum.permissions, P.MANAGE_THREADS));
+  ask("New post", [{ name: "name", label: "Title", required: true, max: 100 }, { name: "content", label: "Message", type: "textarea", required: true, max: 2000 }, ...tags.map((t) => ({ name: `tag${t.id}`, label: `${t.emoji_name ?? ""} ${t.name}`.trim(), type: "checkbox" as const }))], "Post", async (v) => {
+    const t = await as("POST", `/channels/${forum.id}/threads`, { name: v.name, message: { content: withOwnEmoji(v.content) }, applied_tags: tags.filter((x) => v[`tag${x.id}`]).map((x) => x.id) }, { self: true });
+    await refresh(); await openChannel(t.id);
+  });
+}
+export function Forum({ channel: c, guild: g }: { channel: Channel; guild: Guild }) {
+  const s = useStore(), [tags, setTags] = useState<string[]>([]), [sort, setSort] = useState(c.default_sort_order ?? 0), [found] = useLoad<any>(`/channels/${c.id}/threads/search`, /^(THREAD_|MESSAGE_(CREATE|UPDATE|DELETE))/);
+  const key = (t: Channel) => (sort ? Number(BigInt(t.id) >> 22n) : lastTime(t)), pinned = (t: Channel) => Number(!!((t.flags ?? 0) & 2)), list = threadsOf(g, c.id).filter((t) => !tags.length || tags.some((x) => t.applied_tags?.includes(x))).sort((a, b) => pinned(b) - pinned(a) || Number(a.thread_metadata!.archived) - Number(b.thread_metadata!.archived) || key(b) - key(a));
+  return (
+    <div className="forum">
+      {c.topic && <div className="card content"><Markdown text={c.topic} /></div>}
+      <div className="row">{BigInt(c.permissions) & P.SEND_MESSAGES ? <button className="button" onClick={() => newPost(c)}><Plus size={16} /> New post</button> : null}
+        {(c.available_tags ?? []).map((t) => <TagChip key={t.id} t={t} on={tags.includes(t.id)} onClick={() => setTags(tags.includes(t.id) ? tags.filter((x) => x !== t.id) : [...tags, t.id])} />)}<span className="space" />
+        <select aria-label="Order" value={sort} onChange={(e) => setSort(Number(e.target.value))}><option value={0}>Newest message first</option><option value={1}>Newest post first</option></select></div>
+      {list.map((t) => { const owner = s.server!.users.find((u) => u.id === t.owner_id), first: Message | undefined = found?.first_messages.find((m: Message) => m.id === t.id), picture = first?.attachments.find((a) => a.content_type?.startsWith("image/")); return (
+        <button key={t.id} className={`card post${t.id in s.unread ? " fresh" : ""}`} onClick={() => void openChannel(t.id)} onContextMenu={(e) => openMenu(e, threadMenu(g, t))}>
+          <span className="chips">{pinned(t) > 0 && <Pin size={14} />}{t.thread_metadata!.locked && <Lock size={14} />}{t.applied_tags?.map((id) => { const x = c.available_tags?.find((y) => y.id === id); return x && <TagChip key={id} t={x} />; })}{t.thread_metadata!.archived && <span className="chip">closed</span>}</span>
+          <h3>{t.name}</h3>{first && <p><b>{nameOf(first.author, g)}:</b> {first.content ? <Markdown text={first.content.split("\n")[0]!.slice(0, 200)} small /> : picture ? "picture" : "…"}</p>}
+          <small>{owner && <Avatar user={owner} size={16} />} <MessageSquare size={14} /> {t.message_count} • {time(lastTime(t), "R")}</small></button>); })}
+      {!list.length && <p className="dim">{tags.length ? "No post has these tags." : "There are no posts yet. Make the first one."}</p>}
+    </div>
+  );
+}

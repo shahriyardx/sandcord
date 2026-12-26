@@ -1,40 +1,62 @@
-import { AtSign, Bell, CornerUpLeft, Eye, File as FileIcon, Hash, Megaphone, Pencil, Pin, Plus, Reply, Smile, Trash2, UserPlus, Users, Volume2, X } from "lucide-react";
+import { AtSign, BarChart3, Bell, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Trash2, UserPlus, Users, Volume2, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
-import { as, loadOlder } from "./api.ts";
-import { EMOJI, withEmoji } from "./emoji.ts";
+import { as, loadOlder, openChannel } from "./api.ts";
+import { EMOJI } from "./emoji.ts";
+import { allEmoji, emojiKey, EmojiImg, forward, Forwarded, INVITE, InviteCard, newPoll, Poll, showPeople, StickerImg, withOwnEmoji } from "./extras.tsx";
 import { appItems, CommandBar, Components, dismiss, type Slash, slashes } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy, memberMenu, showProfile } from "./members.tsx";
-import { can, type Channel, channelOf, colorOf, get, type Guild, guildOf, hex, type Message, nameOf, set, useStore } from "./store.ts";
+import { can, type Channel, channelOf, colorOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore } from "./store.ts";
+import { Forum, newThread, showThreads, ThreadChip, threadMenu } from "./threads.tsx";
 import { Avatar, confirm, mediaUrl, openMenu, Tag } from "./ui.tsx";
 
-export const ChannelIcon = ({ type, size = 20 }: { type: number; size?: number }) => type === 2 ? <Volume2 size={size} /> : type === 5 ? <Megaphone size={size} /> : type === 1 ? <AtSign size={size} /> : <Hash size={size} />;
+export const ChannelIcon = ({ type, size = 20 }: { type: number; size?: number }) => type === 2 ? <Volume2 size={size} /> : type === 5 ? <Megaphone size={size} /> : type === 1 ? <AtSign size={size} /> : type === 12 ? <Lock size={size} /> : type === 10 || type === 11 ? <MessageSquare size={size} /> : type === 15 || type === 16 ? <MessagesSquare size={size} /> : type === 13 ? <RadioTower size={size} /> : <Hash size={size} />;
 const titleOf = (c: Channel) => (c.type === 1 ? nameOf(c.recipients![0]!) : c.name);
 
+/** Reads "from:ann in:general has:link hello" as Discord's search box does. */
+export function searchQuery(text: string, g: Pick<Guild, "members" | "channels" | "threads">): string {
+  const q = new URLSearchParams(), person = (n: string) => g.members.find((m) => [m.user.username, m.nick, m.user.global_name].some((x) => x?.toLowerCase() === n.replace(/^@/, "").toLowerCase()))?.user.id ?? "0";
+  const rest = text.replace(/(?:^|\s)(from|mentions|in|has|pinned|before|after):("[^"]+"|\S+)/g, (_, key: string, raw: string) => {
+    const v = raw.replace(/^"|"$/g, ""), day = (more: number) => String((BigInt(Math.max(0, Date.parse(v) + more * 86400_000 - 1420070400000) || 0)) << 22n);
+    if (key === "from") q.append("author_id", person(v)); else if (key === "mentions") q.append("mentions", person(v)); else if (key === "has") q.append("has", v); else if (key === "pinned") q.set("pinned", v);
+    else if (key === "in") q.append("channel_id", [...g.channels, ...g.threads].find((c) => c.name === v.replace(/^#/, ""))?.id ?? "0"); else if (key === "before") q.set("max_id", day(0)); else q.set("min_id", day(1));
+    return " ";
+  }).replace(/\s+/g, " ").trim();
+  if (rest) q.set("content", rest);
+  return q.toString();
+}
 export function Chat() {
-  const s = useStore(), channel = channelOf(s), guild = guildOf(s), [pins, setPins] = useState<Message[] | null>(null);
-  useEffect(() => setPins(null), [channel?.id]);
+  const s = useStore(), channel = channelOf(s), guild = guildOf(s), [panel, setPanel] = useState<{ title: string; list: Message[]; pins?: boolean } | null>(null), [q, setQ] = useState("");
+  useEffect(() => { if (panel?.pins) setPanel(null); }, [channel?.id]);
+  useEffect(() => { setPanel(null); setQ(""); }, [s.guildId, s.me]);
   if (!channel) return <main className="chat empty"><p>{s.guildId === "home" ? "Choose a person on the left to write to them." : "You cannot see a text channel in this server."}</p></main>;
+  const parent = isThread(channel) ? guild?.channels.find((c) => c.id === channel.parent_id) : undefined, forum = isForum(channel);
+  const find = async () => { if (guild && q.trim()) { const r = await as("GET", `/guilds/${guild.id}/messages/search?${searchQuery(q, guild)}`); setPanel({ title: `${r.total_results} ${r.total_results === 1 ? "result" : "results"}`, list: r.messages.map((x: Message[]) => x[0]) }); } };
   return (
     <main className="chat">
       <header className="bar">
+        {parent && <><button className="crumb" onClick={() => void openChannel(parent.id)}><ChannelIcon type={parent.type} size={20} />{parent.name}</button> › </>}
         <ChannelIcon type={channel.type} size={24} /><h1>{titleOf(channel)}</h1>
-        {channel.topic && <span className="topic" title={channel.topic}><Markdown text={channel.topic} small /></span>}
+        {channel.topic && !forum && <span className="topic" title={channel.topic}><Markdown text={channel.topic} small /></span>}
         <span className="space" />
-        <button className="icon" aria-label="Pinned messages" title="Pinned messages" onClick={async () => setPins(pins ? null : (await as("GET", `/channels/${channel.id}/messages/pins`)).items.map((x: any) => x.message))}><Pin size={22} /></button>
+        {parent && <button className="icon" aria-label="Thread options" title="Thread options" onClick={(e) => openMenu(e, threadMenu(guild!, channel))}><MoreHorizontal size={22} /></button>}
+        {(channel.type === 0 || channel.type === 5) && <button className="icon" aria-label="Threads" title="Threads" onClick={() => showThreads(channel.id)}><MessagesSquare size={22} /></button>}
+        {!forum && <button className="icon" aria-label="Pinned messages" title="Pinned messages" onClick={async () => setPanel(panel?.pins ? null : { title: "Pinned messages", pins: true, list: (await as("GET", `/channels/${channel.id}/messages/pins`)).items.map((x: any) => x.message) })}><Pin size={22} /></button>}
         {guild && <button className={s.showMembers ? "icon on" : "icon"} aria-label="Member list" aria-pressed={s.showMembers} title="Member list" onClick={() => set({ showMembers: !s.showMembers })}><Users size={22} /></button>}
-        {pins && (
-          <section className="pins" aria-label="Pinned messages">
-            <h2>Pinned messages <button className="icon" aria-label="Close" onClick={() => setPins(null)}><X size={18} /></button></h2>
-            {pins.length ? pins.map((m) => <div key={m.id}><Row m={m} first guild={guild} channel={channel} still />
-              <button className="plain" onClick={async () => { await as("DELETE", `/channels/${channel.id}/messages/pins/${m.id}`); setPins(pins.filter((x) => x !== m)); }}>Unpin</button></div>)
-              : <p>This channel has no pinned messages.</p>}
+        {guild && <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); void find().catch(() => {}); }}><input aria-label="Search messages" placeholder="Search" title="Also: from:name  in:channel  has:link  mentions:name  pinned:true  before:2026-01-31  after:2026-01-31" value={q} onChange={(e) => setQ(e.target.value)} /><button className="icon" aria-label="Search"><Search size={16} /></button></form>}
+        {panel && (
+          <section className="pins" aria-label={panel.title}>
+            <h2>{panel.title} <button className="icon" aria-label="Close" onClick={() => setPanel(null)}><X size={18} /></button></h2>
+            {panel.list.length ? panel.list.map((m) => { const at = [...(guild?.channels ?? []), ...(guild?.threads ?? [])].find((c) => c.id === m.channel_id) ?? channel; return <div key={m.id}>{!panel.pins && <button className="plain" onClick={() => void openChannel(at.id)}>#{at.name}</button>}<Row m={m} first guild={guild} channel={at} still />
+              {panel.pins && <button className="plain" onClick={async () => { await as("DELETE", `/channels/${channel.id}/messages/pins/${m.id}`); setPanel({ ...panel, list: panel.list.filter((x) => x !== m) }); }}>Unpin</button>}</div>; })
+              : <p>{panel.pins ? "This channel has no pinned messages." : "I found nothing."}</p>}
           </section>
         )}
       </header>
-      <Messages key={channel.id} channel={channel} guild={guild} />
-      <Composer key={`c${channel.id}${s.me}`} channel={channel} guild={guild} />
+      {forum && guild ? <Forum key={channel.id} channel={channel} guild={guild} /> : <>
+        <Messages key={channel.id} channel={channel} guild={guild} />
+        <Composer key={`c${channel.id}${s.me}`} channel={channel} guild={guild} /></>}
     </main>
   );
 }
@@ -65,13 +87,13 @@ function Messages({ channel, guild }: { channel: Channel; guild?: Guild }) {
     <div className="messages" ref={box} onScroll={scroll}>
       {!hasMore && (
         <div className="start"><span><ChannelIcon type={channel.type} size={40} /></span>
-          <h2>{channel.type === 1 ? titleOf(channel) : `Welcome to #${channel.name}!`}</h2>
-          <p>{channel.type === 1 ? `This is the start of your direct messages with ${titleOf(channel)}.` : `This is the start of the #${channel.name} channel.`}</p></div>
+          <h2>{channel.type === 1 || isThread(channel) ? titleOf(channel) : `Welcome to #${channel.name}!`}</h2>
+          <p>{channel.type === 1 ? `This is the start of your direct messages with ${titleOf(channel)}.` : isThread(channel) ? "This is the start of the thread." : `This is the start of the #${channel.name} channel.`}</p></div>
       )}
       <ol>
         {messages.map((m, i) => {
           const before = messages[i - 1], day = new Date(m.timestamp).toDateString(), newDay = !before || new Date(before.timestamp).toDateString() !== day;
-          const first = newDay || before.author.id !== m.author.id || Date.parse(m.timestamp) - Date.parse(before.timestamp) > 420_000 || m.type !== 0 || !NORMAL.includes(before.type) || m.flags & 64 || before.flags & 64;
+          const first = newDay || before.author.id !== m.author.id || before.author.username !== m.author.username || Date.parse(m.timestamp) - Date.parse(before.timestamp) > 420_000 || m.type !== 0 || !NORMAL.includes(before.type) || m.flags & 64 || before.flags & 64;
           return <li key={m.id}>{newDay && <div className="day"><span>{time(Date.parse(m.timestamp), "D")}</span></div>}<Row m={m} first={!!first} guild={guild} channel={channel} /></li>;
         })}
       </ol>
@@ -94,20 +116,31 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
   const canDelete = mine || (guild && may(P.MANAGE_MESSAGES)), system = !NORMAL.includes(m.type), secret = !!(m.flags & 64), top = first || ALONE.includes(m.type);
   const menu = (e: React.MouseEvent) => still || openMenu(e, secret ? [{ label: "Copy text", onClick: () => copy(m.content) }, { label: "Dismiss message", onClick: () => dismiss(m) }, { label: "Copy message ID", onClick: () => copy(m.id) }] : [
     { label: "Add reaction", children: ["👍", "❤️", "😂", "🎉", "👀", "🔥"].map((x) => ({ label: x, onClick: () => react(x) })) }, "-",
-    ...(system ? [] : [{ label: "Reply", onClick: () => set({ reply: m }) }]),
-    ...(mine && !system ? [{ label: "Edit message", onClick: () => set({ editing: m.id }) }] : []),
+    ...(system ? [] : [{ label: "Reply", onClick: () => set({ reply: m }) }, ...(m.poll ? [] : [{ label: "Forward…", onClick: () => forward(m) }])]),
+    ...(!system && !m.thread && (channel.type === 0 || channel.type === 5) && may(P.CREATE_PUBLIC_THREADS) ? [{ label: "Create thread", onClick: () => newThread(channel, m) }] : []),
+    ...(channel.type === 5 && !system && !(m.flags & 3) && (mine || may(P.MANAGE_MESSAGES)) ? [{ label: "Publish", onClick: () => as("POST", `${path}/crosspost`) }] : []),
+    ...(mine && m.poll && !m.poll.results.is_finalized ? [{ label: "End poll now", onClick: () => as("POST", `/channels/${channel.id}/polls/${m.id}/expire`, undefined, { self: true }) }] : []),
+    ...(mine && !system && !m.message_snapshots && !m.poll ? [{ label: "Edit message", onClick: () => set({ editing: m.id }) }] : []),
     ...(may(P.PIN_MESSAGES) || may(P.MANAGE_MESSAGES) ? [{ label: m.pinned ? "Unpin message" : "Pin message", onClick: () => as(m.pinned ? "DELETE" : "PUT", `/channels/${channel.id}/messages/pins/${m.id}`) }] : []),
     { label: "Copy text", onClick: () => copy(m.content) }, "-", ...appItems(3, m.id),
     ...(guild && m.reactions.length && may(P.MANAGE_MESSAGES) ? [{ label: "Remove all reactions", danger: true, onClick: () => as("DELETE", `${path}/reactions`) }] : []),
     ...(canDelete ? [{ label: "Delete message", danger: true, onClick: remove }] : []), "-",
     { label: "Copy message ID", onClick: () => copy(m.id) },
   ]);
-  const person = { onClick: (e: React.MouseEvent) => showProfile(m.author, e), onContextMenu: (e: React.MouseEvent) => openMenu(e, memberMenu(m.author, guild)) };
+  const person = { onClick: (e: React.MouseEvent) => m.webhook_id && !s.server?.users.some((u) => u.id === m.author.id) ? undefined : showProfile(m.author, e), onContextMenu: (e: React.MouseEvent) => openMenu(e, m.webhook_id ? [{ label: "Copy webhook ID", onClick: () => copy(m.webhook_id) }] : memberMenu(m.author, guild)) };
+  const who = <button className="name" {...person}>{nameOf(m.author, guild)}</button>, place = (id?: string) => { const c = [...(guild?.channels ?? []), ...(guild?.threads ?? [])].find((x) => x.id === id); return <button className="name" onClick={() => c && void openChannel(c.id)}>{c?.name ?? "a channel"}</button>; };
+  if (m.type === 21) return m.referenced_message ? <Row m={m.referenced_message} first guild={guild} channel={channel} still /> : <article className="message system"><MessageSquare size={18} /><p>The first message of this thread was deleted.</p></article>;
+  if (m.type === 24) { const f = Object.fromEntries((m.embeds[0]?.fields ?? []).map((x: any) => [x.name, x.value])); return (
+    <article className="message system" onContextMenu={menu}><ShieldAlert size={18} color="#f0b232" /><p><b>AutoMod</b> {f.flagged_message_id ? "flagged" : "blocked"} a message of {who}{f.channel_id && <> in {place(f.channel_id)}</>} <time>{when(m.timestamp)}</time></p>
+      <div className="embed" style={{ borderColor: "#f0b232" }}><div className="content"><Markdown text={m.embeds[0]?.description ?? ""} small /><small className="subtext">Rule: {f.rule_name}{f.keyword && ` • Word: ${f.keyword}`}</small></div></div></article>); }
+  if (m.type === 46) { const f = Object.fromEntries((m.embeds[0]?.fields ?? []).map((x: any) => [x.name, x.value])); return (
+    <article className="message system" onContextMenu={menu}><BarChart3 size={18} /><p>The poll of {who} <b>{f.poll_question_text}</b> has closed. {f.victor_answer_text ? <>Winner: <b>{f.victor_answer_text}</b> ({f.victor_answer_votes} of {f.total_votes} votes).</> : "There is no winner."} <time>{when(m.timestamp)}</time></p></article>); }
   if (system) return (
     <article className="message system" onContextMenu={menu}>
-      {m.type === 7 ? <UserPlus size={18} color="#23a55a" /> : m.type === 6 ? <Pin size={18} /> : <Bell size={18} />}
+      {m.type === 7 ? <UserPlus size={18} color="#23a55a" /> : m.type === 18 ? <MessagesSquare size={18} /> : m.type === 6 ? <Pin size={18} /> : <Bell size={18} />}
       <p>{m.type === 7 ? (() => { const [a, b] = JOINED[Number(BigInt(m.id) >> 22n) % JOINED.length]!.split("%s"); return <>{a}<button className="name" {...person}>{nameOf(m.author, guild)}</button>{b}</>; })()
-        : m.type === 6 ? <><button className="name" {...person}>{nameOf(m.author, guild)}</button> pinned a message to this channel.</> : m.content} <time>{when(m.timestamp)}</time></p>
+        : m.type === 6 ? <>{who} pinned a message to this channel.</> : m.type === 18 ? <>{who} started a thread: {guild?.threads.some((t) => t.id === m.message_reference?.channel_id) ? place(m.message_reference?.channel_id) : <b>{m.content}</b>}</>
+        : m.type === 12 ? <>{who} added <b>{m.content}</b> to this channel. Its news will show here.</> : m.content} <time>{when(m.timestamp)}</time></p>
       <Reactions m={m} react={react} />
     </article>
   );
@@ -122,17 +155,24 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
           <h3><button className="name" style={{ color: colorOf(m.author.id, guild) }} {...person}>{nameOf(m.author, guild)}</button><Tag user={m.author} /><time title={time(Date.parse(m.timestamp), "F")}>{when(m.timestamp)}</time></h3></>
         : <time className="clock">{time(Date.parse(m.timestamp), "t")}</time>}
       {s.editing === m.id && !still ? <Editor m={m} path={path} /> : m.content && <div className="content"><Markdown text={m.content} />{m.edited_timestamp && <small className="edited" title={time(Date.parse(m.edited_timestamp), "F")}> (edited)</small>}</div>}
+      {m.message_snapshots?.map(({ message: x }: any, i: number) => <Forwarded key={i}>{x.content && <div className="content"><Markdown text={x.content} /></div>}{x.attachments.map((a: any) => <Attachment key={a.id} a={a} />)}{x.embeds.map((e: any, n: number) => <Embed key={n} e={e} />)}{x.sticker_items?.map((t: any) => <StickerImg key={t.id} s={t} />)}
+        {(() => { const at = s.view!.guilds.find((g) => g.id === m.message_reference?.guild_id), c = at?.channels.find((y) => y.id === m.message_reference?.channel_id); return <small>{c && <>#{c.name} • </>}{when(x.timestamp)}</small>; })()}</Forwarded>)}
       {!!(m.flags & 128) && <p className="thinking"><i /><i /><i /> {nameOf(m.author, guild)} is thinking…</p>}
       {!(m.flags & 32768) && m.attachments.filter((a) => !JSON.stringify(m.embeds).includes(a.url)).map((a) => <Attachment key={a.id} a={a} />)}
       {!(m.flags & 4) && m.embeds.map((e, i) => <Embed key={i} e={e} />)}
+      {m.sticker_items?.map((t: any) => <StickerImg key={t.id} s={t} />)}
+      {m.poll && <Poll m={m} channel={channel} />}
+      {!still && [...new Set([...m.content.matchAll(INVITE)].map((x) => x[1]!))].slice(0, 3).map((code) => <InviteCard key={code} code={code} />)}
       {m.components.length > 0 && <Components m={m} />}
       {secret && <p className="only"><Eye size={14} /> Only you can see this • <button onClick={() => dismiss(m)}>Dismiss message</button></p>}
-      <Reactions m={m} react={react} />
+      <Reactions m={m} react={react} path={path} clean={!!guild && may(P.MANAGE_MESSAGES)} />
+      {m.thread && m.thread.id !== channel.id && !still && <ThreadChip t={m.thread} g={guild} />}
       {!still && !secret && (
         <div className="tools">
           {may(P.ADD_REACTIONS) && <button className="icon" aria-label="Add reaction" title="Add reaction" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPicking(picking ? null : { x: r.right, y: r.top }); }}><Smile size={18} /></button>}
-          {mine && <button className="icon" aria-label="Edit" title="Edit" onClick={() => set({ editing: m.id })}><Pencil size={18} /></button>}
+          {mine && !m.message_snapshots && !m.poll && <button className="icon" aria-label="Edit" title="Edit" onClick={() => set({ editing: m.id })}><Pencil size={18} /></button>}
           <button className="icon" aria-label="Reply" title="Reply" onClick={() => set({ reply: m })}><Reply size={18} /></button>
+          {!m.poll && <button className="icon" aria-label="Forward" title="Forward" onClick={() => forward(m)}><ForwardIcon size={18} /></button>}
           {canDelete && <button className="icon red" aria-label="Delete" title="Delete. Hold Shift to skip the question." onClick={(e) => (e.shiftKey ? as("DELETE", path, undefined, { self: mine }) : remove())}><Trash2 size={18} /></button>}
         </div>
       )}
@@ -141,16 +181,17 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
   );
 }
 
-function Reactions({ m, react }: { m: Message; react: (emoji: string, on?: boolean) => unknown }) {
+function Reactions({ m, react, path, clean }: { m: Message; react: (emoji: string, on?: boolean) => unknown; path?: string; clean?: boolean }) {
   if (!m.reactions.length) return null;
-  return <div className="reactions">{m.reactions.map((r) => <button key={r.emoji.name} className={r.me ? "me" : ""} aria-pressed={r.me} onClick={() => react(r.emoji.name, !r.me)}>{r.emoji.name} <b>{r.count}</b></button>)}</div>;
+  return <div className="reactions">{m.reactions.map((r) => { const key = emojiKey(r.emoji), at = `${path}/reactions/${encodeURIComponent(key)}`; return (
+    <button key={key} className={r.me ? "me" : ""} aria-pressed={r.me} onClick={() => react(key, !r.me)} onContextMenu={(e) => path && openMenu(e, [{ label: "See who reacted", onClick: () => showPeople("Reactions", () => as("GET", `${at}?limit=100`)) }, ...(clean ? [{ label: "Remove this reaction", danger: true, onClick: () => as("DELETE", at) }] : [])])}><EmojiImg e={r.emoji} /> <b>{r.count}</b></button>); })}</div>;
 }
 
 function Editor({ m, path }: { m: Message; path: string }) {
   const [text, setText] = useState(m.content), stop = () => set({ editing: null });
   const save = async () => {
     if (!text.trim() && !m.attachments.length) return confirm("Delete message", "Do you want to delete this message?", "Delete", () => as("DELETE", path, undefined, { self: true }));
-    if (text !== m.content) await as("PATCH", path, { content: withEmoji(text) }, { self: true });
+    if (text !== m.content) await as("PATCH", path, { content: withOwnEmoji(text) }, { self: true });
     stop();
   };
   return (
@@ -173,7 +214,7 @@ function Attachment({ a }: { a: any }) {
   );
 }
 
-function Embed({ e }: { e: any }) {
+export function Embed({ e }: { e: any }) {
   const text = (t: string) => <Markdown text={t} small />;
   return (
     <div className="embed" style={{ borderColor: e.color != null ? hex(e.color) : "#1e1f22" }}>
@@ -190,16 +231,20 @@ function Embed({ e }: { e: any }) {
   );
 }
 
-export function EmojiPicker({ at, pick, close }: { at: { x: number; y: number }; pick: (emoji: string) => void; close: () => void }) {
-  const [q, setQ] = useState(""), ref = useRef<HTMLDivElement>(null);
+export function EmojiPicker({ at, pick, close, sticker }: { at: { x: number; y: number }; pick: (emoji: string, own?: Emoji) => void; close: () => void; sticker?: (s: Sticker) => void }) {
+  const [q, setQ] = useState(""), ref = useRef<HTMLDivElement>(null), [tab, setTab] = useState<"emoji" | "stickers">("emoji"), [packs, setPacks] = useState<Sticker[]>([]), { view } = useStore(), has = (n: string) => n.toLowerCase().includes(q.toLowerCase());
   useEffect(() => {
     const out = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
     setTimeout(() => addEventListener("mousedown", out)); return () => removeEventListener("mousedown", out);
   }, [close]);
+  useEffect(() => { if (tab === "stickers") void as("GET", "/sticker-packs").then((r) => setPacks(r.sticker_packs.flatMap((p: any) => p.stickers))); }, [tab]);
+  const own = allEmoji().filter((e) => has(e.name));
   return (
-    <div className="picker" ref={ref} role="dialog" aria-label="Emoji" style={{ left: Math.max(8, Math.min(at.x - 340, innerWidth - 348)), top: Math.max(8, Math.min(at.y - 330, innerHeight - 340)) }} onKeyDown={(e) => e.key === "Escape" && close()}>
-      <input autoFocus placeholder="Find an emoji, or paste one" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && q && !EMOJI.some(([n]) => n.includes(q))) pick(q); }} />
-      <div>{EMOJI.filter(([n]) => n.includes(q.toLowerCase())).map(([n, x]) => <button key={n} title={`:${n}:`} aria-label={n} onClick={() => pick(x)}>{x}</button>)}</div>
+    <div className="picker" ref={ref} role="dialog" aria-label={tab === "emoji" ? "Emoji" : "Stickers"} style={{ left: Math.max(8, Math.min(at.x - 340, innerWidth - 348)), top: Math.max(8, Math.min(at.y - 330, innerHeight - 340)) }} onKeyDown={(e) => e.key === "Escape" && close()}>
+      {sticker && <nav>{(["emoji", "stickers"] as const).map((t) => <button key={t} className={t === tab ? "chip on" : "chip"} aria-pressed={t === tab} onClick={() => setTab(t)}>{t === "emoji" ? "Emoji" : "Stickers"}</button>)}</nav>}
+      <input autoFocus placeholder={tab === "emoji" ? "Find an emoji, or paste one" : "Find a sticker"} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (tab === "emoji" && e.key === "Enter" && q && !own.length && !EMOJI.some(([n]) => n.includes(q))) pick(q); }} />
+      {tab === "stickers" ? <div className="stickers">{[...(view?.guilds.flatMap((g) => g.stickers) ?? []), ...packs].filter((x) => has(x.name)).map((x) => <button key={x.id} title={x.name} aria-label={x.name} onClick={() => sticker!(x)}><StickerImg s={x} size={90} /><small>{x.name}</small></button>)}</div>
+        : <div>{own.map((e) => <button key={e.id} title={`:${e.name}:`} aria-label={e.name} onClick={() => pick(`${e.name}:${e.id}`, e)}><EmojiImg e={e} size={28} /></button>)}{EMOJI.filter(([n]) => has(n)).map(([n, x]) => <button key={n} title={`:${n}:`} aria-label={n} onClick={() => pick(x)}>{x}</button>)}</div>}
     </div>
   );
 }
@@ -214,13 +259,13 @@ function hints(word: string, guild?: Guild): Hint[] {
     ...["everyone", "here"].filter((x) => x.startsWith(q)).map((x) => ({ text: `@${x}`, label: `@${x}`, note: "all members" })),
   ];
   if (word[0] === "#" && guild) return guild.channels.filter((c) => c.type !== 4 && has(c.name)).slice(0, 10).map((c) => ({ text: `<#${c.id}>`, label: <><ChannelIcon type={c.type} />{c.name}</> }));
-  if (word[0] === ":" && q.length > 1) return EMOJI.filter(([n]) => n.includes(q)).slice(0, 10).map(([n, x]) => ({ text: x, label: <>{x} :{n}:</> }));
+  if (word[0] === ":" && q.length > 1) return [...allEmoji().filter((e) => has(e.name)).slice(0, 8).map((e) => ({ text: `<${e.animated ? "a" : ""}:${e.name}:${e.id}>`, label: <><EmojiImg e={e} size={22} /> :{e.name}:</> })), ...EMOJI.filter(([n]) => n.includes(q)).slice(0, 10).map(([n, x]) => ({ text: x, label: <>{x} :{n}:</> }))];
   return [];
 }
 
 function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   const s = useStore(), [text, setText] = useState(""), [files, setFiles] = useState<File[]>([]), [ping, setPing] = useState(true), [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
-  const area = useRef<HTMLTextAreaElement>(null), typed = useRef(0), [caret, setCaret] = useState(0), [pick, setPick] = useState(0);
+  const area = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), typed = useRef(0), [caret, setCaret] = useState(0), [pick, setPick] = useState(0);
   const [slash, setSlash] = useState<Slash | null>(null);
   const isCommand = text.startsWith("/") && !text.includes("\n"), word = isCommand ? text : /(?:^|\s)([@#:][^\s@#:]*)$/.exec(text.slice(0, caret))?.[1];
   const list: Hint[] = !word ? [] : !isCommand ? hints(word, guild)
@@ -229,6 +274,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   useEffect(() => { if (s.reply) area.current?.focus(); }, [s.reply]);
   useLayoutEffect(() => { const a = area.current; if (a) { a.style.height = "auto"; a.style.height = `${Math.min(a.scrollHeight, innerHeight / 2)}px`; } }, [text]);
   const muted = guild?.members.find((m) => m.user.id === s.me)?.communication_disabled_until, timedOut = !!muted && Date.parse(muted) > Date.now();
+  if (channel.thread_metadata?.locked && !(BigInt(channel.permissions) & P.MANAGE_THREADS)) return <div className="composer off">This thread is locked.</div>;
   if (guild && !(BigInt(channel.permissions) & P.SEND_MESSAGES)) return <div className="composer off">{timedOut ? `You are in timeout. It ends ${time(Date.parse(muted!), "R")}.` : "You do not have permission to send messages in this channel."}</div>;
 
   const insert = (value: string, from: number, to: number) => { setText(text.slice(0, from) + value + text.slice(to)); setTimeout(() => { area.current?.focus(); area.current?.setSelectionRange(from + value.length, from + value.length); setCaret(from + value.length); }); };
@@ -239,7 +285,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
     setText(""); setFiles([]); set({ reply: null });
     try {
       await as("POST", `/channels/${channel.id}/messages`, {
-        content: withEmoji(before.text.trim()), ...(before.reply ? { message_reference: { message_id: before.reply.id }, allowed_mentions: { parse: ["users", "roles", "everyone"], replied_user: ping } } : {}),
+        content: withOwnEmoji(before.text.trim()), ...(before.reply ? { message_reference: { message_id: before.reply.id }, allowed_mentions: { parse: ["users", "roles", "everyone"], replied_user: ping } } : {}),
       }, { files: before.files, self: true });
       typed.current = 0;
     } catch { setText(before.text); setFiles(before.files); set({ reply: before.reply }); }
@@ -263,12 +309,14 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
       {s.reply && <div className="replybar">Replying to <b>{nameOf(s.reply.author, guild)}</b><span className="space" /><button className={ping ? "plain on" : "plain"} aria-pressed={ping} onClick={() => setPing(!ping)}>@ {ping ? "ON" : "OFF"}</button><button className="icon" aria-label="Stop the reply" onClick={() => set({ reply: null })}><X size={16} /></button></div>}
       {files.length > 0 && <div className="uploads">{files.map((f, i) => <figure key={i}>{f.type.startsWith("image/") ? <img src={URL.createObjectURL(f)} alt="" /> : <FileIcon size={48} />}<figcaption>{f.name}</figcaption><button className="icon red" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x !== f))}><Trash2 size={16} /></button></figure>)}</div>}
       <div className="write">
-        <label className="icon" title="Add a file"><Plus size={22} /><input type="file" multiple aria-label="Add a file" onChange={(e) => { add(e.target.files ?? []); e.target.value = ""; }} /></label>
-        <textarea ref={area} rows={1} maxLength={2000} aria-label="Message" placeholder={`Message ${channel.type === 1 ? "@" : "#"}${titleOf(channel)}`} value={text} onKeyDown={keys}
+        <button className="icon" aria-label="More" title="More" onClick={(e) => openMenu(e, [{ label: "Upload a file", onClick: () => file.current?.click() }, { label: "Create poll", onClick: () => newPoll(channel) }, ...(channel.type === 0 || channel.type === 5 ? [{ label: "Create thread", onClick: () => newThread(channel) }] : [])])}><Plus size={22} /></button>
+        <input ref={file} type="file" tabIndex={-1} multiple aria-label="Add a file" onChange={(e) => { add(e.target.files ?? []); e.target.value = ""; }} />
+        <textarea ref={area} rows={1} maxLength={2000} aria-label="Message" placeholder={`Message ${channel.type === 1 ? "@" : isThread(channel) ? "" : "#"}${titleOf(channel)}`} value={text} onKeyDown={keys}
           onChange={(e) => { change(e.target.value); setCaret(e.target.selectionStart); }} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files); } }} />
         <button className="icon" aria-label="Emoji" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPicker(picker ? null : { x: r.right, y: r.top }); }}><Smile size={22} /></button>
       </div>
-      {picker && <EmojiPicker at={picker} close={() => setPicker(null)} pick={(x) => { setPicker(null); insert(x, caret, caret); }} />}
+      {picker && <EmojiPicker at={picker} close={() => setPicker(null)} pick={(x, own) => { setPicker(null); insert(own ? `<${own.animated ? "a" : ""}:${x}>` : x, caret, caret); }}
+        sticker={(x) => { setPicker(null); void as("POST", `/channels/${channel.id}/messages`, { sticker_ids: [x.id] }, { self: true }).catch(() => {}); }} />}
       <Typing guild={guild} />
     </div>
   );

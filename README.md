@@ -43,7 +43,19 @@ Set `FAKECORD=off` to use real Discord.
 Other languages: set the API address to `http://127.0.0.1:4500/api/v10` in your
 bot. Nothing stops such a bot from using real Discord if you set it wrong.
 
+## What you can test
+
+Members, roles, channels, permissions, messages, commands, buttons, menus and
+forms. Threads, forums, polls, emoji, stickers, forwards, webhooks, invites,
+templates, events, AutoMod, onboarding and requests to join.
+
+Polls, invites, threads and events end by the clock. On the admin page you can
+let the clock jump, so you do not have to wait.
+
 ## Limits
+
+- AutoMod: the ready word lists have a few test words only. "Spam" means the same
+  text five times in ten seconds. Real Discord keeps its own rules secret.
 
 - To open fakecord to other computers, set `FAKECORD_HOST` and `FAKECORD_PASSWORD`.
   The web page then asks for the user name `fakecord` and the password. Bots put

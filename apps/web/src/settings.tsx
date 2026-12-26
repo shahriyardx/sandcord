@@ -4,7 +4,8 @@ import { P } from "@fakecord/server/src/permissions.ts";
 import { as, onLive } from "./api.ts";
 import { time } from "./markdown.tsx";
 import { memberMenu } from "./members.tsx";
-import { can, colorOf, type Guild, guildOf, hex, nameOf, type Overwrite, type Role, useStore } from "./store.ts";
+import { ForumTags, Invites, moreTabs, Webhooks } from "./server.tsx";
+import { can, colorOf, type Guild, guildOf, hex, isForum, nameOf, type Overwrite, type Role, set, useStore } from "./store.ts";
 import { Avatar, closeModal, confirm, Dialog, type Field, GuildIcon, Input, openMenu, Tag } from "./ui.tsx";
 
 const words = (k: string) => k.toLowerCase().replaceAll("_", " ").replace(/^./, (x) => x.toUpperCase()).replace("guild", "server");
@@ -62,6 +63,7 @@ export function GuildSettings({ id }: { id: string }) {
   if (may(P.MANAGE_ROLES)) tabs.push(["Roles", () => <Roles g={g} />]);
   tabs.push(["Members", () => <Members g={g} />]);
   if (may(P.MANAGE_GUILD) && may(P.MANAGE_ROLES)) tabs.push(["Apps", () => <Apps g={g} />]);
+  tabs.push(...moreTabs(g, may));
   if (may(P.BAN_MEMBERS)) tabs.push(["Bans", () => <Bans g={g} />]);
   if (may(P.VIEW_AUDIT_LOG)) tabs.push(["Audit log", () => <Audit g={g} />]);
   return <Full title={g.name} tabs={tabs} />;
@@ -133,7 +135,7 @@ function Apps({ g }: { g: Guild }) {
   );
 }
 
-const ACTIONS: Record<number, string> = { 1: "changed the server", 10: "created a channel", 11: "changed a channel", 12: "deleted a channel", 13: "added channel permissions for", 14: "changed channel permissions for", 15: "removed channel permissions for", 20: "kicked", 21: "removed inactive members", 22: "banned", 23: "removed the ban of", 24: "changed", 25: "changed the roles of", 26: "moved a member in voice", 27: "disconnected a member from voice", 28: "added the bot", 30: "created the role", 31: "changed the role", 32: "deleted the role", 72: "deleted a message of", 73: "deleted many messages", 74: "pinned a message of", 75: "unpinned a message of", 121: "changed who can use commands" };
+const ACTIONS: Record<number, string> = { 1: "changed the server", 10: "created a channel", 11: "changed a channel", 12: "deleted a channel", 13: "added channel permissions for", 14: "changed channel permissions for", 15: "removed channel permissions for", 20: "kicked", 21: "removed inactive members", 22: "banned", 23: "removed the ban of", 24: "changed", 25: "changed the roles of", 26: "moved a member in voice", 27: "disconnected a member from voice", 28: "added the bot", 30: "created the role", 31: "changed the role", 32: "deleted the role", 72: "deleted a message of", 73: "deleted many messages", 74: "pinned a message of", 75: "unpinned a message of", 40: "created an invite", 41: "changed an invite", 42: "deleted an invite", 50: "created the webhook", 51: "changed the webhook", 52: "deleted the webhook", 60: "added the emoji", 61: "changed the emoji", 62: "deleted the emoji", 80: "added an integration", 81: "changed an integration", 82: "removed an integration", 90: "added the sticker", 91: "changed the sticker", 92: "deleted the sticker", 100: "created the event", 101: "changed the event", 102: "deleted the event", 110: "created the thread", 111: "changed the thread", 112: "deleted the thread", 140: "created the AutoMod rule", 141: "changed the AutoMod rule", 142: "deleted the AutoMod rule", 143: "had a message blocked by AutoMod", 144: "had a message flagged by AutoMod", 145: "got a timeout from AutoMod", 146: "was stopped by AutoMod", 166: "set up onboarding", 167: "changed onboarding", 121: "changed who can use commands" };
 function Audit({ g }: { g: Guild }) {
   const [log, setLog] = useState<any>(null);
   useEffect(() => { const load = () => as("GET", `/guilds/${g.id}/audit-logs?limit=100`).then(setLog, () => {}); void load(); return onLive((e) => { if (e.t === "GUILD_AUDIT_LOG_ENTRY_CREATE") void load(); }); }, [g.id]);
@@ -147,16 +149,21 @@ function Audit({ g }: { g: Guild }) {
 export function ChannelSettings({ id }: { id: string }) {
   const s = useStore(), g = guildOf(s), c = g?.channels.find((x) => x.id === id);
   if (!g || !c) return null;
-  const text = c.type === 0 || c.type === 5;
+  const forum = isForum(c), text = c.type === 0 || c.type === 5 || forum;
   const tabs: [string, () => ReactNode][] = [["Overview", () => <>
     <Form fields={[
       { name: "name", label: "Name", value: c.name, required: true, max: 100 },
-      ...(text ? [{ name: "topic", label: "Topic", type: "textarea" as const, value: c.topic ?? "", max: 1024 }, { name: "rate_limit_per_user", label: "Slow mode", type: "select" as const, value: String(c.rate_limit_per_user ?? 0), options: ([[0, "Off"], [5, "5 seconds"], [10, "10 seconds"], [30, "30 seconds"], [60, "1 minute"], [300, "5 minutes"], [3600, "1 hour"], [21600, "6 hours"]] as const).map(([n, l]): [string, string] => [String(n), l]) }, { name: "nsfw", label: "Age-restricted channel", type: "checkbox" as const, value: !!c.nsfw }] : []),
+      ...(text ? [{ name: "topic", label: forum ? "Guidelines for posts" : "Topic", type: "textarea" as const, value: c.topic ?? "", max: forum ? 4096 : 1024 }, { name: "rate_limit_per_user", label: "Slow mode", type: "select" as const, value: String(c.rate_limit_per_user ?? 0), options: ([[0, "Off"], [5, "5 seconds"], [10, "10 seconds"], [30, "30 seconds"], [60, "1 minute"], [300, "5 minutes"], [3600, "1 hour"], [21600, "6 hours"]] as const).map(([n, l]): [string, string] => [String(n), l]) }, { name: "nsfw", label: "Age-restricted channel", type: "checkbox" as const, value: !!c.nsfw }] : []),
+      ...(text ? [{ name: "default_auto_archive_duration", label: "Close threads after no messages for", type: "select" as const, value: String(c.default_auto_archive_duration ?? 4320), options: [["60", "1 hour"], ["1440", "24 hours"], ["4320", "3 days"], ["10080", "1 week"]] as [string, string][] }] : []),
+      ...(c.type === 0 || c.type === 5 ? [{ name: "type", label: "Type", type: "select" as const, value: String(c.type), options: [["0", "Text"], ["5", "Announcement"]] as [string, string][] }] : []),
       ...(c.type === 2 ? [{ name: "user_limit", label: "User limit", type: "number" as const, value: c.user_limit ?? 0, min: 0, max: 99, hint: "0 means no limit." }] : []),
       ...(c.type !== 4 ? [{ name: "parent_id", label: "Category", type: "select" as const, value: c.parent_id ?? "", options: [["", "None"], ...g.channels.filter((x) => x.type === 4).map((x): [string, string] => [x.id, x.name])] as [string, string][] }] : []),
-    ]} save={({ rate_limit_per_user, ...v }) => as("PATCH", `/channels/${id}`, { ...orNull(v, "topic", "parent_id"), ...(rate_limit_per_user !== undefined ? { rate_limit_per_user: Number(rate_limit_per_user) } : {}) })} />
-    <button className="button red" onClick={() => confirm(`Delete ${c.name}`, "You cannot undo this.", "Delete", async () => { await as("DELETE", `/channels/${id}`); closeModal(); })}><Trash2 size={16} /> Delete</button></>]];
+    ]} save={(v) => as("PATCH", `/channels/${id}`, Object.fromEntries(Object.entries(orNull(v, "topic", "parent_id")).map(([k, x]) => [k, ["rate_limit_per_user", "default_auto_archive_duration", "type"].includes(k) ? Number(x) : x])))} />
+    <button className="button red" onClick={() => confirm(`Delete ${c.name}`, "You cannot undo this.", "Delete", async () => { await as("DELETE", `/channels/${id}`); set({ modal: null }); })}><Trash2 size={16} /> Delete</button></>]];
   if (can(c.permissions, P.MANAGE_ROLES)) tabs.push(["Permissions", () => <Overwrites g={g} id={id} />]);
+  if (forum && can(c.permissions, P.MANAGE_CHANNELS)) tabs.splice(1, 0, ["Tags", () => <ForumTags c={c} />]);
+  if (c.type !== 4 && can(c.permissions, P.MANAGE_CHANNELS)) tabs.push(["Invites", () => <Invites g={g} channel={c} />]);
+  if (c.type !== 4 && can(c.permissions, P.MANAGE_WEBHOOKS)) tabs.push(["Webhooks", () => <Webhooks g={g} channel={c} />]);
   return <Full title={`${text ? "#" : ""}${c.name}`} tabs={tabs} />;
 }
 
