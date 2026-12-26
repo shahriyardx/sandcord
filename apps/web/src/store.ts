@@ -1,4 +1,5 @@
 import { type ReactNode, useSyncExternalStore } from "react";
+import { toast as note } from "sonner";
 
 export interface User { id: string; username: string; global_name: string | null; avatar: string | null; bot: boolean; dms_open?: boolean; connections?: { type: string; name: string }[] }
 export interface Member { user: User; nick: string | null; roles: string[]; joined_at: string; communication_disabled_until: string | null; status: string; activities: { name: string; type: number; state?: string }[]; mute: boolean; deaf: boolean }
@@ -39,14 +40,15 @@ export interface State {
   server: Server | null; view: View | null; me: string | null; guildId: string; channelId: string | null; messages: Message[]; hasMore: boolean;
   commands: Command[]; typing: Record<string, number>; unread: Record<string, number>; reply: Message | null; editing: string | null; power: boolean; connected: boolean; showMembers: boolean;
   /** The people that make sound now. */ speaking: Record<string, true>; /** What we send to the voice channel. */ talking: "microphone" | "tone" | null;
-  menu: { x: number; y: number; items: MenuItem[] } | null; /** `question` is a small window above `modal`. */ modal: React.ReactNode; question: React.ReactNode; toasts: { id: number; text: string; bad: boolean }[];
+  /** The voice channel that is open in the middle. */ room: string | null;
+  menu: { x: number; y: number; items: MenuItem[] } | null; /** `question` is a small window above `modal`. */ modal: React.ReactNode; question: React.ReactNode;
 }
-export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string; icon?: ReactNode };
+export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string; icon?: ReactNode; /** Some emoji in one line, above the rest. */ quick?: { label: string; onClick: () => unknown }[] };
 
 const saved = (key: string) => { try { return localStorage.getItem(`fakecord.${key}`); } catch { return null; } };
 let state: State = {
   server: null, view: null, me: saved("me"), guildId: saved("guild") ?? "", channelId: saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, reply: null, editing: null,
-  power: false, connected: false, showMembers: !(globalThis.innerWidth <= 1000), speaking: {}, talking: null, menu: null, modal: null, question: null, toasts: [],
+  power: false, connected: false, showMembers: !(globalThis.innerWidth <= 1000), speaking: {}, talking: null, room: null, menu: null, modal: null, question: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -58,12 +60,8 @@ export function set(patch: Partial<State>): void {
 }
 export const useStore = () => useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get);
 
-let toastId = 0;
-export function toast(text: string, bad = false): void {
-  const id = ++toastId;
-  set({ toasts: [...state.toasts, { id, text, bad }] });
-  setTimeout(() => set({ toasts: state.toasts.filter((t) => t.id !== id) }), bad ? 6000 : 3000);
-}
+/** A short note at the bottom of the page. */
+export function toast(text: string, bad = false): void { if (bad) note.error(text, { duration: 6000 }); else note.success(text, { duration: 3000 }); }
 
 // ---- Useful lookups ----
 export const guildOf = (s: State): Guild | undefined => s.view?.guilds.find((g) => g.id === s.guildId);

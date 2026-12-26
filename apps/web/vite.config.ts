@@ -1,4 +1,6 @@
+import tailwind from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
+import { fileURLToPath } from "node:url";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { defineConfig, type ProxyOptions } from "vite";
 
@@ -16,7 +18,8 @@ const proxy: ProxyOptions = {
 };
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), tailwind()],
+  resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   // Fixed file names, because the server imports these files and the one-file build packs them.
   // The font goes into the CSS file, so there is no more file to serve.
   build: { assetsInlineLimit: 100_000, modulePreload: false, rollupOptions: { output: { entryFileNames: "app.js", chunkFileNames: "app-[name].js", assetFileNames: "app.[ext]" } } },

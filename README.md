@@ -134,7 +134,7 @@ press "Make this a linked role". A member gets it when the data fits.
 | Folder | What it is |
 |---|---|
 | `apps/server` | The fake Discord server (Bun, Hono, SQLite) |
-| `apps/web` | The web pages (React, Vite) |
+| `apps/web` | The web pages (React, Vite, Tailwind, shadcn/ui) |
 | `packages/fakecord-js` | The `fakecord` helper for JavaScript bots |
 | `packages/fakecord-python` | The `fakecord` helper for Python bots |
 | `e2e` | Tests with real bots |

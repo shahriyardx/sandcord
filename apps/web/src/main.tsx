@@ -1,3 +1,4 @@
+import { Button } from "@/components/ui/button";
 import { Component, type ReactNode, StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./admin.tsx";
@@ -7,15 +8,14 @@ import { Developers } from "./developers.tsx";
 import { Discord } from "./discord.tsx";
 import { joinByInvite } from "./extras.tsx";
 import { get } from "./store.ts";
-import "@fontsource-variable/figtree";
-import "./style.css";
+import "./index.css";
 import { ask, Overlays } from "./ui.tsx";
 
 /** One broken part must not make the page empty. */
 class Safe extends Component<{ children: ReactNode }, { error?: Error }> {
   state: { error?: Error } = {};
   static getDerivedStateFromError(error: Error) { return { error }; }
-  render() { return this.state.error ? <main className="authorize"><section><h1>This page has a problem</h1><p>{this.state.error.message}</p><button className="button" onClick={() => location.reload()}>Load again</button></section></main> : this.props.children; }
+  render() { return this.state.error ? <main className="authorize"><section><h1>This page has a problem</h1><p>{this.state.error.message}</p><Button onClick={() => location.reload()}>Load again</Button></section></main> : this.props.children; }
 }
 function App() {
   useEffect(() => {

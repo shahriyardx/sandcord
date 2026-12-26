@@ -1,12 +1,17 @@
 // Slash commands, buttons, menus and forms: what a person sees and presses.
-import { Check, ChevronDown, ExternalLink, File as FileIcon, MoreHorizontal, X } from "lucide-react";
+import { Textarea } from "@/components/ui/textarea";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Input } from "@/components/ui/input";
+import { Choice, ColorPick, Combo, Tick, Toggle, type Option } from "./controls.tsx";
+import { Button } from "@/components/ui/button";
+import { Check, ChevronDown, ExternalLink, File as FileIcon, LoaderCircle, MoreHorizontal, X } from "./icons.tsx";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { openBuy, showActivity } from "./apps.tsx";
 import { control, interact } from "./api.ts";
 import { EmojiImg } from "./extras.tsx";
 import { Markdown } from "./markdown.tsx";
 import { type Channel, channelOf, type Command, get, type Guild, guildOf, hex, type MenuItem, type Message, nameOf, toast, useStore } from "./store.ts";
-import { Avatar, closeModal, Dialog, mediaUrl, openMenu, openModal } from "./ui.tsx";
+import { Avatar, CloseButton, closeModal, Dialog, mediaUrl, openMenu, openModal } from "./ui.tsx";
 
 type Any = Record<string, any>;
 
@@ -23,9 +28,8 @@ async function send(body: Any): Promise<string | null> {
 }
 
 // ---- Choosing one or more things ----
-interface Choice { value: string; label: string; icon?: ReactNode; note?: string }
 /** Type numbers are the select menu numbers of Discord: 3 text, 5 people, 6 roles, 7 both, 8 channels. */
-function choicesFor(type: number, part: Any, guild: Guild | undefined, channel: Channel | undefined): Choice[] {
+function choicesFor(type: number, part: Any, guild: Guild | undefined, channel: Channel | undefined): Option[] {
   if (type === 3) return (part.options as Any[]).map((o) => ({ value: o.value, label: `${o.emoji && !o.emoji.id ? `${o.emoji.name} ` : ""}${o.label}`, ...(o.emoji?.id ? { icon: <EmojiImg e={o.emoji} /> } : {}), note: o.description }));
   const people = guild ? guild.members.map((m) => m.user) : [...(channel?.recipients ?? []), get().view!.me];
   const users = people.map((u) => ({ value: u.id, label: nameOf(u, guild), icon: <Avatar user={u} size={20} />, note: u.username }));
@@ -37,41 +41,13 @@ function choicesFor(type: number, part: Any, guild: Guild | undefined, channel: 
 }
 const defaults = (part: Any): string[] => (part.options ? part.options.filter((o: Any) => o.default).map((o: Any) => o.value) : (part.default_values ?? []).map((d: Any) => d.id));
 
-export function Select({ part, value, onChange, onClose, label }: { part: Any; value: string[]; onChange: (v: string[]) => void; onClose?: (v: string[]) => void; label: string }) {
-  const s = useStore(), [open, setOpen] = useState(false), [q, setQ] = useState(""), ref = useRef<HTMLDivElement>(null), now = useRef(value);
-  now.current = value;
-  const list = choicesFor(part.type, part, guildOf(s), channelOf(s)), max = part.max_values ?? 1, few = list.length <= 7;
-  const shut = () => { setOpen(false); setQ(""); };
-  useEffect(() => {
-    if (!open) return;
-    const out = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) { shut(); if (max > 1) onClose?.(now.current); } };
-    addEventListener("mousedown", out); return () => removeEventListener("mousedown", out);
-  }, [open]);
-  const take = (v: string) => {
-    if (max === 1) { const next = value.includes(v) && part.min_values === 0 ? [] : [v]; onChange(next); shut(); onClose?.(next); return; }
-    onChange(value.includes(v) ? value.filter((x) => x !== v) : value.length < max ? [...value, v] : value);
-  };
-  const chosen = value.map((v) => list.find((c) => c.value === v)?.label ?? v).join(", ");
-  return (
-    <div className="select" ref={ref} onKeyDown={(e) => { if (e.key === "Escape" && open) { e.preventDefault(); e.stopPropagation(); shut(); if (max > 1) onClose?.(value); } }}>
-      <button type="button" aria-haspopup="listbox" aria-expanded={open} aria-label={label} disabled={part.disabled} onClick={() => { if (open && max > 1) onClose?.(value); setOpen(!open); }}>
-        <span className={chosen ? "" : "dim"}>{chosen || part.placeholder || "Make a selection"}</span><ChevronDown size={18} />
-      </button>
-      {open && (
-        <div className="options" role="listbox" aria-multiselectable={max > 1}>
-          {!few && <input autoFocus placeholder="Search" aria-label="Search" value={q} onChange={(e) => setQ(e.target.value)} />}
-          {list.filter((c) => `${c.label} ${c.note ?? ""}`.toLowerCase().includes(q.toLowerCase())).slice(0, 100).map((c) => (
-            <button type="button" key={c.value} role="option" aria-selected={value.includes(c.value)} onClick={() => take(c.value)}>{c.icon}<span>{c.label}{c.note && <small>{c.note}</small>}</span>{value.includes(c.value) && <Check size={16} />}</button>
-          ))}
-          {!list.length && <p>Nothing to choose</p>}
-        </div>
-      )}
-    </div>
-  );
+export function Select({ part, value, onChange, onClose, label, className }: { part: Any; value: string[]; onChange: (v: string[]) => void; onClose?: (v: string[]) => void; label: string; className?: string }) {
+  const s = useStore();
+  return <Combo list={choicesFor(part.type, part, guildOf(s), channelOf(s))} value={value} onChange={onChange} onClose={onClose} max={part.max_values ?? 1} min={part.min_values ?? 1} label={label} placeholder={part.placeholder || "Make a selection"} disabled={part.disabled} className={className} />;
 }
 
 // ---- Components of a message ----
-const STYLES = ["", "button", "button gray", "button green", "button red", "button gray", "button"];
+const STYLES = ["default", "default", "secondary", "success", "destructive", "secondary", "default"] as const;
 const emojiOf = (e?: Any) => (e ? (e.id ? `:${e.name}:` : e.name) : "");
 
 export function Components({ m }: { m: Message }) {
@@ -96,8 +72,8 @@ function Part({ c, press, busy }: { c: Any; press: Press; busy: string | null })
     case 1: return <div className="row">{inside(c.components)}</div>;
     case 2: {
       const text = <>{c.emoji && <EmojiImg e={c.emoji} />} {c.label}{c.style === 6 && " Buy"}</>;
-      if (c.style === 5) return c.disabled ? <button className={STYLES[5]} disabled>{text} <ExternalLink size={14} /></button> : <a className={STYLES[5]} href={c.url} target="_blank" rel="noreferrer">{text} <ExternalLink size={14} /></a>;
-      return <button className={STYLES[c.style]} disabled={c.disabled || !!c.custom_id && busy === c.custom_id} onClick={() => press(c)}>{c.custom_id && busy === c.custom_id ? "…" : text}</button>;
+      if (c.style === 5) return c.disabled ? <Button variant="secondary" disabled>{text} <ExternalLink /></Button> : <Button asChild variant="secondary"><a href={c.url} target="_blank" rel="noreferrer">{text} <ExternalLink /></a></Button>;
+      return <Button variant={STYLES[c.style]} disabled={c.disabled || !!c.custom_id && busy === c.custom_id} onClick={() => press(c)}>{c.custom_id && busy === c.custom_id ? <LoaderCircle className="animate-spin" /> : text}</Button>;
     }
     case 3: case 5: case 6: case 7: case 8: return <MessageSelect c={c} press={press} />;
     case 9: return <div className="section"><div>{inside(c.components)}</div>{inside([c.accessory])}</div>;
@@ -116,7 +92,7 @@ function MessageSelect({ c, press }: { c: Any; press: Press }) {
   const first = defaults(c), [value, setValue] = useState(first);
   // A menu goes to its start again when the bot changes the message.
   useEffect(() => setValue(defaults(c)), [JSON.stringify(c)]);
-  return <Select part={c} value={value} onChange={setValue} label={c.placeholder ?? "Select menu"} onClose={(v) => { if (v.length >= c.min_values && (v.length || c.min_values === 0) && v.join() !== first.join()) press(c, v); else if (v.length && v.length < c.min_values) toast(`Choose at least ${c.min_values}.`, true); }} />;
+  return <Select className="max-w-100" part={c} value={value} onChange={setValue} label={c.placeholder ?? "Select menu"} onClose={(v) => { if (v.length >= c.min_values && (v.length || c.min_values === 0) && v.join() !== first.join()) press(c, v); else if (v.length && v.length < c.min_values) toast(`Choose at least ${c.min_values}.`, true); }} />;
 }
 function Picture({ item, className = "" }: { item: Any; className?: string }) {
   const [shown, setShown] = useState(!item.spoiler), url = mediaUrl(item.media.url);
@@ -141,14 +117,14 @@ function ModalForm({ id, modal, bot }: { id: string; modal: Any; bot?: string })
   const field = (p: Any, label: string, hint?: string): ReactNode => {
     const v = values[p.custom_id], put = (x: unknown) => setValues({ ...values, [p.custom_id]: x });
     const common = { "aria-label": label, required: p.required, placeholder: p.placeholder, minLength: p.min_length, maxLength: p.max_length ?? 4000, value: v ?? "" };
-    if (p.type === 23) return <label key={p.id} className="check"><input type="checkbox" checked={v} onChange={(e) => put(e.target.checked)} /><span>{label}{hint && <small>{hint}</small>}</span></label>;
+    if (p.type === 23) return <Toggle key={p.id} on={v} onChange={(on) => put(on)}>{label}{hint && <small>{hint}</small>}</Toggle>;
     return (
       <div key={p.id} className="field" role="group" aria-label={label}><b>{label}{p.required && <em> *</em>}</b>{hint && <small>{hint}</small>}
-        {p.type === 4 ? (p.style === 2 ? <textarea rows={4} {...common} onChange={(e) => put(e.target.value)} /> : <input {...common} onChange={(e) => put(e.target.value)} />)
-          : p.type === 19 ? <input type="file" aria-label={label} multiple={p.max_values > 1} required={p.required} accept={p.file_types?.join(",")} onChange={async (e) => { const list = await readFiles(e.target.files); setFiles((f: Any) => ({ ...f, [p.custom_id]: list })); }} />
-          : p.type === 21 ? p.options.map((o: Any) => <label key={o.value} className="check tick"><input type="radio" name={p.custom_id} required={p.required} checked={v === o.value} onChange={() => put(o.value)} /><span>{o.label}{o.description && <small>{o.description}</small>}</span></label>)
-          : p.type === 22 ? p.options.map((o: Any) => <label key={o.value} className="check tick"><input type="checkbox" checked={v.includes(o.value)} onChange={(e) => put(e.target.checked ? [...v, o.value] : v.filter((x: string) => x !== o.value))} /><span>{o.label}{o.description && <small>{o.description}</small>}</span></label>)
-          : p.type === 28 ? <input type="color" aria-label={label} value={hex(v ?? 0)} onChange={(e) => put(parseInt(e.target.value.slice(1), 16))} />
+        {p.type === 4 ? (p.style === 2 ? <Textarea rows={4} {...common} onChange={(e) => put(e.target.value)} /> : <Input {...common} onChange={(e) => put(e.target.value)} />)
+          : p.type === 19 ? <Input type="file" aria-label={label} multiple={p.max_values > 1} required={p.required} accept={p.file_types?.join(",")} onChange={async (e) => { const list = await readFiles(e.target.files); setFiles((f: Any) => ({ ...f, [p.custom_id]: list })); }} />
+          : p.type === 21 ? <RadioGroup name={p.custom_id} required={p.required} value={v ?? ""} onValueChange={put} aria-label={label}>{p.options.map((o: Any) => <label key={o.value} className="flex cursor-pointer items-center gap-2.5 font-medium"><RadioGroupItem value={o.value} /><span>{o.label}{o.description && <small className="block font-normal text-muted-foreground">{o.description}</small>}</span></label>)}</RadioGroup>
+          : p.type === 22 ? p.options.map((o: Any) => <Tick key={o.value} on={v.includes(o.value)} onChange={(on) => put(on ? [...v, o.value] : v.filter((x: string) => x !== o.value))}>{o.label}{o.description && <small>{o.description}</small>}</Tick>)
+          : p.type === 28 ? <ColorPick label={label} value={hex(v ?? 0)} onChange={(x) => put(parseInt(x.slice(1), 16))} />
           : <Select part={p} value={v} onChange={put} label={label} />}
       </div>
     );
@@ -156,13 +132,13 @@ function ModalForm({ id, modal, bot }: { id: string; modal: Any; bot?: string })
   return (
     <Dialog label={modal.title}>
       <form onSubmit={submit}>
-        <header><h2>{modal.title}</h2><button type="button" className="icon" aria-label="Close" onClick={closeModal}><X size={22} /></button></header>
+        <header><h2>{modal.title}</h2><CloseButton /></header>
         <div className="fields">
           {modal.components.map((c: Any) => (c.type === 10 ? <div key={c.id} className="content"><Markdown text={c.content} /></div> : c.type === 18 ? field(c.component, c.label, c.description) : c.components.map((p: Any) => field(p, p.label))))}
           {error && <p className="failed" role="alert">{error}</p>}
           <small className="dim">This form goes to {bot ?? "the bot"}. Do not write passwords in it.</small>
         </div>
-        <footer><button type="button" className="plain" onClick={closeModal}>Cancel</button><button className="button" disabled={busy}>{busy ? "…" : "Submit"}</button></footer>
+        <footer><Button type="button" variant="ghost" onClick={closeModal}>Cancel</Button><Button disabled={busy}>{busy ? "…" : "Submit"}</Button></footer>
       </form>
     </Dialog>
   );
@@ -189,11 +165,14 @@ export function packOptions(slash: Slash, values: Any, typing?: string): Any[] {
 export function CommandBar({ slash, close }: { slash: Slash; close: () => void }) {
   const [values, setValues] = useState<Any>({}), [files, setFiles] = useState<Any>({}), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
   const { command } = slash, box = useRef<HTMLFormElement>(null);
-  useEffect(() => { (box.current?.querySelector<HTMLElement>("input, select, .select button") ?? box.current?.querySelector<HTMLElement>("button.button"))?.focus(); }, [slash]);
+  useEffect(() => { (box.current?.querySelector<HTMLElement>("input, [role=combobox]") ?? box.current?.querySelector<HTMLElement>("[data-slot=button]"))?.focus(); }, [slash]);
   const pack = (typing?: string) => packOptions(slash, values, typing);
   const base = { app_id: command.application_id, command_id: command.id };
   const run = async (e: FormEvent) => {
-    e.preventDefault(); setBusy(true); setError(null);
+    e.preventDefault();
+    const missing = slash.options.find((o) => o.required && o.type !== 11 && (values[o.name] === undefined || values[o.name] === ""));
+    if (missing) return setError(`Fill in "${missing.name}".`);
+    setBusy(true); setError(null);
     const why = await send({ ...base, type: 2, options: pack(), files });
     setBusy(false);
     if (why) setError(why); else close();
@@ -205,7 +184,7 @@ export function CommandBar({ slash, close }: { slash: Slash; close: () => void }
         const v = values[o.name], put = (x: unknown) => setValues({ ...values, [o.name]: x }), label = `${o.name}: ${o.description}`;
         return (
           <div key={o.name} className="option"><span title={o.description}>{o.name}{o.required && <em>*</em>}</span>
-            {o.type === 5 || o.choices?.length ? <select aria-label={label} required={o.required} value={v === undefined ? "" : String(v)} onChange={(e) => put(e.target.value || undefined)}><option value="">Choose…</option>{(o.choices ?? [{ name: "True", value: "true" }, { name: "False", value: "false" }]).map((c: Any) => <option key={c.value} value={String(c.value)}>{c.name}</option>)}</select>
+            {o.type === 5 || o.choices?.length ? <Choice label={label} value={v === undefined ? "" : String(v)} onChange={(x) => put(x || undefined)} list={(o.choices ?? [{ name: "True", value: "true" }, { name: "False", value: "false" }]).map((c: Any) => ({ value: String(c.value), label: c.name }))} />
               : o.type >= 6 && o.type <= 9 ? <Select label={label} part={{ type: { 6: 5, 7: 8, 8: 6, 9: 7 }[o.type as 6], channel_types: o.channel_types, min_values: 0, placeholder: o.description }} value={v ? [v] : []} onChange={(x) => put(x[0])} />
               : o.type === 11 ? <input type="file" aria-label={label} required={o.required} onChange={async (e) => { const [f] = await readFiles(e.target.files); setFiles((old: Any) => ({ ...old, [o.name]: f })); }} />
               : o.autocomplete ? <Suggest o={o} label={label} value={v ?? ""} put={put} ask={() => interact({ user_id: get().me, channel_id: get().channelId, ...base, type: 4, options: pack(o.name) })} />
@@ -214,7 +193,7 @@ export function CommandBar({ slash, close }: { slash: Slash; close: () => void }
         );
       })}
       {error && <p className="failed" role="alert">{error}</p>}
-      <button className="button" disabled={busy}>{busy ? "The bot works…" : "Run command"}</button>
+      <Button disabled={busy}>{busy ? "The bot works…" : "Run command"}</Button>
     </form>
   );
 }

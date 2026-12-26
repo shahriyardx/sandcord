@@ -1,11 +1,13 @@
 // Voice in the page: hear bots, talk, play sounds, and run stages.
-import { AudioLines, Ear, Hand, Mic, Music, PhoneOff, Volume2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { AudioLines, Ear, Hand, HeadphoneOff, Headphones, Mic, MicOff, Music, PhoneOff, RadioTower, Volume2 } from "./icons.tsx";
 import { useEffect, useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, control, onLive, sendLive, useLoad } from "./api.ts";
 import { EmojiImg } from "./extras.tsx";
-import { can, type Channel, get, type Guild, type MenuItem, nameOf, set, type Sound, toast, type Voice } from "./store.ts";
-import { ask, Dialog, openMenu, openModal } from "./ui.tsx";
+import { can, type Channel, get, type Guild, type MenuItem, nameOf, set, type Sound, toast, type Voice, useStore } from "./store.ts";
+import { memberMenu, showProfile } from "./members.tsx";
+import { ask, Avatar, Dialog, openMenu, openModal } from "./ui.tsx";
 
 export const isVoice = (c: Channel) => c.type === 2 || c.type === 13;
 /** The voice channel that the person we play is in. */
@@ -143,8 +145,8 @@ function Soundboard() {
   return (
     <Dialog label="Soundboard"><header><h2>Soundboard</h2></header><div className="fields">
       <h3 className="label">Emoji effect</h3>
-      <div className="row">{EFFECTS.map((e) => <button key={e} className="button gray" aria-label={`Send ${e}`} onClick={() => control("voice/effect", { user_id: get().me, guild_id: g.id, emoji: e }).catch(() => {})}>{e}</button>)}</div>
-      {groups.map(([name, list]) => <section key={name}><h3 className="label">{name}</h3><div className="row">{list.map((x) => <button key={x.sound_id} className="button gray sound" onClick={() => void playSound(c, x)}>{x.emoji_id || x.emoji_name ? <EmojiImg e={{ id: x.emoji_id, name: x.emoji_name ?? "" }} size={18} /> : <Volume2 size={16} />} {x.name}</button>)}</div></section>)}
+      <div className="row">{EFFECTS.map((e) => <Button key={e} variant="secondary" aria-label={`Send ${e}`} onClick={() => control("voice/effect", { user_id: get().me, guild_id: g.id, emoji: e }).catch(() => {})}>{e}</Button>)}</div>
+      {groups.map(([name, list]) => <section key={name}><h3 className="label">{name}</h3><div className="row">{list.map((x) => <Button key={x.sound_id} variant="secondary" className="sound" onClick={() => void playSound(c, x)}>{x.emoji_id || x.emoji_name ? <EmojiImg e={{ id: x.emoji_id, name: x.emoji_name ?? "" }} size={18} /> : <Volume2 size={16} />} {x.name}</Button>)}</div></section>)}
     </div></Dialog>
   );
 }
@@ -170,10 +172,10 @@ export function speakerMenu(g: Guild, v: Voice | undefined): MenuItem[] {
 function StageButton({ g, v, c }: { g: Guild; v: Voice; c: Channel }) {
   const me = (body: object) => as("PATCH", `/guilds/${g.id}/voice-states/@me`, { channel_id: c.id, ...body }, { self: true }).catch(() => {});
   const boss = can(c.permissions, P.MUTE_MEMBERS), asked = !!v.request_to_speak;
-  if (!v.suppress && asked) return <div className="row"><button className="button" onClick={() => me({ request_to_speak_timestamp: null })}>Accept: speak</button><button className="button gray" onClick={() => me({ suppress: true })}>Not now</button></div>;
-  if (!v.suppress) return <button className="button gray" onClick={() => me({ suppress: true })}>Move to audience</button>;
-  if (boss) return <button className="button" onClick={() => me({ suppress: false })}>Speak on stage</button>;
-  return <button className="button gray" aria-pressed={asked} onClick={() => me({ request_to_speak_timestamp: asked ? null : new Date().toISOString() })}><Hand size={16} /> {asked ? "Take my hand down" : "Ask to speak"}</button>;
+  if (!v.suppress && asked) return <div className="row"><Button onClick={() => me({ request_to_speak_timestamp: null })}>Accept: speak</Button><Button variant="secondary" onClick={() => me({ suppress: true })}>Not now</Button></div>;
+  if (!v.suppress) return <Button variant="secondary" onClick={() => me({ suppress: true })}>Move to audience</Button>;
+  if (boss) return <Button onClick={() => me({ suppress: false })}>Speak on stage</Button>;
+  return <Button variant="secondary" aria-pressed={asked} onClick={() => me({ request_to_speak_timestamp: asked ? null : new Date().toISOString() })}><Hand size={16} /> {asked ? "Take my hand down" : "Ask to speak"}</Button>;
 }
 
 /** The part above your name while you are in a voice channel. */
@@ -195,3 +197,24 @@ export function VoicePanel({ g, v, talking }: { g: Guild; v: Voice; talking: Tal
 }
 export const HandUp = () => <Hand size={14} color="#f0b232" aria-label="Asks to speak" />;
 export const Audience = () => <Ear size={14} aria-label="Audience" />;
+
+/** The page of a voice channel: who is in it, and what they do. */
+export function VoiceRoom({ g, id }: { g: Guild; id: string }) {
+  const s = useStore(), c = g.channels.find((x) => x.id === id)!, inside = g.voice_states.filter((v) => v.channel_id === id), mine = inside.find((v) => v.user_id === s.me);
+  const go = (channel_id: string | null) => control("voice", { user_id: s.me, guild_id: g.id, channel_id }).catch(() => {}), edit = (body: object) => control("voice", { user_id: s.me, guild_id: g.id, ...body }).catch(() => {});
+  return (
+    <main className="chat room">
+      <header className="bar">{c.type === 13 ? <RadioTower size={22} /> : <Volume2 size={22} />}<h1>{c.name}</h1></header>
+      <div className="roombody">
+        {inside.length ? <div className="tiles">{inside.map((v) => { const u = g.members.find((m) => m.user.id === v.user_id)?.user; return u && <button key={u.id} className={s.speaking[u.id] ? "tile on" : "tile"} onClick={(e) => showProfile(u, e)} onContextMenu={(e) => openMenu(e, memberMenu(u, g))}><Avatar user={u} size={80} /><span>{(v.mute || v.self_mute) && <MicOff size={14} />}{(v.deaf || v.self_deaf) && <HeadphoneOff size={14} />}{nameOf(u, g)}</span></button>; })}</div>
+          : <div className="nobody"><h2>{c.name}</h2><p>No one is currently in voice</p></div>}
+        {mine ? <div className="roombar">
+          <button className={mine.self_mute ? "red" : ""} aria-pressed={mine.self_mute} title={mine.self_mute ? "Unmute" : "Mute"} aria-label="Mute" onClick={() => edit({ self_mute: !mine.self_mute })}>{mine.self_mute ? <MicOff size={24} /> : <Mic size={24} />}</button>
+          <button className={mine.self_deaf ? "red" : ""} aria-pressed={mine.self_deaf} title={mine.self_deaf ? "Undeafen" : "Deafen"} aria-label="Deafen" onClick={() => edit({ self_deaf: !mine.self_deaf })}>{mine.self_deaf ? <HeadphoneOff size={24} /> : <Headphones size={24} />}</button>
+          <button title="Soundboard" aria-label="Soundboard" onClick={showSoundboard}><Music size={24} /></button>
+          <button className="end" title="Disconnect" aria-label="Disconnect" onClick={() => { stopTalk(); void go(null); }}><PhoneOff size={24} /></button></div>
+          : <Button className="bg-white text-black hover:bg-white/85" onClick={() => go(id)}>Join Voice</Button>}
+      </div>
+    </main>
+  );
+}

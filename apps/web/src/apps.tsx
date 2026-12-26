@@ -1,13 +1,17 @@
 // Apps: the "log in with Discord" page, the test shop, linked roles, activities and lobbies.
+import { Input } from "@/components/ui/input";
+import { Choice, Combo, options, Tick } from "./controls.tsx";
+import { Button } from "@/components/ui/button";
 import { Copy, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { PROVIDERS } from "@fakecord/server/src/providers.ts";
 import { control, read } from "./api.ts";
 import { copy } from "./members.tsx";
-import { Card } from "./shell.tsx";
+import { Card, DataTable, Nothing, State } from "./shell.tsx";
+import { Badge } from "@/components/ui/badge";
 import { get, type Guild, type Role, type Server, set, toast, type User, useStore } from "./store.ts";
-import { ask, Avatar, confirm, Dialog, Input, openModal } from "./ui.tsx";
+import { ask, Avatar, confirm, Dialog, FieldRow, openModal } from "./ui.tsx";
 
 type Any = Record<string, any>;
 export type Bot = Server["bots"][number];
@@ -55,15 +59,15 @@ export function Authorize() {
   return (
     <main className="authorize">
       <section>
-        <Input field={{ name: "who", label: "You are", type: "select", options: select(people(server)) }} value={me} onChange={(id) => set({ me: id })} />
-        {wrong ? <><h1>This address does not work</h1><p role="alert">{wrong}</p></> : done ? <><h1>Done</h1><p>{info?.application.name} is now in your server.</p><a className="button" href="/">Open the server</a></> : info && <>
+        <FieldRow field={{ name: "who", label: "You are", type: "select", options: select(people(server)) }} value={me} onChange={(id) => set({ me: id })} />
+        {wrong ? <><h1>This address does not work</h1><p role="alert">{wrong}</p></> : done ? <><h1>Done</h1><p>{info?.application.name} is now in your server.</p><Button asChild><a href="/">Open the server</a></Button></> : info && <>
           <h1><Avatar user={{ ...info.application.bot }} size={48} /> {info.application.name}</h1><p>wants to do this:</p>
           <ul>{info.scopes.map((s: string) => <li key={s}>{SCOPES[s] ?? s}</li>)}</ul>
-          {info.needs_guild && (info.guilds.length ? <Input field={{ name: "g", label: "Add to server", type: "select", options: info.guilds.map((g: Any) => [g.id, g.added ? `${g.name} (already there)` : g.name]) }} value={guild} onChange={setGuild} /> : <p role="alert">You need the right “Manage server” in a server. Choose another person above.</p>)}
+          {info.needs_guild && (info.guilds.length ? <FieldRow field={{ name: "g", label: "Add to server", type: "select", options: info.guilds.map((g: Any) => [g.id, g.added ? `${g.name} (already there)` : g.name]) }} value={guild} onChange={setGuild} /> : <p role="alert">You need the right “Manage server” in a server. Choose another person above.</p>)}
           {info.needs_guild && <p><small>{perms.length ? `Rights of the bot: ${perms.join(", ")}` : "The bot gets no special rights."}</small></p>}
-          {info.needs_channel && <Input field={{ name: "c", label: "Channel", type: "select", options: [["", "Choose a channel"], ...channels] }} value={channel} onChange={setChannel} />}
+          {info.needs_channel && <FieldRow field={{ name: "c", label: "Channel", type: "select", options: [["", "Choose a channel"], ...channels] }} value={channel} onChange={setChannel} />}
           {info.redirect && <p><small>After this you go to {new URL(info.redirect).origin === "null" ? info.redirect : new URL(info.redirect).origin}</small></p>}
-          <footer><button className="plain" disabled={busy} onClick={() => finish({ deny: true })}>Cancel</button><button className="button" disabled={busy || info.needs_guild && !guild || info.needs_channel && !channel} onClick={() => finish({ guild_id: guild || undefined, channel_id: channel || undefined })}>Authorize</button></footer>
+          <footer><button className="plain" disabled={busy} onClick={() => finish({ deny: true })}>Cancel</button><Button disabled={busy || info.needs_guild && !guild || info.needs_channel && !channel} onClick={() => finish({ guild_id: guild || undefined, channel_id: channel || undefined })}>Authorize</Button></footer>
         </>}
       </section>
     </main>
@@ -95,21 +99,16 @@ export function ShopCard({ bot, server }: { bot: Bot; server: Server }) {
   const sell = (s: Sku) => ask(`Somebody buys ${s.name}`, [
     { name: "user_id", label: "Who", type: "select", value: get().me, options: select(people(server)) }, ...(s.guild ? [{ name: "guild_id", label: "For server", type: "select" as const, value: server.guilds[0]?.id, options: server.guilds.map((g): [string, string] => [g.id, g.name]) }] : []),
   ], "Buy", (v) => control("buy", { ...v, sku_id: s.id }));
+  const state = (e: Any) => (e.deleted ? "Refunded" : e.consumed ? "Used" : e.ends_at && Date.parse(e.ends_at) <= Date.now() ? "Ended" : "Active");
   return <>
-    <Card title={`Products (${shop.skus.length})`}>
-      <p>For premium bots. No real money. Use the ID of a product in your bot.</p>
-      {shop.skus.map((s) => <div key={s.id} className="person"><span><b>{s.name}</b><small>{kind(s)} • {s.id}</small></span><button className="button" onClick={() => sell(s)}>Buy as…</button><button className="button gray" onClick={() => copy(s.id)}>Copy ID</button>
-        <button className="button red" onClick={() => confirm(`Delete ${s.name}`, "All that people bought of it ends too.", "Delete", () => control("sku/delete", { sku_id: s.id }))}>Delete</button></div>)}
-      <button className="button gray" onClick={add}><Plus size={16} /> New product</button>
-    </Card>
-    {shop.subscriptions.length > 0 && <Card title="Plans that people pay for">
-      {shop.subscriptions.map((x) => <div key={x.id} className="person"><span><b>{nameFor(x.user_id)}: {skuName(x.sku_ids[0])}</b><small>{["active", "ended", "ends"][x.status]} {x.status !== 1 && `• until ${new Date(x.current_period_end).toLocaleDateString()}`}</small></span>
-        {x.status === 0 && <button className="button gray" onClick={act(x.id, "renew")}>Next month</button>}{x.status === 0 && <button className="button gray" onClick={act(x.id, "cancel")}>Cancel</button>}{x.status === 2 && <button className="button gray" onClick={act(x.id, "resume")}>Take back</button>}
-        {x.status !== 1 && <><button className="button gray" onClick={act(x.id, "end")}>End now</button><button className="button red" onClick={act(x.id, "refund")}>Refund</button></>}</div>)}
-    </Card>}
-    {shop.entitlements.length > 0 && <Card title="What people own">
-      <ul className="plainlist">{shop.entitlements.map((e) => <li key={e.id}><b>{e.guild_id ? server.guilds.find((g) => g.id === e.guild_id)?.name ?? "A deleted server" : nameFor(e.user_id)}</b>: {skuName(e.sku_id)} <small>{e.deleted ? "refunded" : e.consumed ? "used" : e.ends_at && Date.parse(e.ends_at) <= Date.now() ? "ended" : "active"} • {e.id}</small></li>)}</ul>
-    </Card>}
+    <Card flush title="Products" about="For premium bots. No real money. Use the ID of a product in your bot." action={<Button size="sm" onClick={add}><Plus /> New product</Button>}><DataTable rows={shop.skus} id={(x) => x.id} empty={<Nothing title="No products yet">Make one, and let a person buy it.</Nothing>} columns={[
+      { name: "Product", cell: (x) => <b className="font-medium">{x.name}</b> }, { name: "Type", cell: (x) => <Badge variant="secondary">{kind(x)}</Badge> }, { name: "ID", cell: (x) => <span className="font-mono text-xs text-muted-foreground">{x.id}</span> }, { name: "", className: "text-right", cell: (x) => <Button size="sm" variant="secondary" onClick={() => sell(x)}>Buy as…</Button> }]}
+      menu={(x) => [{ label: "Buy as…", onClick: () => sell(x) }, { label: "Copy product ID", onClick: () => copy(x.id) }, "-", { label: "Delete", danger: true, onClick: () => confirm(`Delete ${x.name}`, "All that people bought of it ends too.", "Delete", () => control("sku/delete", { sku_id: x.id })) }]} /></Card>
+    {shop.subscriptions.length > 0 && <Card flush title="Plans" about="Plans that people pay for each month."><DataTable rows={shop.subscriptions} id={(x) => x.id} empty={null} columns={[
+      { name: "Buyer", cell: (x) => nameFor(x.user_id) }, { name: "Product", cell: (x) => skuName(x.sku_ids[0]) }, { name: "Status", cell: (x) => <State on={x.status !== 1}>{["Active", "Ended", "Ends soon"][x.status]}</State> }, { name: "Until", cell: (x) => <span className="text-muted-foreground">{x.status === 1 ? "–" : new Date(x.current_period_end).toLocaleDateString(undefined, { dateStyle: "medium" })}</span> }]}
+      menu={(x) => x.status === 1 ? [{ label: "Copy plan ID", onClick: () => copy(x.id) }] : [...(x.status === 0 ? [{ label: "Pay for the next month", onClick: act(x.id, "renew") }, { label: "Cancel", onClick: act(x.id, "cancel") }] : [{ label: "Take the cancel back", onClick: act(x.id, "resume") }]), { label: "Copy plan ID", onClick: () => copy(x.id) }, "-", { label: "End now", danger: true, onClick: act(x.id, "end") }, { label: "Refund", danger: true, onClick: act(x.id, "refund") }]} /></Card>}
+    {shop.entitlements.length > 0 && <Card flush title="What people own"><DataTable rows={shop.entitlements} id={(e) => e.id} empty={null} columns={[
+      { name: "Owner", cell: (e) => e.guild_id ? server.guilds.find((g) => g.id === e.guild_id)?.name ?? "A deleted server" : nameFor(e.user_id) }, { name: "Product", cell: (e) => skuName(e.sku_id) }, { name: "Status", cell: (e) => <State on={state(e) === "Active"}>{state(e)}</State> }, { name: "ID", cell: (e) => <span className="font-mono text-xs text-muted-foreground">{e.id}</span> }]} /></Card>}
   </>;
 }
 
@@ -125,14 +124,13 @@ export const loginAddress = (origin: string, id: string, scopes: string[], redir
 export function LoginCard({ bot }: { bot: Bot }) {
   const saved = bot.redirect_uris.join("\n"), [text, setText] = useState(saved), [verify, setVerify] = useState(bot.role_connections_verification_url ?? ""), [scopes, setScopes] = useState(["identify"]);
   const first = text.split("\n")[0]?.trim() || "http://localhost:3000/callback", address = loginAddress(location.origin, bot.id, scopes, first), changed = text !== saved || verify !== (bot.role_connections_verification_url ?? "");
-  return <Card title="Log in with Discord (OAuth2)">
-    <p>For websites that let people log in with Discord. Use any client secret: fakecord accepts all.</p>
-    <Input field={{ name: "r", label: "Redirect addresses", type: "textarea", placeholder: "http://localhost:3000/callback", hint: "One on each line. If this is empty, every http address is good." }} value={text} onChange={setText} />
-    <Input field={{ name: "v", label: "Linked roles page", placeholder: "http://localhost:3000/linked-role", hint: "Where a person goes to connect their account for a linked role." }} value={verify} onChange={setVerify} />
-    <button className="button" disabled={!changed} onClick={() => control("app/settings", { app_id: bot.id, redirect_uris: text.split("\n").map((x) => x.trim()).filter(Boolean), role_connections_verification_url: verify || null }).then(() => toast("Saved."), () => {})}>Save</button>
+  return <Card title="Log in with Discord" about="For websites that let people log in with Discord. Use any client secret: fakecord accepts all.">
+    <FieldRow field={{ name: "r", label: "Redirect addresses", type: "textarea", placeholder: "http://localhost:3000/callback", hint: "One on each line. If this is empty, every http address is good." }} value={text} onChange={setText} />
+    <FieldRow field={{ name: "v", label: "Linked roles page", placeholder: "http://localhost:3000/linked-role", hint: "Where a person goes to connect their account for a linked role." }} value={verify} onChange={setVerify} />
+    <Button disabled={!changed} onClick={() => control("app/settings", { app_id: bot.id, redirect_uris: text.split("\n").map((x) => x.trim()).filter(Boolean), role_connections_verification_url: verify || null }).then(() => toast("Saved."), () => {})}>Save</Button>
     <h3>Make an address</h3>
-    <div className="row">{PICK.map((s) => <label key={s} className="check tick"><input type="checkbox" checked={scopes.includes(s)} onChange={() => setScopes(scopes.includes(s) ? scopes.filter((x) => x !== s) : [...scopes, s])} /><span>{s}</span></label>)}</div>
-    {scopes.length > 0 && <><pre>{address}</pre><div className="row"><button className="button gray" onClick={() => copy(address)}><Copy size={16} /> Copy</button><a className="button gray" href={address} target="_blank" rel="noreferrer">Try it</a></div></>}
+    <div className="row">{PICK.map((s) => <Tick key={s} on={scopes.includes(s)} onChange={() => setScopes(scopes.includes(s) ? scopes.filter((x) => x !== s) : [...scopes, s])}>{s}</Tick>)}</div>
+    {scopes.length > 0 && <><pre>{address}</pre><div className="row"><Button variant="secondary" onClick={() => copy(address)}><Copy size={16} /> Copy</Button><Button asChild variant="secondary"><a href={address} target="_blank" rel="noreferrer">Try it</a></Button></div></>}
     <p><small>In your website, use {location.origin} in place of https://discord.com for the login page, and {location.origin}/api for the API.</small></p>
     {bot.role_metadata.length > 0 && <><h3>Linked role data</h3><ul className="plainlist">{bot.role_metadata.map((m) => <li key={m.key}><b>{m.name}</b> <small>{m.key} • {m.description}</small></li>)}</ul></>}
   </Card>;
@@ -142,24 +140,24 @@ export function LoginCard({ bot }: { bot: Bot }) {
 const RULE = ["", "at most", "at least", "exactly", "not", "at least this many days ago", "at most this many days ago", "is", "is not"];
 export function LinkRule({ g, role }: { g: Guild; role: Role }) {
   const { server } = useStore(), bots = server!.bots.filter((b) => g.members.some((m) => m.user.id === b.id)), raw = role.links, [open, setOpen] = useState(false);
-  if (!raw && !open) return <button className="button gray" onClick={() => setOpen(true)}>Make this a linked role…</button>;
+  if (!raw && !open) return <Button variant="secondary" onClick={() => setOpen(true)}>Make this a linked role…</Button>;
   return <LinkForm key={JSON.stringify(raw)} g={g} role={role} bots={bots} raw={raw} />;
 }
 function LinkForm({ g, role, bots, raw }: { g: Guild; role: Role; bots: Bot[]; raw: Role["links"] }) {
   const [app, setApp] = useState(raw?.app_id ?? bots[0]?.id ?? ""), [rules, setRules] = useState<Record<string, number>>(Object.fromEntries((raw?.rules ?? []).map((r) => [r.key, r.value]))), bot = bots.find((b) => b.id === app);
   const save = (app_id: string | null) => control("role/links", { guild_id: g.id, role_id: role.id, app_id, rules: Object.entries(rules).filter(([k]) => bot?.role_metadata.some((m) => m.key === k)).map(([key, value]) => ({ key, value })) }).then(() => toast("Saved."), () => {});
   return <div className="fields"><h3>Linked role</h3><p>Members get this role when their data in the app fits these rules.</p>
-    <Input field={{ name: "app", label: "App", type: "select", options: bots.map((b) => [b.id, nameFor(b.id)]) }} value={app} onChange={(v) => { setApp(v); setRules({}); }} />
+    <FieldRow field={{ name: "app", label: "App", type: "select", options: bots.map((b) => [b.id, nameFor(b.id)]) }} value={app} onChange={(v) => { setApp(v); setRules({}); }} />
     {bot && !bot.role_metadata.length && <p>This app gave no data fields. Then an account link is enough to get the role.</p>}
-    {bot?.role_metadata.map((m) => { const on = m.key in rules, yes = m.type > 6; return <div key={m.key} className="row"><label className="check tick"><input type="checkbox" checked={on} onChange={() => { const { [m.key]: _, ...rest } = rules; setRules(on ? rest : { ...rules, [m.key]: 1 }); }} /><span>{m.name} {RULE[m.type]}<small>{m.description}</small></span></label>
-      {on && (yes ? <select aria-label={m.name} value={rules[m.key]} onChange={(e) => setRules({ ...rules, [m.key]: Number(e.target.value) })}><option value={1}>yes</option><option value={0}>no</option></select> : <input type="number" aria-label={m.name} value={rules[m.key]} onChange={(e) => setRules({ ...rules, [m.key]: Number(e.target.value) })} style={{ width: 100 }} />)}</div>; })}
-    <div className="row"><button className="button" disabled={!bot} onClick={() => save(app)}>Save rules</button>{raw && <button className="button red" onClick={() => save(null)}>Make it a normal role</button>}</div></div>;
+    {bot?.role_metadata.map((m) => { const on = m.key in rules, yes = m.type > 6; return <div key={m.key} className="row"><Tick on={on} onChange={() => { const { [m.key]: _, ...rest } = rules; setRules(on ? rest : { ...rules, [m.key]: 1 }); }}>{m.name} {RULE[m.type]}<small>{m.description}</small></Tick>
+      {on && (yes ? <Choice label={m.name} className="w-24" value={String(rules[m.key])} onChange={(v) => setRules({ ...rules, [m.key]: Number(v) })} list={options([["1", "yes"], ["0", "no"]])} /> : <Input type="number" aria-label={m.name} value={rules[m.key]} onChange={(e) => setRules({ ...rules, [m.key]: Number(e.target.value) })} style={{ width: 100 }} />)}</div>; })}
+    <div className="row"><Button disabled={!bot} onClick={() => save(app)}>Save rules</Button>{raw && <Button variant="destructive" onClick={() => save(null)}>Make it a normal role</Button>}</div></div>;
 }
 /** The roles of a server that a person can get from an app. */
 export function linkedRoles(g: Guild): void {
   const roles = g.roles.filter((r) => r.links);
   openModal(<Dialog label="Linked roles"><header><h2>Linked roles</h2></header><div className="fields">
-    {roles.map((r) => { const bot = get().server!.bots.find((b) => b.id === r.links!.app_id), url = bot?.role_connections_verification_url; return <div key={r.id} className="person"><span><b>{r.name}</b><small>{bot ? nameFor(bot.id) : "Unknown app"}</small></span>{url ? <a className="button" href={url} target="_blank" rel="noreferrer">Connect</a> : <small>The app has no page for this yet.</small>}</div>; })}
+    {roles.map((r) => { const bot = get().server!.bots.find((b) => b.id === r.links!.app_id), url = bot?.role_connections_verification_url; return <div key={r.id} className="person"><span><b>{r.name}</b><small>{bot ? nameFor(bot.id) : "Unknown app"}</small></span>{url ? <Button asChild><a href={url} target="_blank" rel="noreferrer">Connect</a></Button> : <small>The app has no page for this yet.</small>}</div>; })}
   </div></Dialog>);
 }
 export const editConnections = (user: User) => ask("Connected accounts", [
@@ -174,15 +172,15 @@ export function Activities({ only, app }: { only?: string; app?: string }) {
   if (!all.length) return <p>No activity runs now. It starts when a bot answers a command or button with “launch activity”.</p>;
   return <>{all.map((a): ReactNode => <div key={a.instance_id}>
     <p><b>{nameFor(a.application_id)}</b> runs in #{server!.guilds.flatMap((g) => g.channels).find((c) => c.id === a.location.channel_id)?.name ?? "a private chat"}. fakecord does not show the app itself, only who is in it.</p>
-    {a.users.filter((u) => server!.users.some((x) => x.id === u)).map((u) => <div key={u} className="person"><Avatar user={server!.users.find((x) => x.id === u)!} /><span><b>{nameFor(u)}</b></span><button className="button gray" onClick={() => go(a, u, false)}>Leaves</button></div>)}
-    <div className="row"><select aria-label="Someone joins" value="" onChange={(e) => go(a, e.target.value, true)}><option value="">Someone joins…</option>{people(server!).filter((u) => !a.users.includes(u.id)).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}</select><button className="button gray" onClick={() => copy(a.instance_id)}>Copy ID</button></div>
+    {a.users.filter((u) => server!.users.some((x) => x.id === u)).map((u) => <div key={u} className="person"><Avatar user={server!.users.find((x) => x.id === u)!} /><span><b>{nameFor(u)}</b></span><Button variant="secondary" onClick={() => go(a, u, false)}>Leaves</Button></div>)}
+    <div className="row"><Combo className="w-60" label="Someone joins" placeholder="Someone joins…" value={[]} onChange={(v) => go(a, v[0]!, true)} list={people(server!).filter((u) => !a.users.includes(u.id)).map((u) => ({ value: u.id, label: u.username, icon: <Avatar user={u} size={20} /> }))} /><Button variant="secondary" onClick={() => copy(a.instance_id)}>Copy ID</Button></div>
   </div>)}</>;
 }
 export function Lobbies({ app }: { app: string }) {
   const [n, again] = useState(0), all = useRead<Any[]>(`lobbies?${n}`, []).filter((l) => l.application_id === app);
-  return <Card title={`Lobbies (${all.length})`}><p>Rooms for players of a game. Your game or bot makes them with the API.</p>
+  return <Card title={`Lobbies (${all.length})`} about="Rooms for players of a game. Your game or bot makes them with the API.">
     {all.map((l) => <details key={l.id}><summary>{l.id} • {l.members.length} people{l.linked_channel && ` • #${l.linked_channel.name}`}</summary>
       {l.metadata && <pre>{JSON.stringify(l.metadata, null, 2)}</pre>}<ul className="plainlist">{l.members.map((m: Any) => <li key={m.id}><b>{nameFor(m.id)}</b> <small>{m.additional_name} {m.metadata && JSON.stringify(m.metadata)}</small></li>)}</ul>
       <ul className="plainlist">{l.messages.slice(-20).map((m: Any) => <li key={m.id}><b>{nameFor(m.user_id)}</b>: {m.content}</li>)}</ul></details>)}
-    <button className="button gray" onClick={() => again(n + 1)}>Look again</button></Card>;
+    <Button variant="secondary" onClick={() => again(n + 1)}>Look again</Button></Card>;
 }

@@ -76,7 +76,7 @@ export async function openGuild(id: string): Promise<void> {
 const PAGE = 50;
 export async function openChannel(id: string | null): Promise<void> {
   const { [id ?? ""]: _, ...unread } = get().unread;
-  set({ channelId: id, messages: [], hasMore: false, commands: [], typing: {}, reply: null, editing: null, unread });
+  set({ room: null, channelId: id, messages: [], hasMore: false, commands: [], typing: {}, reply: null, editing: null, unread });
   void loadCommands();
   const c = channelOf(get());
   if (!id || (c && isForum(c))) return;
@@ -90,7 +90,7 @@ export async function loadOlder(): Promise<void> {
   if (get().channelId === id) set({ messages: [...list.reverse(), ...get().messages], hasMore: list.length === PAGE });
 }
 export async function become(id: string): Promise<void> {
-  set({ me: id, view: null });
+  set({ me: id, view: null, room: null });
   await refresh();
   const c = channelOf(get());
   if (c) await openChannel(c.id);

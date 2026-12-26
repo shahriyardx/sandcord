@@ -1,13 +1,14 @@
 // Emoji, stickers, polls, forwards, invites and events: the smaller things in and around messages.
-import { CalendarDays, Forward, MapPin, Volume2, X } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { CalendarDays, Forward, MapPin, Volume2, X } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, control, openGuild, useLoad } from "./api.ts";
 import { withEmoji } from "./emoji.ts";
 import { time } from "./markdown.tsx";
 import { copy } from "./members.tsx";
-import { can, type Channel, type Emoji, get, type Guild, guildOf, isText, type Message, nameOf, set, type Sticker, toast, type User, useStore } from "./store.ts";
-import { ask, Avatar, confirm, Dialog, GuildIcon, openModal } from "./ui.tsx";
+import { can, type Channel, type Emoji, get, type Guild, guildOf, hex, isText, type Message, nameOf, set, type Sticker, toast, type User, useStore } from "./store.ts";
+import { ask, Avatar, CloseButton, confirm, Dialog, GuildIcon, openModal } from "./ui.tsx";
 
 // ---- Emoji and stickers ----
 interface AnyEmoji { id?: string | null; name?: string | null; animated?: boolean }
@@ -63,7 +64,7 @@ export function Poll({ m, channel }: { m: Message; channel: Channel }) {
           : showPeople(`Votes for “${a.poll_media.text}”`, async () => (await as("GET", `/channels/${channel.id}/polls/${m.id}/answers/${a.answer_id}`)).users)}>
           {!open && <i style={{ width: `${share}%` }} />}{a.poll_media.emoji && <EmojiImg e={a.poll_media.emoji} />}<span>{a.poll_media.text}</span>{!open && <b>{c?.count ?? 0} ({share}%)</b>}</button>); })}
       <footer><span>{total} {total === 1 ? "vote" : "votes"} • {done ? "closed" : `ends ${time(Date.parse(p.expiry), "R")}`}</span><span className="space" />
-        {!done && (open ? <><button className="plain" onClick={() => setPeek(true)}>Show results</button><button className="button" disabled={!pick.length} onClick={() => vote(pick)}>Vote</button></>
+        {!done && (open ? <><button className="plain" onClick={() => setPeek(true)}>Show results</button><Button disabled={!pick.length} onClick={() => vote(pick)}>Vote</Button></>
           : mine.length ? <button className="plain" onClick={() => vote([])}>Remove vote</button> : <button className="plain" onClick={() => setPeek(false)}>Back to vote</button>)}</footer>
     </section>
   );
@@ -87,8 +88,8 @@ export const newInvite = (channel: Pick<Channel, "id" | "name">, g?: Guild) => a
   { name: "max_age", label: "Stops after", type: "select", value: "604800", options: [["1800", "30 minutes"], ["3600", "1 hour"], ["21600", "6 hours"], ["43200", "12 hours"], ["86400", "1 day"], ["604800", "7 days"], ["0", "Never"]] },
   { name: "max_uses", label: "Number of uses", type: "select", value: "0", options: [["0", "No limit"], ...[1, 5, 10, 25, 50, 100].map((n): [string, string] => [String(n), String(n)])] },
   { name: "temporary", label: "Members stay only while they are online", type: "checkbox" },
-  ...(g ? [{ name: "role_ids", label: "Give these roles", type: "multi" as const, options: g.roles.filter((r) => r.id !== g.id && !r.managed).map((r): [string, string] => [r.id, r.name]), hint: "Hold Ctrl to select more than one." }] : []),
-  { name: "only", label: "Only for these people", type: "multi", options: get().server!.users.filter((u) => !u.bot).map((u): [string, string] => [u.id, u.username]), hint: "Optional. For all others the invite does not exist." },
+  ...(g ? [{ name: "role_ids", label: "Give these roles", type: "multi" as const, options: g.roles.filter((r) => r.id !== g.id && !r.managed).map((r): [string, string] => [r.id, r.name]), icon: (id: string) => { const r = g.roles.find((x) => x.id === id); return <i className="dot" style={{ background: r?.color ? hex(r.color) : "#99aab5" }} />; }, placeholder: "No roles" }] : []),
+  { name: "only", label: "Only for these people", type: "multi", options: get().server!.users.filter((u) => !u.bot).map((u): [string, string] => [u.id, u.username]), icon: (id) => { const u = get().server!.users.find((x) => x.id === id); return u && <Avatar user={u} size={20} />; }, placeholder: "Everyone", hint: "For all others the invite does not exist." },
 ], "Create invite", async (v) => {
   const i = await as("POST", `/channels/${channel.id}/invites`, { max_age: Number(v.max_age), max_uses: Number(v.max_uses), temporary: v.temporary, unique: true, ...(v.role_ids?.length ? { role_ids: v.role_ids } : {}) });
   if (v.only?.length) await as("POST", `/invites/${i.code}/target-users/bulk-add`, { user_ids: v.only });
@@ -107,7 +108,7 @@ export function InviteCard({ code }: { code: string }) {
   return (
     <div className="card invite"><small>{i.gone ? "This invite does not work" : inside ? "You are in this server" : "You have an invite to a server"}</small>
       {i.gone ? <p>It is wrong, or it has expired.</p> : <div className="person"><span className="mini"><GuildIcon guild={i.guild} size={40} /></span><span><b>{i.guild.name}</b><small>{i.approximate_presence_count} online • {i.approximate_member_count} members</small></span>
-        <button className="button green" onClick={() => joinByInvite(code).catch(() => {})}>{inside ? "Open" : "Join"}</button></div>}</div>
+        <Button variant="success" onClick={() => joinByInvite(code).catch(() => {})}>{inside ? "Open" : "Join"}</Button></div>}</div>
   );
 }
 
@@ -135,7 +136,7 @@ function Events({ id }: { id: string }) {
   const s = useStore(), g = s.view?.guilds.find((x) => x.id === id), [list] = useLoad<any[]>(`/guilds/${id}/scheduled-events?with_user_count=true`, /^GUILD_SCHEDULED_EVENT/, []);
   if (!g) return null;
   return (
-    <Dialog label="Events" className="wide"><header><h2>Events</h2><span className="space" />{(can(g.permissions, P.CREATE_EVENTS) || can(g.permissions, P.MANAGE_EVENTS)) && <button className="button" onClick={() => editEvent(g)}>Create event</button>}<button className="icon" aria-label="Close" onClick={() => set({ modal: null })}><X size={22} /></button></header>
+    <Dialog label="Events" className="wide"><header><h2>Events</h2><span className="space" />{(can(g.permissions, P.CREATE_EVENTS) || can(g.permissions, P.MANAGE_EVENTS)) && <Button onClick={() => editEvent(g)}>Create event</Button>}<CloseButton /></header>
       <div className="fields">{list?.map((e) => <EventCard key={e.id} e={e} g={g} />)}{list && !list.length && <p>There are no events. An event tells people when something happens.</p>}</div></Dialog>
   );
 }
@@ -147,7 +148,7 @@ function EventCard({ e, g }: { e: any; g: Guild }) {
       <small className={e.status === 2 ? "live" : ""}><CalendarDays size={14} /> {e.status === 2 ? "Now" : `${time(Date.parse(e.scheduled_start_time), "F")} (${time(Date.parse(e.scheduled_start_time), "R")})`}</small>
       <h3>{e.name}</h3>{e.description && <p>{e.description}</p>}<p className="row">{e.channel_id ? <Volume2 size={16} /> : <MapPin size={16} />} {e.channel_id ? g.channels.find((c) => c.id === e.channel_id)?.name : e.entity_metadata?.location}</p>
       <div className="row"><button className={on ? "button" : "button gray"} aria-pressed={on} onClick={() => control("event/interest", { user_id: s.me, event_id: e.id, on: !on })}>{on ? "✓ Interested" : "Interested"} ({e.user_count ?? 0})</button>
-        {mine && <>{e.status === 1 && <button className="button green" onClick={() => move(2)}>Start now</button>}{e.status === 2 && <button className="button gray" onClick={() => move(3)}>End</button>}
-          <button className="button gray" onClick={() => editEvent(g, e)}>Edit</button><button className="button red" onClick={() => confirm("Cancel event", `Do you want to delete ${e.name}?`, "Delete event", () => as("DELETE", path))}>Delete</button></>}</div></article>
+        {mine && <>{e.status === 1 && <Button variant="success" onClick={() => move(2)}>Start now</Button>}{e.status === 2 && <Button variant="secondary" onClick={() => move(3)}>End</Button>}
+          <Button variant="secondary" onClick={() => editEvent(g, e)}>Edit</Button><Button variant="destructive" onClick={() => confirm("Cancel event", `Do you want to delete ${e.name}?`, "Delete event", () => as("DELETE", path))}>Delete</Button></>}</div></article>
   );
 }

@@ -1,4 +1,7 @@
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useState } from "react";
+import { IdCard, MoreHorizontal } from "./icons.tsx";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { editConnections } from "./apps.tsx";
 import { as, become, control, openDm } from "./api.ts";
@@ -45,7 +48,7 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
     ...(!self && above && may(P.KICK_MEMBERS) ? [{ label: `Kick ${name}`, danger: true, onClick: () => ask(`Kick ${name}`, [reasonField], "Kick", (v) => as("DELETE", path, undefined, { reason: v.reason }), true, "They can join again.") }] : []),
     ...(!self && above && may(P.BAN_MEMBERS) ? [{ label: `Ban ${name}`, danger: true, onClick: () => ask(`Ban ${name}`, [reasonField, { name: "s", label: "Delete messages", type: "select", value: "0", options: [["0", "Do not delete"], ["3600", "Last hour"], ["86400", "Last 24 hours"], ["604800", "Last 7 days"]] }], "Ban", (v) => as("PUT", `/guilds/${guild!.id}/bans/${user.id}`, { delete_message_seconds: Number(v.s) }, { reason: v.reason }), true) }] : []),
     ...(m && guild!.owner_id !== user.id && !user.bot ? [{ label: self ? "Leave server" : `Make ${name} leave`, danger: true, onClick: () => leave(guild!, user) }] : []), "-",
-    { label: "Copy user ID", onClick: () => copy(user.id) },
+    { label: "Copy user ID", icon: <IdCard size={18} />, onClick: () => copy(user.id) },
   ];
 }
 export const leave = (guild: Guild, user: User) => confirm(`${nameOf(user, guild)} leaves ${guild.name}`, "Bots get the same event as for a real leave.", "Leave", () => control("leave", { guild_id: guild.id, user_id: user.id }));
@@ -55,20 +58,19 @@ function Profile({ id, fallback, by }: { id: string; fallback: User; by?: DOMRec
   const s = useStore(), guild = guildOf(s), m = guild?.members.find((x) => x.user.id === id), user = s.server?.users.find((u) => u.id === id) ?? fallback, self = id === s.me;
   return (
     <Dialog label={`Profile of ${user.username}`} className={by ? "profile next" : "profile"} by={by}>
-      <div className="banner" style={{ background: colorOf(id, guild) ?? "#5865f2" }} />
+      <div className="banner" style={{ background: colorOf(id, guild) ?? "#5865f2" }}><button className="round-button" aria-label="More" title="More" onClick={(e) => openMenu(e, memberMenu(user, guild))}><MoreHorizontal size={20} /></button></div>
       <Avatar user={user} size={80} status={m?.status} />
       <h2>{nameOf(user, guild)} <Tag user={user} /></h2>
       <p>{user.username}{m?.activities[0] && <> • {["Playing", "Streaming", "Listening to", "Watching", "", "Competing in"][m.activities[0].type]} {m.activities[0].state && m.activities[0].type === 4 ? m.activities[0].state : m.activities[0].name}</>}</p>
+      {!self && !user.bot && <Button variant="secondary" className="mx-4 mt-3" onClick={() => { set({ modal: null }); void become(id); }}>Act as {nameOf(user, guild)}</Button>}
       {m && guild && <>
         <h3>Member since</h3><p>{time(Date.parse(m.joined_at), "D")}</p>
         <h3>Roles</h3><p className="chips">{guild.roles.filter((r) => m.roles.includes(r.id)).sort((a, b) => b.position - a.position).map((r) => <span key={r.id}><i className="dot" style={{ background: r.color ? hex(r.color) : "#99aab5" }} />{r.name}</span>)}{!m.roles.length && "No roles"}</p>
       </>}
+      {user.bot && (() => { const list = s.server?.bots.find((b) => b.id === id)?.commands.filter((c) => c.type === 1 && (!c.guild_id || c.guild_id === guild?.id)).slice(0, 4) ?? []; return list.length > 0 && <><h3>Commands</h3><p className="chips">{list.map((c) => <span key={c.id}>/{c.name}</span>)}</p></>; })()}
       {!user.bot && (self || !!user.connections?.length) && <><h3>Connected accounts</h3><p>{user.connections?.map((c) => `${c.type}: ${c.name}`).join(" • ") || "None"} {self && <button className="plain" onClick={() => editConnections(user)}>Change</button>}</p></>}
-      <footer>
-        {!self && <button className="button" onClick={() => { set({ modal: null }); void openDm(id); }}>Message</button>}
-        {!self && !user.bot && <button className="button gray" onClick={() => { set({ modal: null }); void become(id); }}>Act as them</button>}
-        <button className="button gray" onClick={(e) => openMenu(e, memberMenu(user, guild))}>More</button>
-      </footer>
+      {!self && <form className="p-4 pt-4" onSubmit={async (e) => { e.preventDefault(); const text = String(new FormData(e.currentTarget).get("text")).trim(); if (!text) return; set({ modal: null }); await openDm(id); await as("POST", `/channels/${get().channelId}/messages`, { content: text }, { self: true }).catch(() => {}); }}><Input name="text" autoComplete="off" aria-label="Message" placeholder={`Message @${nameOf(user, guild)}`} /></form>}
+      {self && <div className="h-4" />}
     </Dialog>
   );
 }

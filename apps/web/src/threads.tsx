@@ -1,5 +1,7 @@
 // Threads and forums.
-import { Lock, MessageSquare, MessagesSquare, Pin, Plus, X } from "lucide-react";
+import { Choice, options } from "./controls.tsx";
+import { Button } from "@/components/ui/button";
+import { Lock, MessageSquare, MessagesSquare, Pin, Plus, X } from "./icons.tsx";
 import { useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, openChannel, refresh, useLoad } from "./api.ts";
@@ -7,7 +9,7 @@ import { EmojiImg, withOwnEmoji } from "./extras.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy } from "./members.tsx";
 import { can, type Channel, get, type Guild, isForum, type MenuItem, type Message, nameOf, set, type Tag, useStore } from "./store.ts";
-import { ask, Avatar, confirm, Dialog, openMenu, openModal } from "./ui.tsx";
+import { ask, Avatar, CloseButton, confirm, Dialog, openMenu, openModal } from "./ui.tsx";
 
 export const threadsOf = (g: Guild, parent: string) => g.threads.filter((t) => t.parent_id === parent);
 const lastTime = (t: Channel) => Number(BigInt(t.last_message_id ?? t.id) >> 22n) + 1420070400000;
@@ -48,7 +50,7 @@ function Threads({ id }: { id: string }) {
   const all = threadsOf(g, id).sort((a, b) => lastTime(b) - lastTime(a));
   const part = (title: string, list: Channel[]) => list.length > 0 && <section><h3 className="label">{title} — {list.length}</h3>{list.map((t) => <button key={t.id} className="person" onClick={() => go(t.id)} onContextMenu={(e) => openMenu(e, threadMenu(g, t))}><MessageSquare size={20} /><span><b>{t.name}</b><small>{t.message_count} messages • {time(lastTime(t), "R")}{t.type === 12 && " • private"}{t.thread_metadata!.locked && " • locked"}</small></span></button>)}</section>;
   return (
-    <Dialog label="Threads"><header><h2>Threads</h2><span className="space" />{can(channel.permissions, P.CREATE_PUBLIC_THREADS) && <button className="button" onClick={() => newThread(channel)}>Create</button>}<button className="icon" aria-label="Close" onClick={() => set({ modal: null })}><X size={22} /></button></header>
+    <Dialog label="Threads"><header><h2>Threads</h2><span className="space" />{can(channel.permissions, P.CREATE_PUBLIC_THREADS) && <Button onClick={() => newThread(channel)}>Create</Button>}<CloseButton /></header>
       <div className="fields">{!all.length && <p>There are no threads. A thread is a small talk next to the channel.</p>}{part("Joined", all.filter((t) => !t.thread_metadata!.archived && t.member))}{part("Other open threads", all.filter((t) => !t.thread_metadata!.archived && !t.member))}{part("Closed", all.filter((t) => t.thread_metadata!.archived))}</div></Dialog>
   );
 }
@@ -74,9 +76,9 @@ export function Forum({ channel: c, guild: g }: { channel: Channel; guild: Guild
   return (
     <div className="forum">
       {c.topic && <div className="card content"><Markdown text={c.topic} /></div>}
-      <div className="row">{BigInt(c.permissions) & P.SEND_MESSAGES ? <button className="button" onClick={() => newPost(c)}><Plus size={16} /> New post</button> : null}
+      <div className="row">{BigInt(c.permissions) & P.SEND_MESSAGES ? <Button onClick={() => newPost(c)}><Plus size={16} /> New post</Button> : null}
         {(c.available_tags ?? []).map((t) => <TagChip key={t.id} t={t} on={tags.includes(t.id)} onClick={() => setTags(tags.includes(t.id) ? tags.filter((x) => x !== t.id) : [...tags, t.id])} />)}<span className="space" />
-        <select aria-label="Order" value={sort} onChange={(e) => setSort(Number(e.target.value))}><option value={0}>Newest message first</option><option value={1}>Newest post first</option></select></div>
+        <Choice className="w-52" label="Order" value={String(sort)} onChange={(v) => setSort(Number(v))} list={options([["0", "Newest message first"], ["1", "Newest post first"]])} /></div>
       {list.map((t) => { const owner = s.server!.users.find((u) => u.id === t.owner_id), first: Message | undefined = found?.first_messages.find((m: Message) => m.id === t.id), picture = first?.attachments.find((a) => a.content_type?.startsWith("image/")); return (
         <button key={t.id} className={`card post${t.id in s.unread ? " fresh" : ""}`} onClick={() => void openChannel(t.id)} onContextMenu={(e) => openMenu(e, threadMenu(g, t))}>
           <span className="chips">{pinned(t) > 0 && <Pin size={14} />}{t.thread_metadata!.locked && <Lock size={14} />}{t.applied_tags?.map((id) => { const x = c.available_tags?.find((y) => y.id === id); return x && <TagChip key={id} t={x} />; })}{t.thread_metadata!.archived && <span className="chip">closed</span>}</span>
