@@ -105,7 +105,10 @@ function Connect() {
     <div className="grid max-w-4xl gap-4">
       <Tabs defaultValue="python" className="gap-4">
         <TabsList><TabsTrigger value="python">Python</TabsTrigger><TabsTrigger value="js">JavaScript</TabsTrigger><TabsTrigger value="other">Other languages</TabsTrigger></TabsList>
-        <TabsContent value="python">{guide([["uv", `uv add --editable ${home}/fakecord-python`], ["pip", `pip install -e ${home}/fakecord-python`]], `import fakecord\nfakecord.connect(${other})\n\n# your bot, with no other change`, "main.py: discord.py, py-cord, disnake, nextcord, hikari", "uv run main.py")}</TabsContent>
+        <TabsContent value="python" className="grid gap-4">{guide([["uv", `uv add --editable ${home}/fakecord-python`], ["pip", `pip install -e ${home}/fakecord-python`]], `import fakecord\nfakecord.connect(${other})\n\n# your bot, with no other change`, "main.py: discord.py, py-cord, disnake, nextcord, hikari", "uv run main.py")}
+          <Card title="Or: hikari with no helper" about="hikari can use another address by itself, so there is nothing to install. discord.py has no such option."><div className="grid gap-3">
+            <Code label="main.py: hikari" text={`bot = hikari.GatewayBot(\n    token,\n    rest_url="${url}/api/v10",\n)`} />
+            <p>Nothing blocks real Discord this way. Pictures are the weak point: hikari has no option for them, so <code>user.avatar_url</code> still points to real Discord and does not load. Use the helper if your bot reads pictures.</p></div></Card></TabsContent>
         <TabsContent value="js" className="grid gap-4">{guide([["npm", `npm install ${home}/fakecord-js`], ["Bun", `bun add ${home}/fakecord-js`]], `import { connect } from "fakecord";\nconnect(${other});\n\n// your bot, with no other change`, "index.js: discord.js", "node index.js")}
           <Card title="Or: with no helper" about="discord.js can use another address by itself, so there is nothing to install."><div className="grid gap-3">
             <Code label="index.js: discord.js" text={`const client = new Client({\n  intents: [/* your intents */],\n  rest: { api: "${url}/api", cdn: "${url}/cdn" },\n});`} />

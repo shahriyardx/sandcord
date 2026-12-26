@@ -56,6 +56,13 @@ Voice does not work this way, and nothing blocks real Discord. A second file tha
 sends your commands with `new REST()` needs the same address:
 `new REST({ api: "http://127.0.0.1:4500/api" })`.
 
+hikari has an option too (discord.py has none):
+
+    bot = hikari.GatewayBot(token, rest_url="http://127.0.0.1:4500/api/v10")
+
+Here too, nothing blocks real Discord. hikari has no option for the address of
+pictures, so they do not load. Use the helper if your bot reads pictures.
+
 Your bot can keep its token. Fakecord reads the bot's ID from it and does not store it.
 Set `FAKECORD=off` to use real Discord.
 
