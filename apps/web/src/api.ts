@@ -77,6 +77,7 @@ const PAGE = 50;
 export async function openChannel(id: string | null): Promise<void> {
   const { [id ?? ""]: _, ...unread } = get().unread;
   set({ room: null, channelId: id, messages: [], hasMore: false, commands: [], typing: {}, reply: null, editing: null, unread });
+  if (/^\/($|channels\/)/.test(globalThis.location?.pathname ?? "-")) history.replaceState(null, "", linkTo(id));
   void loadCommands();
   const c = channelOf(get());
   if (!id || (c && isForum(c))) return;
@@ -88,6 +89,20 @@ export async function loadOlder(): Promise<void> {
   if (!id || !messages[0]) return;
   const list: Message[] = await as("GET", `/channels/${id}/messages?limit=${PAGE}&before=${messages[0].id}`, undefined, { self: true });
   if (get().channelId === id) set({ messages: [...list.reverse(), ...get().messages], hasMore: list.length === PAGE });
+}
+/** The path of a channel or a message. */
+export const linkTo = (channel: string | null, message?: string) => { const { guildId } = get(); return `/channels/${guildId === "home" ? "@me" : guildId}${channel ? `/${channel}` : ""}${message ? `/${message}` : ""}`; };
+/** Opens the channel, goes to the message and lets it light up. */
+// ponytail: it loads every page between now and the message, 1500 messages at most. Load around the message if servers get that long.
+export async function jumpTo(channel: string, message: string): Promise<void> {
+  if (get().channelId !== channel || get().room) await openChannel(channel);
+  const there = () => get().messages.some((m) => m.id === message);
+  for (let i = 0; i < 30 && !there() && get().hasMore; i++) await loadOlder();
+  if (!there()) return toast("I cannot find this message. It may be deleted.", true);
+  await new Promise((done) => setTimeout(done, 80));
+  const el = document.getElementById(`m${message}`);
+  el?.scrollIntoView({ block: "center" });
+  el?.classList.add("flash"); setTimeout(() => el?.classList.remove("flash"), 1600);
 }
 export async function become(id: string): Promise<void> {
   set({ me: id, view: null, room: null });

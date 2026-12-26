@@ -1,15 +1,15 @@
-import { AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Trash2, UserPlus, Users, Volume2, X } from "./icons.tsx";
+import { AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Trash2, UserPlus, Users, Volume2, X, BellOff, Clock, Grid, Link2, Poll as PollIcon, Sticker as StickerIcon, Upload } from "./icons.tsx";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
-import { as, loadOlder, openChannel } from "./api.ts";
-import { EMOJI } from "./emoji.ts";
+import { as, jumpTo, linkTo, loadOlder, openChannel } from "./api.ts";
+import { EMOJI, PARTS, recent, used } from "./emoji.ts";
 import { allEmoji, emojiKey, EmojiImg, forward, Forwarded, INVITE, InviteCard, newPoll, Poll, showPeople, StickerImg, withOwnEmoji } from "./extras.tsx";
 import { appItems, CommandBar, Components, dismiss, type Slash, slashes } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy, memberMenu, MemberList, showProfile } from "./members.tsx";
-import { can, type Channel, channelOf, colorOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore } from "./store.ts";
+import { can, type Channel, channelOf, colorOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore, isMuted, type MenuItem, muteItem, readItem } from "./store.ts";
 import { Forum, newThread, showThreads, ThreadChip, threadMenu } from "./threads.tsx";
-import { Avatar, confirm, mediaUrl, openMenu, Tag } from "./ui.tsx";
+import { Avatar, confirm, mediaUrl, openMenu, Tag, GuildIcon } from "./ui.tsx";
 
 export const ChannelIcon = ({ type, size = 20 }: { type: number; size?: number }) => type === 2 ? <Volume2 size={size} /> : type === 5 ? <Megaphone size={size} /> : type === 1 ? <AtSign size={size} /> : type === 12 ? <Lock size={size} /> : type === 10 || type === 11 ? <MessageSquare size={size} /> : type === 15 || type === 16 ? <MessagesSquare size={size} /> : type === 13 ? <RadioTower size={size} /> : <Hash size={size} />;
 const titleOf = (c: Channel) => (c.type === 1 ? nameOf(c.recipients![0]!) : c.name);
@@ -41,16 +41,17 @@ export function Chat() {
         {channel.topic && !forum && <span className="topic" title={channel.topic}><Markdown text={channel.topic} small /></span>}
         <span className="space" />
         {parent && <button className="icon" aria-label="Thread options" title="Thread options" onClick={(e) => openMenu(e, threadMenu(guild!, channel))}><MoreHorizontal size={22} /></button>}
-        {(channel.type === 0 || channel.type === 5) && <button className="icon" aria-label="Threads" title="Threads" onClick={() => showThreads(channel.id)}><MessagesSquare size={22} /></button>}
-        {!forum && <button className="icon" aria-label="Pinned messages" title="Pinned messages" onClick={async () => setPanel(panel?.pins ? null : { title: "Pinned messages", pins: true, list: (await as("GET", `/channels/${channel.id}/messages/pins`)).items.map((x: any) => x.message) })}><Pin size={22} /></button>}
+        {(channel.type === 0 || channel.type === 5) && <button className="icon" aria-label="Threads" title="Threads" onClick={(e) => showThreads(channel.id, e.currentTarget.getBoundingClientRect())}><MessagesSquare size={22} /></button>}
+        {guild && <button className="icon" aria-label="Notifications" title="Notification Settings" onClick={(e) => openMenu(e, [muteItem(channel.id, isThread(channel) ? "Thread" : "Channel"), readItem([channel.id])])}>{isMuted(s, channel) ? <BellOff size={22} /> : <Bell size={22} />}</button>}
+        {!forum && <button className="icon" aria-label="Pinned messages" title="Pinned messages" onClick={async () => setPanel(panel?.pins ? null : { title: "Pinned Messages", pins: true, list: (await as("GET", `/channels/${channel.id}/messages/pins`)).items.map((x: any) => x.message) })}><Pin size={22} /></button>}
         {guild && <button className={s.showMembers ? "icon on" : "icon"} aria-label="Member list" aria-pressed={s.showMembers} title="Member list" onClick={() => set({ showMembers: !s.showMembers })}><Users size={22} /></button>}
         {guild && <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); void find().catch(() => {}); }}><input aria-label="Search messages" placeholder={`Search ${guild.name}`} title="Also: from:name  in:channel  has:link  mentions:name  pinned:true  before:2026-01-31  after:2026-01-31" value={q} onChange={(e) => setQ(e.target.value)} /><button className="icon" aria-label="Search"><Search size={16} /></button></form>}
         {panel && (
-          <section className="pins" aria-label={panel.title}>
-            <h2>{panel.title} <button className="icon" aria-label="Close" onClick={() => setPanel(null)}><X size={18} /></button></h2>
-            {panel.list.length ? panel.list.map((m) => { const at = [...(guild?.channels ?? []), ...(guild?.threads ?? [])].find((c) => c.id === m.channel_id) ?? channel; return <div key={m.id}>{!panel.pins && <button className="plain" onClick={() => void openChannel(at.id)}>#{at.name}</button>}<Row m={m} first guild={guild} channel={at} still />
-              {panel.pins && <button className="plain" onClick={async () => { await as("DELETE", `/channels/${channel.id}/messages/pins/${m.id}`); setPanel({ ...panel, list: panel.list.filter((x) => x !== m) }); }}>Unpin</button>}</div>; })
-              : <p>{panel.pins ? "This channel has no pinned messages." : "I found nothing."}</p>}
+          <section className={panel.pins ? "pins pinned" : "pins"} aria-label={panel.title}>
+            <h2><span>{panel.pins ? <Pin size={20} /> : <Search size={18} />}{panel.title}</span> <button className="icon" aria-label="Close" onClick={() => setPanel(null)}><X size={18} /></button></h2>
+            {panel.list.length ? panel.list.map((m) => { const at = [...(guild?.channels ?? []), ...(guild?.threads ?? [])].find((c) => c.id === m.channel_id) ?? channel; return <div key={m.id}>{!panel.pins && <button className="plain" onClick={() => { setPanel(null); void jumpTo(at.id, m.id); }}>#{at.name} • Jump</button>}<Row m={m} first guild={guild} channel={at} still />
+              {panel.pins && <button className="plain" onClick={() => { setPanel(null); void jumpTo(channel.id, m.id); }}>Jump</button>}{panel.pins && <button className="plain" onClick={async () => { await as("DELETE", `/channels/${channel.id}/messages/pins/${m.id}`); setPanel({ ...panel, list: panel.list.filter((x) => x !== m) }); }}>Unpin</button>}</div>; })
+              : panel.pins ? <><div className="nopins"><Pin size={56} /><b>This channel has no pinned messages… yet.</b></div><footer><b>Tip:</b>People with the right to pin can pin a message from its right-click menu.</footer></> : <p>I found nothing.</p>}
           </section>
         )}
       </header>
@@ -94,7 +95,7 @@ function Messages({ channel, guild }: { channel: Channel; guild?: Guild }) {
         {messages.map((m, i) => {
           const before = messages[i - 1], day = new Date(m.timestamp).toDateString(), newDay = !before || new Date(before.timestamp).toDateString() !== day;
           const first = newDay || before.author.id !== m.author.id || before.author.username !== m.author.username || Date.parse(m.timestamp) - Date.parse(before.timestamp) > 420_000 || m.type !== 0 || !NORMAL.includes(before.type) || m.flags & 64 || before.flags & 64;
-          return <li key={m.id}>{newDay && <div className="day"><span>{time(Date.parse(m.timestamp), "D")}</span></div>}<Row m={m} first={!!first} guild={guild} channel={channel} /></li>;
+          return <li key={m.id} id={`m${m.id}`}>{newDay && <div className="day"><span>{time(Date.parse(m.timestamp), "D")}</span></div>}<Row m={m} first={!!first} guild={guild} channel={channel} /></li>;
         })}
       </ol>
     </div>
@@ -111,18 +112,18 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
   const path = `/channels/${channel.id}/messages/${m.id}`, may = (p: bigint) => !guild || can(channel.permissions, p);
   const myRoles = guild?.members.find((x) => x.user.id === s.me)?.roles ?? [];
   const pinged = m.mention_everyone || m.mentions.some((u) => u.id === s.me) || m.mention_roles.some((r) => myRoles.includes(r));
-  const react = (emoji: string, on = true) => as(on ? "PUT" : "DELETE", `${path}/reactions/${encodeURIComponent(emoji)}/@me`, undefined, { self: true }).catch(() => {});
+  const react = (emoji: string, on = true) => (on && !/:\d+$/.test(emoji) && used(emoji), as(on ? "PUT" : "DELETE", `${path}/reactions/${encodeURIComponent(emoji)}/@me`, undefined, { self: true }).catch(() => {}));
   const remove = () => confirm("Delete message", "Do you want to delete this message?", "Delete", () => as("DELETE", path, undefined, { self: mine }));
   const canDelete = mine || (guild && may(P.MANAGE_MESSAGES)), system = !NORMAL.includes(m.type), secret = !!(m.flags & 64), top = first || ALONE.includes(m.type);
   const menu = (e: React.MouseEvent) => still || openMenu(e, secret ? [{ label: "Copy Text", icon: <Copy size={18} />, onClick: () => copy(m.content) }, { label: "Dismiss Message", onClick: () => dismiss(m) }, { label: "Copy Message ID", icon: <IdCard size={18} />, onClick: () => copy(m.id) }] : [
-    ...(may(P.ADD_REACTIONS) ? [{ label: "", quick: ["👍", "❤️", "😂", "🔥"].map((x) => ({ label: x, onClick: () => react(x) })) }] : []),
+    ...(may(P.ADD_REACTIONS) ? [{ label: "", quick: recent().slice(0, 4).map((x) => ({ label: x, onClick: () => react(x) })) }, { label: "Add Reaction", icon: <Smile size={18} />, onClick: () => setPicking({ x: e.clientX + 200, y: e.clientY }) }, "-" as const] : []),
     ...(system ? [] : [{ label: "Reply", icon: <Reply size={18} />, onClick: () => set({ reply: m }) }, ...(m.poll ? [] : [{ label: "Forward…", icon: <ForwardIcon size={18} />, onClick: () => forward(m) }])]),
     ...(!system && !m.thread && (channel.type === 0 || channel.type === 5) && may(P.CREATE_PUBLIC_THREADS) ? [{ label: "Create Thread", icon: <MessagesSquare size={18} />, onClick: () => newThread(channel, m) }] : []),
     ...(channel.type === 5 && !system && !(m.flags & 3) && (mine || may(P.MANAGE_MESSAGES)) ? [{ label: "Publish", icon: <Megaphone size={18} />, onClick: () => as("POST", `${path}/crosspost`) }] : []),
     ...(mine && m.poll && !m.poll.results.is_finalized ? [{ label: "End Poll Now", icon: <BarChart3 size={18} />, onClick: () => as("POST", `/channels/${channel.id}/polls/${m.id}/expire`, undefined, { self: true }) }] : []),
     ...(mine && !system && !m.message_snapshots && !m.poll ? [{ label: "Edit Message", icon: <Pencil size={18} />, onClick: () => set({ editing: m.id }) }] : []),
     ...(may(P.PIN_MESSAGES) || may(P.MANAGE_MESSAGES) ? [{ label: m.pinned ? "Unpin Message" : "Pin Message", icon: <Pin size={18} />, onClick: () => as(m.pinned ? "DELETE" : "PUT", `/channels/${channel.id}/messages/pins/${m.id}`) }] : []),
-    { label: "Copy Text", icon: <Copy size={18} />, onClick: () => copy(m.content) }, "-", ...appItems(3, m.id),
+    { label: "Copy Text", icon: <Copy size={18} />, onClick: () => copy(m.content) }, { label: "Copy Message Link", icon: <Link2 size={18} />, onClick: () => copy(location.origin + linkTo(channel.id, m.id)) }, "-", ...appItems(3, m.id),
     ...(guild && m.reactions.length && may(P.MANAGE_MESSAGES) ? [{ label: "Remove All Reactions", icon: <Smile size={18} />, danger: true, onClick: () => as("DELETE", `${path}/reactions`) }] : []),
     ...(canDelete ? [{ label: "Delete Message", icon: <Trash2 size={18} />, danger: true, onClick: remove }] : []), "-",
     { label: "Copy Message ID", icon: <IdCard size={18} />, onClick: () => copy(m.id) },
@@ -147,7 +148,7 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
   );
   return (
     <article className={`message${top ? " first" : ""}${secret ? " secret" : ""}${pinged ? " pinged" : ""}${s.reply?.id === m.id ? " replying" : ""}`} onContextMenu={menu}>
-      {m.type === 19 && <div className="reply">{m.referenced_message
+      {m.type === 19 && <div className={m.referenced_message && !still ? "reply go" : "reply"} onClick={() => { if (m.referenced_message && !still) void jumpTo(channel.id, m.referenced_message.id); }}>{m.referenced_message
         ? <><Avatar user={m.referenced_message.author} size={16} /><b style={{ color: colorOf(m.referenced_message.author.id, guild) }}>{nameOf(m.referenced_message.author, guild)}</b><span>{m.referenced_message.content ? <Markdown text={m.referenced_message.content.split("\n")[0]!.replace(/^[#>-]+ /, "")} small /> : <em>Open the message to see it</em>}</span></>
         : <><CornerUpLeft size={12} /><em>The first message was deleted</em></>}</div>}
       {(m.type === 20 || m.type === 23) && m.interaction_metadata && <div className="reply"><Avatar user={m.interaction_metadata.user} size={16} /><b style={{ color: colorOf(m.interaction_metadata.user.id, guild) }}>{nameOf(m.interaction_metadata.user, guild)}</b><span>used <span className="mention">{m.type === 20 ? "/" : ""}{m.interaction_metadata.name}</span></span></div>}
@@ -170,11 +171,13 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
       {m.thread && m.thread.id !== channel.id && !still && <ThreadChip t={m.thread} g={guild} />}
       {!still && !secret && (
         <div className="tools">
-          {may(P.ADD_REACTIONS) && <button className="icon" aria-label="Add reaction" title="Add reaction" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPicking(picking ? null : { x: r.right, y: r.top }); }}><Smile size={18} /></button>}
-          {mine && !m.message_snapshots && !m.poll && <button className="icon" aria-label="Edit" title="Edit" onClick={() => set({ editing: m.id })}><Pencil size={18} /></button>}
-          <button className="icon" aria-label="Reply" title="Reply" onClick={() => set({ reply: m })}><Reply size={18} /></button>
-          {!m.poll && <button className="icon" aria-label="Forward" title="Forward" onClick={() => forward(m)}><ForwardIcon size={18} /></button>}
-          {canDelete && <button className="icon red" aria-label="Delete" title="Delete. Hold Shift to skip the question." onClick={(e) => (e.shiftKey ? as("DELETE", path, undefined, { self: mine }) : remove())}><Trash2 size={18} /></button>}
+          {may(P.ADD_REACTIONS) && <>{recent().slice(0, 3).map((x) => <button key={x} className="icon quick" aria-label={`React with ${x}`} onClick={() => react(x)}>{x}</button>)}<i />
+            <button className="icon" aria-label="Add reaction" title="Add Reaction" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPicking(picking ? null : { x: r.right, y: r.top }); }}><Smile size={20} /></button></>}
+          {mine && !m.message_snapshots && !m.poll ? <button className="icon" aria-label="Edit" title="Edit" onClick={() => set({ editing: m.id })}><Pencil size={20} /></button> : <button className="icon" aria-label="Reply" title="Reply" onClick={() => set({ reply: m })}><Reply size={20} /></button>}
+          {!m.poll && <button className="icon" aria-label="Forward" title="Forward" onClick={() => forward(m)}><ForwardIcon size={20} /></button>}
+          <button className="icon" aria-label="More" title="More" onClick={(e) => menu(e)}><MoreHorizontal size={20} /></button>
+          {/* Shows while you hold Shift, and does not ask. */}
+          {canDelete && <button className="icon red fast" aria-label="Delete now" title="Delete" onClick={() => as("DELETE", path, undefined, { self: mine }).catch(() => {})}><Trash2 size={20} /></button>}
         </div>
       )}
       {picking && <EmojiPicker at={picking} close={() => setPicking(null)} pick={(x) => { setPicking(null); void react(x); }} />}
@@ -232,20 +235,31 @@ export function Embed({ e }: { e: any }) {
   );
 }
 
-export function EmojiPicker({ at, pick, close, sticker }: { at: { x: number; y: number }; pick: (emoji: string, own?: Emoji) => void; close: () => void; sticker?: (s: Sticker) => void }) {
-  const [q, setQ] = useState(""), ref = useRef<HTMLDivElement>(null), [tab, setTab] = useState<"emoji" | "stickers">("emoji"), [packs, setPacks] = useState<Sticker[]>([]), { view } = useStore(), has = (n: string) => n.toLowerCase().includes(q.toLowerCase());
+export function EmojiPicker({ at, pick, close, sticker, first = "emoji" }: { at: { x: number; y: number }; pick: (emoji: string, own?: Emoji) => void; close: () => void; sticker?: (s: Sticker) => void; first?: "emoji" | "stickers" }) {
+  const [q, setQ] = useState(""), ref = useRef<HTMLDivElement>(null), [tab, setTab] = useState(first), [packs, setPacks] = useState<Sticker[]>([]), [over, setOver] = useState<{ name: string; body: ReactNode } | null>(null), s = useStore(), has = (n: string) => n.toLowerCase().includes(q.toLowerCase());
+  const guilds = [...(s.view?.guilds ?? [])].sort((a, b) => Number(b.id === s.guildId) - Number(a.id === s.guildId));
   useEffect(() => {
     const out = (e: MouseEvent) => { if (!ref.current?.contains(e.target as Node)) close(); };
     setTimeout(() => addEventListener("mousedown", out)); return () => removeEventListener("mousedown", out);
   }, [close]);
   useEffect(() => { if (tab === "stickers") void as("GET", "/sticker-packs").then((r) => setPacks(r.sticker_packs.flatMap((p: any) => p.stickers))); }, [tab]);
-  const own = allEmoji().filter((e) => has(e.name));
+  const one = (name: string, body: ReactNode, go: () => void, key = name) => <button key={key} aria-label={name} onMouseEnter={() => setOver({ name, body })} onFocus={() => setOver({ name, body })} onClick={go}>{body}</button>;
+  const names = new Map(EMOJI.map(([n, x]) => [x, n]));
+  type Part = { id: string; title: string; mark: ReactNode; list: ReactNode[] };
+  const parts: Part[] = tab === "emoji" ? [
+    { id: "recent", title: "Frequently Used", mark: <Clock size={20} />, list: q ? [] : recent().map((x) => one(names.get(x) ?? x, x, () => pick(x), `r${x}`)) },
+    ...guilds.map((g): Part => ({ id: g.id, title: g.name, mark: <span className="mini"><GuildIcon guild={g} size={28} /></span>, list: g.emojis.filter((e) => has(e.name)).map((e) => one(e.name, <EmojiImg e={e} size={32} />, () => pick(`${e.name}:${e.id}`, e), e.id)) })),
+    ...PARTS.map(([title, from], i): Part => { const a = EMOJI.findIndex(([n]) => n === from), b = PARTS[i + 1] ? EMOJI.findIndex(([n]) => n === PARTS[i + 1]![1]) : EMOJI.length; return { id: from, title, mark: <span className="mark">{EMOJI[a]![1]}</span>, list: EMOJI.slice(a, b).filter(([n]) => has(n)).map(([n, x]) => one(n, x, () => pick(x))) }; }),
+  ] : [...guilds.map((g): Part => ({ id: g.id, title: g.name, mark: <span className="mini"><GuildIcon guild={g} size={28} /></span>, list: g.stickers.filter((x) => has(x.name)).map((x) => one(x.name, <StickerImg s={x} size={86} />, () => sticker!(x), x.id)) })),
+    { id: "packs", title: "fakecord basics", mark: <StickerIcon size={20} />, list: packs.filter((x) => has(x.name)).map((x) => one(x.name, <StickerImg s={x} size={86} />, () => sticker!(x), x.id)) }];
+  const full = parts.filter((p) => p.list.length);
   return (
-    <div className="picker" ref={ref} role="dialog" aria-label={tab === "emoji" ? "Emoji" : "Stickers"} style={{ left: Math.max(8, Math.min(at.x - 340, innerWidth - 348)), top: Math.max(8, Math.min(at.y - 330, innerHeight - 340)) }} onKeyDown={(e) => e.key === "Escape" && close()}>
-      {sticker && <nav>{(["emoji", "stickers"] as const).map((t) => <button key={t} className={t === tab ? "chip on" : "chip"} aria-pressed={t === tab} onClick={() => setTab(t)}>{t === "emoji" ? "Emoji" : "Stickers"}</button>)}</nav>}
-      <input autoFocus placeholder={tab === "emoji" ? "Find an emoji, or paste one" : "Find a sticker"} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (tab === "emoji" && e.key === "Enter" && q && !own.length && !EMOJI.some(([n]) => n.includes(q))) pick(q); }} />
-      {tab === "stickers" ? <div className="stickers">{[...(view?.guilds.flatMap((g) => g.stickers) ?? []), ...packs].filter((x) => has(x.name)).map((x) => <button key={x.id} title={x.name} aria-label={x.name} onClick={() => sticker!(x)}><StickerImg s={x} size={90} /><small>{x.name}</small></button>)}</div>
-        : <div>{own.map((e) => <button key={e.id} title={`:${e.name}:`} aria-label={e.name} onClick={() => pick(`${e.name}:${e.id}`, e)}><EmojiImg e={e} size={28} /></button>)}{EMOJI.filter(([n]) => has(n)).map(([n, x]) => <button key={n} title={`:${n}:`} aria-label={n} onClick={() => pick(x)}>{x}</button>)}</div>}
+    <div className="picker" ref={ref} role="dialog" aria-label={tab === "emoji" ? "Emoji" : "Stickers"} style={{ left: Math.max(8, Math.min(at.x - 424, innerWidth - 432)), top: Math.max(8, Math.min(at.y - 440, innerHeight - 448)) }} onKeyDown={(e) => e.key === "Escape" && close()}>
+      <header>{sticker && <nav>{(["stickers", "emoji"] as const).map((t) => <button key={t} className={t === tab ? "on" : ""} aria-pressed={t === tab} onClick={() => { setTab(t); setOver(null); }}>{t === "emoji" ? "Emoji" : "Stickers"}</button>)}</nav>}
+        <label><Search size={18} /><input autoFocus placeholder={tab === "emoji" ? "Find the perfect emoji" : "Find the perfect sticker"} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (tab === "emoji" && e.key === "Enter" && q && !full.length) pick(q); }} /></label></header>
+      <aside>{full.map((p) => <button key={p.id} aria-label={p.title} title={p.title} onClick={() => ref.current!.querySelector(`[data-part="${p.id}"]`)?.scrollIntoView({ block: "start" })}>{p.mark}</button>)}</aside>
+      <div className={`list-${tab}`}>{full.map((p) => <section key={p.id} data-part={p.id}><h3>{p.title}</h3><div>{p.list}</div></section>)}{!full.length && <p>{tab === "emoji" ? "No emoji has this name. Press Enter to use the text that you pasted." : "No stickers."}</p>}</div>
+      <footer>{over ? <>{over.body}<b>{tab === "emoji" ? `:${over.name}:` : over.name}</b></> : <span>{tab === "emoji" ? "Choose an emoji" : "Choose a sticker"}</span>}</footer>
     </div>
   );
 }
@@ -267,7 +281,7 @@ function hints(word: string, guild?: Guild): Hint[] {
 /** Text and files that are not sent yet, for each channel and person. */
 const drafts = new Map<string, { text: string; files: File[] }>();
 function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
-  const s = useStore(), key = `${channel.id} ${s.me}`, [text, setText] = useState(drafts.get(key)?.text ?? ""), [files, setFiles] = useState<File[]>(drafts.get(key)?.files ?? []), [ping, setPing] = useState(true), [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
+  const s = useStore(), key = `${channel.id} ${s.me}`, [text, setText] = useState(drafts.get(key)?.text ?? ""), [files, setFiles] = useState<File[]>(drafts.get(key)?.files ?? []), [ping, setPing] = useState(true), [picker, setPicker] = useState<{ x: number; y: number; tab: "emoji" | "stickers" } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), typed = useRef(0), [caret, setCaret] = useState(0), [pick, setPick] = useState(0);
   const [slash, setSlash] = useState<Slash | null>(null);
   const isCommand = text.startsWith("/") && !text.includes("\n"), word = isCommand ? text : /(?:^|\s)([@#:][^\s@#:]*)$/.exec(text.slice(0, caret))?.[1];
@@ -277,6 +291,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   useEffect(() => setPick(0), [word]);
   useEffect(() => { if (s.reply) area.current?.focus(); }, [s.reply]);
   useLayoutEffect(() => { const a = area.current; if (a) { a.style.height = "auto"; a.style.height = `${Math.min(a.scrollHeight, innerHeight / 2)}px`; } }, [text]);
+  useEffect(() => { const put = (e: Event) => { setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${(e as CustomEvent<string>).detail} `); setTimeout(() => area.current?.focus(), 50); }; addEventListener("fakecord:insert", put); return () => removeEventListener("fakecord:insert", put); }, []);
   const muted = guild?.members.find((m) => m.user.id === s.me)?.communication_disabled_until, timedOut = !!muted && Date.parse(muted) > Date.now();
   if (channel.thread_metadata?.locked && !(BigInt(channel.permissions) & P.MANAGE_THREADS)) return <div className="composer off">This thread is locked.</div>;
   if (guild && !(BigInt(channel.permissions) & P.SEND_MESSAGES)) return <div className="composer off">{timedOut ? `You are in timeout. It ends ${time(Date.parse(muted!), "R")}.` : "You do not have permission to send messages in this channel."}</div>;
@@ -313,13 +328,13 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
       {s.reply && <div className="replybar">Replying to <b>{nameOf(s.reply.author, guild)}</b><span className="space" /><button className={ping ? "plain on" : "plain"} aria-pressed={ping} onClick={() => setPing(!ping)}>@ {ping ? "ON" : "OFF"}</button><button className="icon" aria-label="Stop the reply" onClick={() => set({ reply: null })}><X size={16} /></button></div>}
       {files.length > 0 && <div className="uploads">{files.map((f, i) => <figure key={i}>{f.type.startsWith("image/") ? <img src={URL.createObjectURL(f)} alt="" /> : <FileIcon size={48} />}<figcaption>{f.name}</figcaption><button className="icon red" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x !== f))}><Trash2 size={16} /></button></figure>)}</div>}
       <div className="write">
-        <button className="icon" aria-label="More" title="More" onClick={(e) => openMenu(e, [{ label: "Upload a File", onClick: () => file.current?.click() }, { label: "Create Poll", onClick: () => newPoll(channel) }, ...(channel.type === 0 || channel.type === 5 ? [{ label: "Create Thread", icon: <MessagesSquare size={18} />, onClick: () => newThread(channel) }] : [])])}><Plus size={22} /></button>
+        <button className="icon" aria-label="More" title="More" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), list: MenuItem[] = [{ label: "Upload a File", icon: <Upload size={18} />, onClick: () => file.current?.click() }, ...(channel.type === 0 || channel.type === 5 ? [{ label: "Create Thread", icon: <MessagesSquare size={18} />, onClick: () => newThread(channel) }] : []), { label: "Create Poll", icon: <PollIcon size={18} />, onClick: () => newPoll(channel) }, { label: "Use Apps", icon: <Grid size={18} />, onClick: () => { setText("/"); setTimeout(() => { area.current?.focus(); setCaret(1); }, 50); } }]; openMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left - 8, clientY: r.top - list.length * 36 - 26 }, list); }}><Plus size={22} /></button>
         <input ref={file} type="file" tabIndex={-1} multiple aria-label="Add a file" onChange={(e) => { add(e.target.files ?? []); e.target.value = ""; }} />
         <textarea ref={area} rows={1} maxLength={2000} aria-label="Message" placeholder={`Message ${channel.type === 1 ? "@" : isThread(channel) ? "" : "#"}${titleOf(channel)}`} value={text} onKeyDown={keys}
           onChange={(e) => { change(e.target.value); setCaret(e.target.selectionStart); }} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files); } }} />
-        <button className="icon" aria-label="Emoji" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPicker(picker ? null : { x: r.right, y: r.top }); }}><Smile size={22} /></button>
+        {(["stickers", "emoji"] as const).map((tab) => <button key={tab} className="icon" aria-label={tab === "emoji" ? "Emoji" : "Stickers"} title={tab === "emoji" ? "Emoji" : "Stickers"} onClick={(e) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); setPicker(picker?.tab === tab ? null : { x: r.right, y: r.top - 8, tab }); }}>{tab === "emoji" ? <Smile size={22} /> : <StickerIcon size={22} />}</button>)}
       </div>
-      {picker && <EmojiPicker at={picker} close={() => setPicker(null)} pick={(x, own) => { setPicker(null); insert(own ? `<${own.animated ? "a" : ""}:${x}>` : x, caret, caret); }}
+      {picker && <EmojiPicker key={picker.tab} at={picker} first={picker.tab} close={() => setPicker(null)} pick={(x, own) => { setPicker(null); if (!own) used(x); insert(own ? `<${own.animated ? "a" : ""}:${x}>` : x, caret, caret); }}
         sticker={(x) => { setPicker(null); void as("POST", `/channels/${channel.id}/messages`, { sticker_ids: [x.id] }, { self: true }).catch(() => {}); }} />}
       <Typing guild={guild} />
     </div>

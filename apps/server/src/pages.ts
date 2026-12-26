@@ -12,7 +12,7 @@ const safe = {
   "content-security-policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src data:; img-src 'self' data: blob: https: http:; media-src 'self' https: http:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
 };
 export function pages(path: string): Response | null {
-  if (path === "/" || path === "/admin" || path === "/developers" || path === "/oauth2/authorize" || path.startsWith("/invite/")) return new Response(page as unknown as string, { headers: { ...safe, "content-type": "text/html; charset=utf-8" } });
+  if (path === "/" || path === "/admin" || path === "/developers" || path === "/oauth2/authorize" || path.startsWith("/invite/") || path.startsWith("/channels/")) return new Response(page as unknown as string, { headers: { ...safe, "content-type": "text/html; charset=utf-8" } });
   if (path === "/assets/app.js") return new Response(Bun.file(js), { headers: { ...safe, "content-type": "text/javascript; charset=utf-8" } });
   if (path === "/assets/app.css") return new Response(Bun.file(css), { headers: { ...safe, "content-type": "text/css; charset=utf-8" } });
   return null;

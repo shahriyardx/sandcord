@@ -40,17 +40,19 @@ export interface State {
   server: Server | null; view: View | null; me: string | null; guildId: string; channelId: string | null; messages: Message[]; hasMore: boolean;
   commands: Command[]; typing: Record<string, number>; unread: Record<string, number>; reply: Message | null; editing: string | null; power: boolean; connected: boolean; showMembers: boolean;
   /** The people that make sound now. */ speaking: Record<string, true>; /** What we send to the voice channel. */ talking: "microphone" | "tone" | null;
-  /** Muted channels and categories, as "person:channel". Only this page knows them: a bot does not see it on real Discord either. */ muted: Record<string, true>; hideMuted: boolean;
+  /** Muted channels, categories and servers, as "person:id". The value is when it ends, or 0. Only this page knows them: a bot does not see it on real Discord either. */ muted: Record<string, number>; hideMuted: boolean;
   /** The voice channel that is open in the middle. */ room: string | null;
   menu: { x: number; y: number; items: MenuItem[] } | null; /** `question` is a small window above `modal`. */ modal: React.ReactNode; question: React.ReactNode;
 }
-export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string; icon?: ReactNode; /** Some emoji in one line, above the rest. */ quick?: { label: string; onClick: () => unknown }[] };
+export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string; /** Gray, and it does nothing. */ off?: boolean; icon?: ReactNode; /** Some emoji in one line, above the rest. */ quick?: { label: string; onClick: () => unknown }[] };
 
 const saved = (key: string) => { try { return localStorage.getItem(`fakecord.${key}`); } catch { return null; } };
 const keep = (key: string, value: string) => { try { localStorage.setItem(`fakecord.${key}`, value); } catch { /* private window */ } };
+/** The address holds what is open, as on Discord: /channels/server/channel. */
+const [, atGuild, atChannel] = /^\/channels\/(@me|\d+)(?:\/(\d+))?/.exec(globalThis.location?.pathname ?? "") ?? [];
 let state: State = {
-  server: null, view: null, me: saved("me"), guildId: saved("guild") ?? "", channelId: saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, reply: null, editing: null,
-  power: false, connected: false, showMembers: !(globalThis.innerWidth <= 1000), speaking: {}, talking: null, muted: Object.fromEntries((saved("muted") ?? "").split(" ").filter(Boolean).map((k) => [k, true as const])), hideMuted: saved("hideMuted") === "true", room: null, menu: null, modal: null, question: null,
+  server: null, view: null, me: saved("me"), guildId: atGuild ? atGuild.replace("@me", "home") : saved("guild") ?? "", channelId: atChannel ?? saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, reply: null, editing: null,
+  power: false, connected: false, showMembers: !(globalThis.innerWidth <= 1000), speaking: {}, talking: null, muted: Object.fromEntries((saved("muted") ?? "").split(" ").filter(Boolean).map((k) => { const [id, end] = k.split("="); return [id!, Number(end) || 0]; })), hideMuted: saved("hideMuted") === "true", room: null, menu: null, modal: null, question: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
@@ -58,7 +60,7 @@ export function set(patch: Partial<State>): void {
   state = { ...state, ...patch };
   for (const [key, field] of [["me", "me"], ["guild", "guildId"], ["channel", "channelId"]] as const)
     if (field in patch) keep(key, String(state[field] ?? ""));
-  if ("muted" in patch) keep("muted", Object.keys(state.muted).join(" "));
+  if ("muted" in patch) keep("muted", Object.entries(state.muted).map((x) => x.join("=")).join(" "));
   if ("hideMuted" in patch) keep("hideMuted", String(state.hideMuted));
   for (const fn of listeners) fn();
 }
@@ -82,12 +84,21 @@ export const colorOf = (userId: string, g?: Guild): string | undefined => {
 };
 export const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 export const can = (permissions: string | undefined, bit: bigint) => state.power || (BigInt(permissions ?? 0) & bit) === bit;
-/** Muted by itself or with its category. */
-export const isMuted = (s: State, c: Pick<Channel, "id" | "parent_id">): boolean => `${s.me}:${c.id}` in s.muted || !!c.parent_id && `${s.me}:${c.parent_id}` in s.muted;
-export function mute(id: string, on: boolean): void {
+const quiet = (s: State, id: string | null | undefined) => { const end = id ? s.muted[`${s.me}:${id}`] : undefined; return end !== undefined && (!end || end > Date.now()); };
+/** Muted by itself, or with its category or server. */
+export const isMuted = (s: State, c: Pick<Channel, "id" | "parent_id"> & { guild_id?: string | null }): boolean => quiet(s, c.id) || quiet(s, c.parent_id) || quiet(s, c.guild_id);
+/** `minutes` is how long: 0 is "until I turn it back on". Null turns the mute off. */
+export function mute(id: string, minutes: number | null): void {
   const { [`${state.me}:${id}`]: _, ...rest } = state.muted, { [id]: __, ...unread } = state.unread;
-  set({ muted: on ? { ...rest, [`${state.me}:${id}`]: true } : rest, ...(on ? { unread } : {}) });
+  set({ muted: minutes === null ? rest : { ...rest, [`${state.me}:${id}`]: minutes && Date.now() + minutes * 60_000 }, ...(minutes === null ? {} : { unread }) });
 }
+/** The "Mute" line of a menu, with Discord's times. */
+export function muteItem(id: string, what: string): MenuItem {
+  if (quiet(state, id)) return { label: `Unmute ${what}`, onClick: () => mute(id, null) };
+  return { label: `Mute ${what}`, children: ([["For 15 Minutes", 15], ["For 1 Hour", 60], ["For 3 Hours", 180], ["For 8 Hours", 480], ["For 24 Hours", 1440], ["Until I Turn It Back On", 0]] as const).map(([label, n]) => ({ label, onClick: () => mute(id, n) })) };
+}
+/** "Mark As Read" for some channels. It is gray when there is nothing new. */
+export const readItem = (ids: string[]): MenuItem => ({ label: "Mark As Read", off: !ids.some((id) => id in state.unread), onClick: () => set({ unread: Object.fromEntries(Object.entries(state.unread).filter(([id]) => !ids.includes(id))) }) });
 export const isThread = (c: Channel) => c.type >= 10 && c.type <= 12;
 export const isForum = (c: Channel) => c.type === 15 || c.type === 16;
 export const isText = (c: Channel) => c.type === 0 || c.type === 5 || c.type === 1 || isThread(c);

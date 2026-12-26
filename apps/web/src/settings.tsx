@@ -28,9 +28,9 @@ const ICONS: Record<string, [string, typeof Users]> = {
   Apps: ["Apps", Bot], Integrations: ["Apps", Plug], Webhooks: ["Apps", Plug], "Audit log": ["Moderation", Clipboard], Bans: ["Moderation", Ban], AutoMod: ["Moderation", ShieldCheck], Community: ["Community", UsersRound], Onboarding: ["Community", Wave], Template: ["Community", Grid], Permissions: ["", Lock], Tags: ["", TagIcon],
 };
 const GROUP_ORDER = ["", "Expression", "People", "Apps", "Moderation", "Community"];
-function Full({ title, tabs, end }: { title: string; tabs: [string, () => ReactNode][]; /** The last item, for example "delete". */ end?: [string, () => void] }) {
+function Full({ title, tabs, end, start }: { start?: string; title: string; tabs: [string, () => ReactNode][]; /** The last item, for example "delete". */ end?: [string, () => void] }) {
   // A tab can go away while it is open, for example when the person loses a role.
-  const [name, setName] = useState(tabs[0]![0]), tab = tabs.find(([n]) => n === name) ?? tabs[0]!, small = tabs.length < 8;
+  const [name, setName] = useState(start ?? tabs[0]![0]), tab = tabs.find(([n]) => n === name) ?? tabs[0]!, small = tabs.length < 8;
   return (
     <Dialog className="full" label={title}>
       <nav><div>{GROUP_ORDER.map((group) => { const list = tabs.filter(([n]) => (small ? "" : ICONS[n]?.[0] ?? "") === group); return list.length > 0 && <section key={group}><h2>{group || title}</h2>{list.map(([n]) => { const Icon = ICONS[n]?.[1] ?? Settings; return <button key={n} className={n === tab[0] ? "on" : ""} aria-current={n === tab[0]} onClick={() => setName(n)}><Icon size={18} />{n}</button>; })}</section>; })}
@@ -53,7 +53,7 @@ function Form({ fields, save }: { fields: Field[]; save: (changed: Record<string
 const Dot = ({ r }: { r: Role }) => <i className="dot" style={{ background: r.color ? hex(r.color) : "#99aab5" }} />;
 const orNull = (v: Record<string, any>, ...keys: string[]) => Object.fromEntries(Object.entries(v).map(([k, x]) => [k, keys.includes(k) ? x || null : x]));
 
-export function GuildSettings({ id }: { id: string }) {
+export function GuildSettings({ id, start }: { id: string; start?: string }) {
   const s = useStore(), g = s.view?.guilds.find((x) => x.id === id);
   if (!g) return null;
   const may = (p: bigint) => can(g.permissions, p), texts: [string, string][] = [["", "None"], ...g.channels.filter((c) => c.type === 0 || c.type === 5).map((c): [string, string] => [c.id, `#${c.name}`])];
@@ -77,7 +77,7 @@ export function GuildSettings({ id }: { id: string }) {
   tabs.push(...moreTabs(g, may));
   if (may(P.BAN_MEMBERS)) tabs.push(["Bans", () => <Bans g={g} />]);
   if (may(P.VIEW_AUDIT_LOG)) tabs.push(["Audit log", () => <Audit g={g} />]);
-  return <Full title={g.name} tabs={tabs} end={g.owner_id === s.me || s.power ? ["Delete server", () => confirm(`Delete ${g.name}`, "This deletes the server and all its messages. You cannot undo it.", "Delete server", async () => { await control("guild/delete", { guild_id: id, ...(s.power ? {} : { user_id: s.me }) }); set({ modal: null }); })] : undefined} />;
+  return <Full start={start} title={g.name} tabs={tabs} end={g.owner_id === s.me || s.power ? ["Delete server", () => confirm(`Delete ${g.name}`, "This deletes the server and all its messages. You cannot undo it.", "Delete server", async () => { await control("guild/delete", { guild_id: id, ...(s.power ? {} : { user_id: s.me }) }); set({ modal: null }); })] : undefined} />;
 }
 
 function Roles({ g }: { g: Guild }) {

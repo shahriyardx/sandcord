@@ -1,3 +1,4 @@
+import { Input } from "@/components/ui/input";
 // Threads and forums.
 import { Choice, options } from "./controls.tsx";
 import { Button } from "@/components/ui/button";
@@ -43,15 +44,15 @@ export function threadMenu(g: Guild, t: Channel): MenuItem[] {
 }
 
 const go = (id: string) => { set({ modal: null }); void openChannel(id); };
-export const showThreads = (id: string) => openModal(<Threads id={id} />);
-function Threads({ id }: { id: string }) {
-  const s = useStore(), g = s.view!.guilds.find((x) => x.channels.some((c) => c.id === id)), channel = g?.channels.find((c) => c.id === id);
+export const showThreads = (id: string, by?: DOMRect) => openModal(<Threads id={id} by={by} />);
+function Threads({ id, by }: { id: string; by?: DOMRect }) {
+  const [q, setQ] = useState(""), s = useStore(), g = s.view!.guilds.find((x) => x.channels.some((c) => c.id === id)), channel = g?.channels.find((c) => c.id === id);
   if (!g || !channel) return null;
-  const all = threadsOf(g, id).sort((a, b) => lastTime(b) - lastTime(a));
+  const all = threadsOf(g, id).filter((t) => t.name.toLowerCase().includes(q.toLowerCase())).sort((a, b) => lastTime(b) - lastTime(a));
   const part = (title: string, list: Channel[]) => list.length > 0 && <section><h3 className="label">{title} — {list.length}</h3>{list.map((t) => <button key={t.id} className="person" onClick={() => go(t.id)} onContextMenu={(e) => openMenu(e, threadMenu(g, t))}><MessageSquare size={20} /><span><b>{t.name}</b><small>{t.message_count} messages • {time(lastTime(t), "R")}{t.type === 12 && " • private"}{t.thread_metadata!.locked && " • locked"}</small></span></button>)}</section>;
   return (
-    <Dialog label="Threads"><header><h2>Threads</h2><span className="space" />{can(channel.permissions, P.CREATE_PUBLIC_THREADS) && <Button onClick={() => newThread(channel)}>Create</Button>}<CloseButton /></header>
-      <div className="fields">{!all.length && <p>There are no threads. A thread is a small talk next to the channel.</p>}{part("Joined", all.filter((t) => !t.thread_metadata!.archived && t.member))}{part("Other open threads", all.filter((t) => !t.thread_metadata!.archived && !t.member))}{part("Closed", all.filter((t) => t.thread_metadata!.archived))}</div></Dialog>
+    <Dialog label="Threads" className="drop" by={by} place="below"><header><MessagesSquare size={20} /><h2>Threads</h2><Input className="h-8 flex-1" aria-label="Search for a thread" placeholder="Search for Thread Name" value={q} onChange={(e) => setQ(e.target.value)} />{can(channel.permissions, P.CREATE_PUBLIC_THREADS) && <Button size="sm" onClick={() => newThread(channel)}>Create</Button>}</header>
+      <div className="fields">{!all.length && <div className="nopins"><MessagesSquare size={56} /><h2>{q ? "No thread has this name." : "There are no threads."}</h2>{!q && <><p>Stay focused on one talk with a thread. It is a small channel for a short time.</p>{can(channel.permissions, P.CREATE_PUBLIC_THREADS) && <Button onClick={() => newThread(channel)}>Create Thread</Button>}</>}</div>}{part("Joined", all.filter((t) => !t.thread_metadata!.archived && t.member))}{part("Other open threads", all.filter((t) => !t.thread_metadata!.archived && !t.member))}{part("Closed", all.filter((t) => t.thread_metadata!.archived))}</div></Dialog>
   );
 }
 

@@ -19,6 +19,10 @@ function rolesICanGive(g: Guild): Role[] {
   const s = get(), top = topRole(g.members.find((m) => m.user.id === s.me), g, () => true)?.position ?? 0;
   return can(g.permissions, P.MANAGE_ROLES) ? g.roles.filter((r) => r.id !== g.id && !r.managed && (s.power || g.owner_id === s.me || r.position < top)).sort((a, b) => b.position - a.position) : [];
 }
+export const STATUS: [string, string][] = [["online", "Online"], ["idle", "Idle"], ["dnd", "Do Not Disturb"], ["offline", "Invisible"]];
+/** "Playing Chess", or the text of a custom status. */
+export const doing = (a: { type: number; name: string; state?: string | null }) => (a.type === 4 ? a.state ?? "" : `${["Playing", "Streaming", "Listening to", "Watching", "", "Competing in"][a.type]} ${a.name}`);
+export const setActivity = (user_id: string) => ask("Activity", [{ name: "type", label: "Type", type: "select", value: "4", options: [["4", "Custom status"], ["0", "Playing"], ["2", "Listening to"], ["3", "Watching"], ["5", "Competing in"]] }, { name: "name", label: "Text", max: 128, placeholder: "Leave empty to clear" }], "Save", (x) => control("presence", { user_id, activities: !x.name ? [] : x.type === "4" ? [{ type: 4, name: "Custom Status", state: x.name }] : [{ type: Number(x.type), name: x.name }] }));
 /** All that you can do with a person. Items that you have no right for are hidden, as in Discord. */
 export function memberMenu(user: User, guild?: Guild): MenuItem[] {
   const s = get(), m = guild?.members.find((x) => x.user.id === user.id), self = user.id === s.me, path = `/guilds/${guild?.id}/members/${user.id}`;
@@ -31,7 +35,8 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
   return [
     { label: "Profile", onClick: () => showProfile(user) },
     ...(!user.bot && !self ? [{ label: `Act as ${name}`, onClick: () => become(user.id) }] : []),
-    ...(!user.bot ? [{ label: "New Random Look", onClick: () => control("look", { user_id: user.id }) }] : []),
+    ...(!user.bot ? [{ label: "Set Status", children: [...STATUS.map(([x, label]) => ({ label, ...(m ? { checked: m.status === x } : {}), onClick: () => control("presence", { user_id: user.id, status: x }) })), "-" as const, { label: "Set Activity…", onClick: () => setActivity(user.id) }] }, { label: "New Random Look", onClick: () => control("look", { user_id: user.id }) }] : []),
+    ...(guild ? [{ label: "Mention", onClick: () => { dispatchEvent(new CustomEvent("fakecord:insert", { detail: `<@${user.id}>` })); } }] : []),
     ...(!self ? [{ label: "Message", onClick: () => openDm(user.id) }] : []), "-",
     ...appItems(2, user.id),
     ...(m && (self ? may(P.CHANGE_NICKNAME) : may(P.MANAGE_NICKNAMES) && above) ? [{ label: "Change Nickname", onClick: () => ask("Change nickname", [{ name: "nick", label: "Nickname", value: m.nick ?? "", max: 32, placeholder: user.username }], "Save", (v) => as("PATCH", self && !s.power ? `/guilds/${guild!.id}/members/@me` : path, { nick: v.nick || null })) }] : []),
@@ -67,7 +72,7 @@ function Profile({ id, fallback, by }: { id: string; fallback: User; by?: DOMRec
       <div className="banner" style={{ background: colorOf(id, guild) ?? "#5865f2" }}><button className="round-button" aria-label="More" title="More" onClick={(e) => openMenu(e, memberMenu(user, guild))}><MoreHorizontal size={20} /></button></div>
       <Avatar user={user} size={80} status={m?.status} />
       <h2>{nameOf(user, guild)} <Tag user={user} /></h2>
-      <p>{user.username}{m?.activities[0] && <> • {["Playing", "Streaming", "Listening to", "Watching", "", "Competing in"][m.activities[0].type]} {m.activities[0].state && m.activities[0].type === 4 ? m.activities[0].state : m.activities[0].name}</>}</p>
+      <p>{user.username}{m?.activities[0] && <> • {doing(m.activities[0])}</>}</p>
       {!self && !user.bot && <Button variant="secondary" className="mx-4 mt-3" onClick={() => { set({ modal: null }); void become(id); }}>Act as {nameOf(user, guild)}</Button>}
       {m && guild && <>
         <h3>Member since</h3><p>{time(Date.parse(m.joined_at), "D")}</p>
@@ -111,7 +116,7 @@ export function MemberList({ guild }: { guild: Guild }) {
         return shown.length > 0 && <section key={key}><h2>{name} — {list.length}</h2>{shown.map((m) => (
           <button key={m.user.id} className={`person${m.status === "offline" ? " off" : ""}`} onClick={(e) => showProfile(m.user, e)} onContextMenu={(e) => openMenu(e, memberMenu(m.user, guild))}>
             <Avatar user={m.user} status={m.status} />
-            <span><b style={{ color: colorOf(m.user.id, guild) }}>{nameOf(m.user, guild)}</b><Tag user={m.user} />{m.activities[0] && <small>{["Playing", "Streaming", "Listening to", "Watching", "", "Competing in"][m.activities[0].type]} {m.activities[0].type === 4 ? m.activities[0].state : m.activities[0].name}</small>}</span>
+            <span><b style={{ color: colorOf(m.user.id, guild) }}>{nameOf(m.user, guild)}</b><Tag user={m.user} />{m.activities[0] && <small>{doing(m.activities[0])}</small>}</span>
           </button>))}</section>;
       })}
       {left < 0 && <button className="plain" onClick={() => setMax(max + MAX * 5)}>Show more members</button>}

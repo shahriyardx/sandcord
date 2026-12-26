@@ -218,3 +218,10 @@ export const EMOJI: [name: string, emoji: string][] = [
 const byName = new Map(EMOJI);
 /** Changes :fire: into its emoji. */
 export const withEmoji = (text: string) => text.replace(/:([a-z0-9_]+):(?!\d+>)/g, (all, name) => byName.get(name) ?? all);
+
+/** The parts of the emoji window. Each starts with this emoji and ends before the next. */
+export const PARTS: [title: string, first: string][] = [["Smileys", "grinning"], ["People", "thumbsup"], ["Hearts and Party", "heart"], ["Objects", "game_die"], ["Nature and Travel", "rocket"], ["Food and Sports", "apple"], ["Symbols", "white_check_mark"]];
+const RECENT = "fakecord.emoji";
+/** The emoji that you used last, or some common ones. */
+export function recent(): string[] { try { const mine = (localStorage.getItem(RECENT) ?? "").split(" ").filter(Boolean); return [...new Set([...mine, "👍", "❤️", "😂", "🔥", "🎉", "👀", "✅", "🙏", "😭"])].slice(0, 18); } catch { return ["👍", "❤️", "😂", "🔥"]; } }
+export function used(emoji: string): void { try { localStorage.setItem(RECENT, [emoji, ...recent().filter((x) => x !== emoji)].slice(0, 18).join(" ")); } catch { /* private window */ } }

@@ -43,7 +43,7 @@ const Rows = ({ items }: { items: MenuItem[] }) => <>{items.map((it, i) => {
   if (it.children) return <DropdownMenuSub key={i}><DropdownMenuSubTrigger className={cn(row, it.danger && "text-destructive")}>{text}</DropdownMenuSubTrigger><DropdownMenuPortal><DropdownMenuSubContent className="max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto p-1.5"><Rows items={it.children} /></DropdownMenuSubContent></DropdownMenuPortal></DropdownMenuSub>;
   const run = () => void Promise.resolve(it.onClick?.()).catch(() => {});
   if (it.checked !== undefined) return <DropdownMenuCheckboxItem key={i} checked={it.checked} onSelect={run} className={cn(row, "pr-2 [&>[data-slot$=indicator]]:hidden")}>{text}<i className={cn("ml-3 grid size-5 shrink-0 place-items-center rounded-[5px] border border-white/30", it.checked && "border-primary bg-primary text-white")}>{it.checked && <Check className="size-3.5 text-current" strokeWidth={3} />}</i></DropdownMenuCheckboxItem>;
-  return <DropdownMenuItem key={i} variant={it.danger ? "destructive" : "default"} onSelect={run} className={row}>{text}</DropdownMenuItem>;
+  return <DropdownMenuItem key={i} disabled={it.off} variant={it.danger ? "destructive" : "default"} onSelect={run} className={row}>{text}</DropdownMenuItem>;
 })}</>;
 /** The menu opens at a point, so its "button" is an invisible dot at that point. */
 const Menu = ({ x, y, items }: { x: number; y: number; items: MenuItem[] }) => (
@@ -57,17 +57,19 @@ const Menu = ({ x, y, items }: { x: number; y: number; items: MenuItem[] }) => (
 export const openModal = (modal: ReactNode) => set({ modal, menu: null });
 export const closeModal = () => set(get().question ? { question: null } : { modal: null });
 /** A window. Its parts are <header>, .fields and <footer>. */
-export function Dialog({ children, className = "", label, by }: { children: ReactNode; className?: string; label: string; /** Open next to this part of the page. */ by?: DOMRect }) {
+export function Dialog({ children, className = "", label, by, place }: { children: ReactNode; className?: string; label: string; /** Open next to this part of the page. */ by?: DOMRect; place?: "above" | "below" }) {
   const ref = useRef<HTMLDivElement>(null), full = className.includes("full");
   useLayoutEffect(() => {
     const el = ref.current;
     if (!by || !el) return;
     // Like a note next to the person: on the right, or on the left when there is no room.
-    const put = () => { const { offsetWidth: width, offsetHeight: height } = el, right = by.right + 12 + width < innerWidth; Object.assign(el.style, { left: `${Math.max(8, right ? by.right + 12 : by.left - width - 12)}px`, top: `${Math.max(8, Math.min(by.top, innerHeight - height - 8))}px` }); };
+    const put = () => { const { offsetWidth: width, offsetHeight: height } = el;
+      if (place) return void Object.assign(el.style, { left: `${Math.max(8, place === "above" ? by.left : Math.min(by.right, innerWidth - 8) - width)}px`, top: `${place === "above" ? Math.max(8, by.top - height - 8) : by.bottom + 8}px` });
+      const right = by.right + 12 + width < innerWidth; Object.assign(el.style, { left: `${Math.max(8, right ? by.right + 12 : by.left - width - 12)}px`, top: `${Math.max(8, Math.min(by.top, innerHeight - height - 8))}px` }); };
     const watch = new ResizeObserver(put);
     put(); watch.observe(el);
     return () => watch.disconnect();
-  }, [by]);
+  }, [by, place]);
   return (
     <Root open onOpenChange={(open) => { if (!open) closeModal(); }}>
       <DialogPortal>

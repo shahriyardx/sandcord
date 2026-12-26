@@ -114,7 +114,7 @@ export function InviteCard({ code }: { code: string }) {
 
 // ---- Events ----
 const local = (ms: number) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
-function editEvent(g: Guild, e?: any): void {
+export function editEvent(g: Guild, e?: any): void {
   const places: [string, string][] = [["", "Another place"], ...g.channels.filter((c) => c.type === 2 || c.type === 13).map((c): [string, string] => [c.id, c.name])];
   const hour = Math.ceil(Date.now() / 3600_000) * 3600_000;
   ask(e ? "Edit event" : "Create event", [
