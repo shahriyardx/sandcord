@@ -1,0 +1,10 @@
+{
+  "name": "fakecord",
+  "version": "0.1.0",
+  "description": "Points your Discord bot to a local fakecord server",
+  "main": "index.cjs",
+  "types": "index.d.ts",
+  "files": ["index.cjs", "index.d.ts"],
+  "engines": { "node": ">=18" },
+  "scripts": { "test": "node --test" }
+}
