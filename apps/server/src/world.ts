@@ -72,7 +72,7 @@ export const diff = (before: object, after: object, keys: string[]) => keys.flat
   return JSON.stringify(a) === JSON.stringify(b) ? [] : [{ key, ...(a != null ? { old_value: a } : {}), ...(b != null ? { new_value: b } : {}) }];
 });
 
-/** The fake Discord: all data and all rules. It knows nothing about HTTP or WebSockets. */
+/** The Discord sandbox: all data and all rules. It knows nothing about HTTP or WebSockets. */
 export class World {
   users: Table<User>; apps: Table<App>; guilds: Table<Guild>; roles: Table<Role>; channels: Table<Channel>;
   members: Table<Member>; bans: Table<Ban>; messages: Table<Message>; audit: Table<AuditEntry>; files: Files;

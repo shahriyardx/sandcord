@@ -18,7 +18,7 @@ function connect(url) {
   blockDiscord(url);
   const found = patchDiscordJs(url);
   connected = true;
-  console.error(`[sandcord] This bot uses the FAKE Discord at ${url}`);
+  console.error(`[sandcord] This bot uses the Discord sandbox at ${url}`);
   if (!found) console.error("[sandcord] discord.js was not found. Only fetch() goes to sandcord. All other calls to real Discord are blocked.");
 }
 

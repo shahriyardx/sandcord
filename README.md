@@ -1,4 +1,4 @@
-<h1><img src="assets/banner.png" alt="sandcord: a fake Discord on your own computer. Test your bot with no alt account."></h1>
+<h1><img src="assets/banner.png" alt="sandcord: a Discord sandbox on your own computer. Test your bot with no alt account."></h1>
 
 - Use the bot library that you already have, and start your bot as usual.
 - Act as any member: join, write, click buttons, use commands, kick, ban, boost.
@@ -102,7 +102,7 @@ bun run package   # makes the files for npm and PyPI
 
 | Folder | What it is |
 |---|---|
-| `apps/server` | The fake Discord: Bun, Hono, SQLite |
+| `apps/server` | The Discord sandbox: Bun, Hono, SQLite |
 | `apps/web` | The pages: React, Vite, Tailwind, shadcn/ui |
 | `packages` | What goes to npm and PyPI |
 | `e2e` | Tests with real bots |

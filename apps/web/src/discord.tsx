@@ -30,7 +30,7 @@ function Welcome() {
     await control("user", { user_id: me.id, username: username === NOBODY ? "you_" : username, global_name: shown }).then(() => set({ modal: null }), () => setBusy(false));
   }}>
     <div className="hello"><Avatar user={me} size={96} /><button type="button" className="plain" onClick={face}><Sync size={14} /> Another picture</button></div>
-    <h2>Welcome to sandcord</h2><p>This is your own fake Discord. What is your name?</p>
+    <h2>Welcome to sandcord</h2><p>This is your own Discord sandbox. What is your name?</p>
     <Input autoFocus required maxLength={32} aria-label="Your name" placeholder="Your name" value={name} onChange={(e) => setName(e.target.value)} />
     <Button disabled={busy || !name.trim()}>Start</Button></form></Dialog>;
 }
@@ -60,7 +60,7 @@ export function Discord() {
 
 // ---- Servers ----
 const people = () => get().server!.users.filter((u) => !u.bot);
-export const newGuild = () => ask("Create a server", [{ name: "name", label: "Server name", required: true, max: 100, value: `${get().view?.me.global_name ?? get().view?.me.username}'s server` }, { name: "count", label: "Fill it with members", type: "number", value: 0, min: 0, max: 5000, hint: "New fake members, from 0 to 5000." }], "Create", async (v) => {
+export const newGuild = () => ask("Create a server", [{ name: "name", label: "Server name", required: true, max: 100, value: `${get().view?.me.global_name ?? get().view?.me.username}'s server` }, { name: "count", label: "Fill it with members", type: "number", value: 0, min: 0, max: 5000, hint: "New random members, from 0 to 5000." }], "Create", async (v) => {
   const g = await control("guild", { name: v.name, owner_id: get().me });
   if (v.count) await control("populate", { guild_id: g.id, count: v.count });
   await openGuild(g.id);

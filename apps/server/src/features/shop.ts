@@ -52,7 +52,7 @@ export function deleteSku(w: World, id: ID): void {
   w.skus.delete(s.id);
 }
 
-/** A fake person buys something. */
+/** A test person buys something. */
 export function buy(w: World, b: Fields) {
   const s = skuOf(w, b.sku_id), user = w.requireUser(String(b.user_id)), guild_id = s.guild ? String(b.guild_id ?? "") : null, now = Date.now();
   if (user.bot) throw invalidForm("user_id", "BASE_TYPE_CHOICES", "A bot cannot buy.");

@@ -1,6 +1,6 @@
 # sandcord
 
-A fake Discord on your own computer. Test your bot with no alt account.
+A Discord sandbox on your own computer. Test your bot with no alt account.
 
 ```bash
 uvx sandcord start

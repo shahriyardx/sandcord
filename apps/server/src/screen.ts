@@ -28,7 +28,7 @@ function draw(rows: string[], colors: Record<string, string>, color: boolean): s
 
 export interface Info { version: string; page: string; bot: string; data: string }
 export function screen(i: Info, o: { art: boolean; color: boolean; width: number }): string {
-  const p = paint(o.color), about = "A fake Discord on your computer", rows: string[] = [];
+  const p = paint(o.color), about = "A Discord sandbox on your computer", rows: string[] = [];
   if (o.art) {
     const logo = draw(LOGO, { o: BUBBLE, "#": SAND }, o.color), wide = o.width >= 66;
     const name = wide ? ["", ...draw(NAME, { "#": WHITE }, o.color), "", `${p(about, GRAY)}  ${p(`v${i.version}`, SAND)}`] : ["", "", `${p("sandcord", WHITE, true)}  ${p(`v${i.version}`, SAND)}`, p(about, GRAY)];

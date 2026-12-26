@@ -19,7 +19,7 @@ import { buy, changeSubscription, createSku, deleteSku, entitlement, skuJson, su
 import { guildSound, soundsOf, voiceEffect } from "./features/sounds.ts";
 import { stage } from "./features/stage.ts";
 
-/** The API of our own web pages, at /sandcord. It can act as any fake user. */
+/** The API of our own web pages, at /sandcord. It can act as any test user. */
 export function createControl(world: World, gateway: Gateway, log: Log, limits: Limits, interactions: Interactions): Hono {
   const app = new Hono().basePath("/sandcord");
   app.onError((e) => {

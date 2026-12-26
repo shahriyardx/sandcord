@@ -11,14 +11,14 @@ afterEach(() => s.stop());
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
   fetch(`${s.url}/sandcord${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
-test("a new fake user joins with a chosen id", async () => {
+test("a new test user joins with a chosen id", async () => {
   const id = "123456789012345678";
   const r = await post("/join", { guild_id: s.guildId, username: "dave", id });
   expect((await r.json()).user).toMatchObject({ id, username: "dave" });
   expect((await post("/join", { guild_id: s.guildId, username: "copy", id })).status).toBe(400);
 });
 
-test("a fake user sends a message, and the page sees it live", async () => {
+test("a test user sends a message, and the page sees it live", async () => {
   const ws = new WebSocket(`${s.url.replace("http", "ws")}/sandcord/live`);
   await new Promise((f) => { ws.onopen = f; });
   const live = new Promise<any>((f) => { ws.onmessage = (e) => f(JSON.parse(String(e.data))); });

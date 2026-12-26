@@ -21,7 +21,7 @@ import { ApiError, type App, type Guild, type ID, type Login, type Message, type
 import * as wire from "./wire.ts";
 import { type Actor, invalidForm, SYSTEM, type World, str } from "./world.ts";
 
-/** `as` is set when one of our own pages acts as a fake user, or as "system" (the admin). */
+/** `as` is set when one of our own pages acts as a test user, or as "system" (the admin). */
 export interface RestEnv { gatewayUrl: string; as?: string }
 type Env = { Bindings: RestEnv; Variables: { app: App | undefined; /** Set when a person's token does the request. */ login: Login | undefined; actor: Actor; body: any; uploads: Upload[] } };
 export type C = Context<Env>;

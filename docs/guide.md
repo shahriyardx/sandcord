@@ -50,7 +50,7 @@ sandcord run /ping --as dave --expect pong
 Put this in the file that your agent reads, such as `AGENTS.md` or `CLAUDE.md`:
 
 ```markdown
-Test the bot with sandcord, a fake Discord on this computer. Never use real Discord.
+Test the bot with sandcord, a Discord sandbox on this computer. Never use real Discord.
 - Start: `sandcord start --temp --port 4600` in the background, and set
   `SANDCORD_URL=http://127.0.0.1:4600`. Then `sandcord status --wait`.
 - Start the bot with that address, then `sandcord status --wait --bot <name>`.

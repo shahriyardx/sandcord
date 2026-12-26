@@ -14,7 +14,7 @@ import { openMenu } from "./ui.tsx";
 
 export interface Page { id: string; name: string; icon: LucideIcon; about: string }
 export const ADMIN: Page[] = [
-  { id: "overview", name: "Overview", icon: Gauge, about: "What happens in your fake Discord right now." },
+  { id: "overview", name: "Overview", icon: Gauge, about: "What happens in your Discord sandbox right now." },
   { id: "simulate", name: "Simulate", icon: Zap, about: "Make things happen, and see how your bot reacts." },
   { id: "log", name: "Live log", icon: Activity, about: "Every event and every API call, as it happens." },
   { id: "servers", name: "Servers", icon: Server, about: "All servers in this sandcord." },

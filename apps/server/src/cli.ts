@@ -11,7 +11,7 @@ import { startServer } from "./server.ts";
 /** Color only for a person who looks at it. NO_COLOR turns it off: https://no-color.org */
 const colors = (out: { isTTY?: boolean }) => !!out.isTTY && !process.env.NO_COLOR && process.env.TERM !== "dumb";
 
-const help = `sandcord ${version} - a fake Discord on your computer
+const help = `sandcord ${version} - a Discord sandbox on your computer
 
   sandcord start [flags]             Start it. Then use the other commands in a second terminal
 

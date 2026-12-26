@@ -36,7 +36,7 @@ def connect(url: str | None = None) -> None:
             patch(sys.modules[name], url)
     sys.meta_path.insert(0, _PatchOnImport(url))
     _connected = True
-    print(f"[sandcord] This bot uses the FAKE Discord at {url}", file=sys.stderr)
+    print(f"[sandcord] This bot uses the Discord sandbox at {url}", file=sys.stderr)
 
 
 def _is_running(url: str) -> bool:
