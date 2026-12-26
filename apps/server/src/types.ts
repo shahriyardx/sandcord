@@ -4,6 +4,8 @@ export interface User {
   id: ID; username: string; global_name: string | null; avatar: string | null; bot: boolean;
   /** False: bots get "Cannot send messages to this user". */
   dms_open?: boolean;
+  /** The status after a restart. Without it, a person is online. */
+  status?: Presence["status"];
   /** Accounts on other services, such as GitHub. */
   connections?: { type: string; name: string }[];
   /** A game made this account for a player who has no Discord. */
@@ -174,7 +176,7 @@ export interface VoiceState {
 }
 export interface SoundboardSound { id: ID; guild_id: ID; user_id: ID; name: string; volume: number; emoji_id: ID | null; emoji_name: string | null }
 export interface Stage { id: ID; guild_id: ID; channel_id: ID; topic: string; privacy_level: number; guild_scheduled_event_id: ID | null; quiet_since: number | null }
-export interface Presence { status: "online" | "idle" | "dnd" | "offline"; activities: any[]; /** Where the person is: desktop, mobile or web. */ device?: string }
+export interface Presence { status: "online" | "idle" | "dnd" | "offline"; activities: any[]; /** Where the person is: desktop, mobile or web. */ device?: string; /** The person is online again after this time. */ until?: number }
 export interface AuditEntry {
   id: ID; guild_id: ID; action_type: number; user_id: ID | null; target_id: ID | null;
   changes?: { key: string; old_value?: unknown; new_value?: unknown }[]; options?: Record<string, string>; reason?: string;

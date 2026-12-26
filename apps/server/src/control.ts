@@ -1,4 +1,4 @@
-import { newFace, newLook } from "./looks.ts";
+import { newFace, newLook, newStatus } from "./looks.ts";
 import { Hono } from "hono";
 import { answerOnboarding, askToJoin } from "./features/community.ts";
 import { setInterest } from "./features/scheduled.ts";
@@ -76,7 +76,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   post("/join", (b) => {
     if (b.invite) findInvite(world, String(b.invite));
     else world.guild(SYSTEM, id(b, "guild_id"));
-    const { username, ...look } = b.username ? { username: String(b.username), avatar: newFace() } : newLook(world.names());
+    const { username, ...look } = b.username ? { username: String(b.username), avatar: newFace() } : { ...newLook(world.names()), status: newStatus() };
     const userId = b.user_id ?? world.createUser(username, { ...look, ...(b.id ? { id: String(b.id) } : {}) }).id;
     return wire.member(world, b.invite ? useInvite(world, String(b.invite), userId) : world.join(b.guild_id, userId));
   });

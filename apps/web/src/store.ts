@@ -50,7 +50,7 @@ export interface State {
   /** The voice channel that is open in the middle. */ room: string | null;
   menu: { x: number; y: number; items: MenuItem[] } | null; /** `question` is a small window above `modal`. */ modal: React.ReactNode; question: React.ReactNode;
 }
-export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string; /** Gray, and it does nothing. */ off?: boolean; icon?: ReactNode; /** Some emoji in one line, above the rest. */ quick?: { label: string; onClick: () => unknown }[] };
+export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string; /** A second line, in small letters. */ about?: string; /** Gray, and it does nothing. */ off?: boolean; icon?: ReactNode; /** Some emoji in one line, above the rest. */ quick?: { label: string; onClick: () => unknown }[] };
 
 const saved = (key: string) => { try { return localStorage.getItem(`sandcord.${key}`); } catch { return null; } };
 const keep = (key: string, value: string) => { try { localStorage.setItem(`sandcord.${key}`, value); } catch { /* private window */ } };

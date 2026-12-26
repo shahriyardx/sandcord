@@ -1,13 +1,13 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Logo, Sync, Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, FolderPlus, Headphones, HeadphoneOff, IdCard, Link2, LogOut, MessageCircle, Mic, MicOff, Plus, PlusCircle, Settings, Shield, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound, Wrench, EyeOff, Gamepad, Pencil, Search, Swap } from "./icons.tsx";
+import { Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, EyeOff, FolderPlus, Gamepad, HeadphoneOff, Headphones, IdCard, Link2, LogOut, Logo, MessageCircle, Mic, MicOff, Pencil, Plus, PlusCircle, Search, Settings, Shield, ShieldCheck, Swap, Sync, Trash2, UserCircle, UserPlus, UserRound, Users, UsersRound, Wrench } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, linkTo, openGuild, useLoad } from "./api.ts";
 import { ChannelIcon, Chat } from "./chat.tsx";
 import { linkedRoles } from "./apps.tsx";
 import { editEvent, joinByInvite, newInvite, showEvents } from "./extras.tsx";
-import { copy, leave, memberMenu, doing, setActivity, showProfile, STATUS } from "./members.tsx";
+import { copy, leave, memberMenu, doing, setActivity, showProfile, STATUS, StatusDot, statusMenu } from "./members.tsx";
 import { ChannelSettings, GuildSettings } from "./settings.tsx";
 import { editInServer, showNotify } from "./look.tsx";
 import { hex, can, type Channel, get, type Guild, guildOf, isForum, isMuted, isText, type MenuItem, nameOf, set, useStore, muteItem, readItem, type User , toast } from "./store.ts";
@@ -245,28 +245,29 @@ function UserPanel() {
     <div className="you">
       {v && <VoicePanel g={g!} v={v} talking={s.talking} />}
       <div className="me">
-        <button className="who" aria-label="Your card" onClick={(e) => { const r = e.currentTarget.closest(".you")!.getBoundingClientRect(); openModal(<MyCard by={r} />); }} onContextMenu={(e) => openMenu(e, [...STATUS.map(([x, label]) => ({ label, checked: s.view!.presence.status === x, onClick: () => control("presence", { user_id: me.id, status: x }) })), "-", { label: "Set Activity…", onClick: () => setActivity(me.id) }, { label: "Edit Profile…", onClick: editMe }])}>
-          <Avatar user={me} status={s.view!.presence.status} /><span><b>{nameOf(me)}</b><small>{STATUS.find(([x]) => x === s.view!.presence.status)?.[1] ?? "Online"}</small></span></button>
+        <button className="who" aria-label="Your card" onClick={(e) => { const r = e.currentTarget.closest(".you")!.getBoundingClientRect(); openModal(<MyCard by={r} />); }} onContextMenu={(e) => openMenu(e, [...statusMenu(me.id), "-", { label: "Set Activity…", onClick: () => setActivity(me.id) }, { label: "Edit Profile…", onClick: editMe }])}>
+          <Avatar user={me} status={s.view!.presence.status} /><span><b>{nameOf(me)}</b><small>{me.username}</small></span></button>
         <button className={v?.self_mute ? "icon red" : "icon"} aria-label="Mute" title={v ? "Mute" : "Join a voice channel first"} disabled={!v} aria-pressed={!!v?.self_mute} onClick={() => voice({ self_mute: !v!.self_mute })}>{v?.self_mute ? <MicOff size={18} /> : <Mic size={18} />}</button>
         <button className={v?.self_deaf ? "icon red" : "icon"} aria-label="Deafen" title={v ? "Deafen" : "Join a voice channel first"} disabled={!v} aria-pressed={!!v?.self_deaf} onClick={() => voice({ self_deaf: !v!.self_deaf })}>{v?.self_deaf ? <HeadphoneOff size={18} /> : <Headphones size={18} />}</button>
         <button className={s.power ? "icon power" : "icon"} aria-label="Admin power" aria-pressed={s.power} title={s.power ? "Admin power is ON: you can do everything" : "Admin power is OFF: you have the rights of this person"} onClick={() => set({ power: !s.power })}>{s.power ? <ShieldCheck size={18} /> : <Shield size={18} />}</button>
-        <button className="icon" aria-label="Switch person" title="Switch person" onClick={() => openModal(<Switcher />)}><Swap size={18} /></button>
+        <button className="icon" aria-label="User settings" title="User Settings" onClick={editMe}><Settings size={18} /></button>
       </div>
     </div>
   );
 }
 /** The small card above your name. */
 function MyCard({ by }: { by: DOMRect }) {
-  const s = useStore(), me = s.view!.me, now = s.view!.presence.status, act = s.view!.presence.activities?.[0];
-  const pick = (e: React.MouseEvent<HTMLElement>) => { const r = e.currentTarget.getBoundingClientRect(); openMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.right + 6, clientY: r.top - 6 }, STATUS.map(([x, label]) => ({ label, checked: now === x, onClick: () => control("presence", { user_id: me.id, status: x }) }))); };
+  const s = useStore(), me = s.view!.me, now = s.view!.presence.status, act = s.view!.presence.activities?.[0], here = guildOf(s)?.members.filter((m) => !m.user.bot).map((m) => m.user) ?? [], full = s.server?.users.find((u) => u.id === me.id);
+  const show = (items: MenuItem[]) => (e: React.MouseEvent<HTMLElement>) => { const r = e.currentTarget.getBoundingClientRect(); openMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.right + 10, clientY: r.top - 8 }, items); };
+  // The people of the open server come first, because these are the ones that a test needs.
+  const others: MenuItem[] = [...[me, ...here.filter((u) => u.id !== me.id)].slice(0, 8).map((u) => ({ label: nameOf(u), about: u.username, icon: <Avatar user={u} size={24} />, ...(u.id === me.id ? { checked: true } : {}), onClick: () => { set({ modal: null }); return become(u.id); } })), "-", { label: "Manage Accounts", icon: <Users size={18} />, onClick: () => openModal(<Switcher />) }];
+  const close = () => set({ menu: null }), line = (icon: ReactNode, text: string, items: MenuItem[]) => <button onClick={show(items)} onMouseEnter={show(items)}>{icon}{text}<ChevronRight size={14} /></button>;
   return (
     <Dialog label="Your card" className="profile" by={by} place="above">
-      <div className="banner" style={{ background: "#5865f2" }} /><Avatar user={me} size={80} status={now} />
+      <div className="banner" style={full?.banner ? { background: `url(/cdn/banners/${me.id}/${full.banner}.png) center / cover` } : { background: full?.accent_color != null ? hex(full.accent_color) : "#5865f2" }} /><Avatar user={me} size={80} status={now} />
       <h2>{nameOf(me)}</h2><p>{me.username}{act && <> • {doing(act)}</>}</p>
-      <Button className="mx-4 mt-3" onClick={() => { set({ modal: null }); editMe(); }}><Pencil size={16} /> Edit Profile</Button>
-      <div className="lines"><button onClick={pick}><span className="avatar has" style={{ "--size": "18px", "--dot": "12px", width: 18, height: 18 } as React.CSSProperties}><i className={`status ${now}`} style={{ left: 3, top: 3 }} /></span>{STATUS.find(([x]) => x === now)?.[1]}<ChevronRight size={14} /></button>
-        <button onClick={() => { set({ modal: null }); setActivity(me.id); }}><Gamepad size={18} />Set Activity</button></div>
-      <div className="lines"><button onClick={() => openModal(<Switcher />)}><Swap size={18} />Switch Person<ChevronRight size={14} /></button><button onClick={() => void copy(me.id)}><IdCard size={18} />Copy User ID</button></div>
+      <div className="lines"><button onMouseEnter={close} onClick={() => { set({ modal: null }); editMe(); }}><Pencil size={18} />Edit Profile</button><hr />{line(<StatusDot of={now} />, STATUS.find(([x]) => x === now)?.[1] ?? "Online", statusMenu(me.id))}</div>
+      <div className="lines"><button onMouseEnter={close} onClick={() => { set({ modal: null }); setActivity(me.id); }}><Gamepad size={18} />Set Activity</button><hr />{line(<UserCircle size={18} />, "Switch Accounts", others)}<hr /><button onMouseEnter={close} onClick={() => void copy(me.id)}><IdCard size={18} />Copy User ID</button></div>
     </Dialog>
   );
 }

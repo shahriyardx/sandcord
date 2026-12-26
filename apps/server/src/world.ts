@@ -20,7 +20,7 @@ import { webhook } from "./features/webhooks.ts";
 import { moderate, moderateName } from "./features/automod.ts";
 import { integrationChanged } from "./features/community.ts";
 import { endEventsOf, runEvents, scheduledEvent } from "./features/scheduled.ts";
-import { newFace, newIcon, newLook } from "./looks.ts";
+import { newFace, newIcon, newLook, newStatus } from "./looks.ts";
 import { findEmoji } from "./features/expressions.ts";
 import { endStage, endStages } from "./features/stage.ts";
 import { syncLinks } from "./features/oauth.ts";
@@ -280,13 +280,15 @@ export class World {
   }
 
   presence(id: ID): Presence {
-    return this.presences.get(id) ?? { status: this.users.get(id)?.bot ? "offline" : "online", activities: [] };
+    return this.presences.get(id) ?? { status: this.users.get(id)?.bot ? "offline" : this.users.get(id)?.status ?? "online", activities: [] };
   }
-  setPresence(id: ID, p: { status?: unknown; activities?: unknown; device?: unknown }): void {
-    this.requireUser(id);
+  setPresence(id: ID, p: { status?: unknown; activities?: unknown; device?: unknown; minutes?: unknown }): void {
+    const u = this.requireUser(id);
     const old = this.presence(id), status = p.status === "invisible" ? "offline" : p.status ?? old.status;
     if (!["online", "idle", "dnd", "offline"].includes(status as string)) throw invalidForm("status", "BASE_TYPE_CHOICES", "Must be online, idle, dnd or offline.");
-    this.presences.set(id, { status: status as Presence["status"], activities: Array.isArray(p.activities) ? p.activities.map((a: Fields) => ({ ...a, created_at: a?.created_at ?? Date.now() })) : old.activities, ...(typeof p.device === "string" && ["desktop", "mobile", "web"].includes(p.device) ? { device: p.device } : old.device ? { device: old.device } : {}) });
+    const minutes = Number(p.minutes), until = p.status === undefined ? old.until : status !== "online" && minutes > 0 ? Date.now() + minutes * 60_000 : undefined;
+    this.presences.set(id, { ...(until ? { until } : {}), status: status as Presence["status"], activities: Array.isArray(p.activities) ? p.activities.map((a: Fields) => ({ ...a, created_at: a?.created_at ?? Date.now() })) : old.activities, ...(typeof p.device === "string" && ["desktop", "mobile", "web"].includes(p.device) ? { device: p.device } : old.device ? { device: old.device } : {}) });
+    if (p.status !== undefined && !until && !u.bot) this.users.set(id, { ...u, status: status as Presence["status"] });
     for (const g of this.guildsOf(id)) this.emit({ t: "PRESENCE_UPDATE", guild_id: g.id, d: wire.presence(this, g.id, id) });
   }
 
@@ -713,7 +715,7 @@ export class World {
     int(count, "count", 1, 5000);
     const taken = this.names();
     this.atomic(() => {
-      for (let i = 0; i < count; i++) { const { username, ...look } = newLook(taken); this.join(guildId, this.createUser(username, look).id, true); }
+      for (let i = 0; i < count; i++) { const { username, ...look } = newLook(taken); this.join(guildId, this.createUser(username, { ...look, status: newStatus() }).id, true); }
     });
     this.emit({ t: "SANDCORD_REFRESH", guild_id: guildId, only_app: "", d: {} });
   }
@@ -1274,7 +1276,7 @@ export class World {
   }
 
   /** Things that happen with time. The server calls this again and again. */
-  tick(now = Date.now()): void { archiveOld(this, now); endPolls(this, now); endInvites(this, now); runEvents(this, now); endStages(this, now); runSubscriptions(this, now); endLobbies(this, now); }
+  tick(now = Date.now()): void { for (const [id, p] of [...this.presences]) if (p.until && p.until <= now) this.setPresence(id, { status: "online" }); archiveOld(this, now); endPolls(this, now); endInvites(this, now); runEvents(this, now); endStages(this, now); runSubscriptions(this, now); endLobbies(this, now); }
 
   auditLog(actor: Actor, guildId: ID, q: { limit: number; user_id?: ID; target_id?: ID; action_type?: number; before?: ID; after?: ID }) {
     this.guild(actor, guildId, P.VIEW_AUDIT_LOG);

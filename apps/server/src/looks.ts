@@ -30,6 +30,9 @@ const WAYS: (() => [string, string | null])[] = [
   () => { const f = pick(FIRST), m = pick(MOOD); return [`${m}${f}`, pick([f, `${f} ${pick(SHINE)}`, null])]; },
 ];
 
+/** Most people are online, but not all, as in a real server. */
+const STATUSES = ["online", "online", "online", "online", "idle", "idle", "dnd", "offline", "offline", "offline"] as const;
+export const newStatus = () => pick([...STATUSES]);
 /** A new person who looks real. `taken` holds the names in use, and gets the new one. */
 export function newLook(taken: Set<string>): { username: string; global_name: string | null; avatar: string | null } {
   const [raw, global_name] = pick(WAYS)(), name = raw.toLowerCase();

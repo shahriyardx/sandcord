@@ -105,6 +105,15 @@ function ProfileRoles({ g, m }: { g: Guild; m: Member }) {
 }
 
 const MAX = 200;
+/** The dot of a status, alone. */
+export const StatusDot = ({ of }: { of: string }) => <span className="avatar has" style={{ "--size": "18px", "--dot": "12px", width: 18, height: 18 } as React.CSSProperties}><i className={`status ${of}`} style={{ left: 3, top: 3 }} /></span>;
+const FOR: [string, number][] = [["For 15 Minutes", 15], ["For 1 Hour", 60], ["For 8 Hours", 480], ["For 24 Hours", 1440], ["For 3 Days", 4320], ["Forever", 0]];
+/** The status menu of a person, as in Discord: every status but "online" can have an end. */
+export function statusMenu(id: string): MenuItem[] {
+  const put = (status: string, minutes = 0) => () => control("presence", { user_id: id, status, minutes });
+  return STATUS.flatMap(([x, label]): MenuItem[] => x === "online" ? [{ label, icon: <StatusDot of={x} />, onClick: put(x) }, "-"]
+    : [{ label, icon: <StatusDot of={x} />, ...(x === "dnd" ? { about: "You will not receive desktop notifications" } : x === "offline" ? { about: "You will appear offline" } : {}), onClick: put(x), children: FOR.map(([name, minutes]) => ({ label: name, onClick: put(x, minutes) })) }]);
+}
 /** The right-click menu of the empty space in the member list. Discord has none here: this one makes life in a test server. */
 export function listMenu(g: Guild, bots: User[]): MenuItem[] {
   const here = new Set(g.members.map((m) => m.user.id)), away = bots.filter((b) => !here.has(b.id)), others = g.members.filter((m) => !m.user.bot && m.user.id !== g.owner_id), run = (path: string, body: object) => () => void control(path, { guild_id: g.id, ...body }).catch(() => {});

@@ -102,3 +102,21 @@ test("the live line starts with the version of the page, so an old page can load
   ws.close();
   expect(first).toEqual({ type: "page", version: Bun.hash(js).toString(36) });
 });
+
+test("a status with a time ends by itself, and a new status takes the time away", async () => {
+  const alice = s.userId("alice"), now = () => s.world.presence(alice).status;
+  await post("/presence", { user_id: alice, status: "dnd", minutes: 60 });
+  s.world.tick(Date.now() + 59 * 60_000);
+  expect(now()).toBe("dnd");
+  s.world.tick(Date.now() + 61 * 60_000);
+  expect(now()).toBe("online");
+  await post("/presence", { user_id: alice, status: "idle", minutes: 60 });
+  await post("/presence", { user_id: alice, status: "dnd" });
+  s.world.tick(Date.now() + 999 * 60_000);
+  expect(now()).toBe("dnd");
+  // An activity alone does not touch the time.
+  await post("/presence", { user_id: alice, status: "invisible", minutes: 15 });
+  await post("/presence", { user_id: alice, activities: [{ name: "Chess", type: 0 }] });
+  s.world.tick(Date.now() + 16 * 60_000);
+  expect(now()).toBe("online");
+});

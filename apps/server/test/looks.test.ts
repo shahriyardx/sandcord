@@ -81,3 +81,24 @@ test("each new bot has a picture, from the page and from a token", async () => {
   }
   await s.stop();
 });
+
+test("random people have a random status, people with a name are online, and a status stays after a restart", async () => {
+  const s = setup();
+  try {
+    s.world.populate(s.guildId, 200);
+    const status = (id: string) => s.world.presence(id).status, made = s.world.membersOf(s.guildId).slice(-200).map((m) => status(m.user_id));
+    expect(new Set(made)).toEqual(new Set(["online", "idle", "dnd", "offline"]));
+    const alice = s.userId("alice");
+    expect(status(alice)).toBe("online");
+    s.world.setPresence(alice, { status: "idle" });
+    // A restart forgets the live state.
+    s.world.presences.clear();
+    expect(status(alice)).toBe("idle");
+    // A status with an end does not stay.
+    s.world.setPresence(alice, { status: "dnd", minutes: 5 });
+    s.world.presences.clear();
+    expect(status(alice)).toBe("idle");
+    s.world.randomLook(alice);
+    expect(status(alice)).toBe("idle");
+  } finally { await s.stop(); }
+});
