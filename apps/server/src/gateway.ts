@@ -20,7 +20,7 @@ const intentName = (bit: number) => Object.entries(I).find(([, v]) => v === bit)
 
 /** The intent that a bot needs for an event. 0 means none. */
 function intentFor(t: string, isDm: boolean): number {
-  if (t === "USER_UPDATE") return 0;
+  if (t === "USER_UPDATE" || /^(ENTITLEMENT|SUBSCRIPTION)_/.test(t)) return 0;
   if (t.startsWith("MESSAGE_POLL_")) return isDm ? I.DIRECT_MESSAGE_POLLS : I.GUILD_MESSAGE_POLLS;
   if (isDm) return t.startsWith("MESSAGE_REACTION") ? I.DIRECT_MESSAGE_REACTIONS : t === "TYPING_START" ? I.DIRECT_MESSAGE_TYPING : I.DIRECT_MESSAGES;
   if (t === "PRESENCE_UPDATE") return I.GUILD_PRESENCES;

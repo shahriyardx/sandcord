@@ -12,6 +12,9 @@ import { errorBody, json, type Limits } from "./rest.ts";
 import { ApiError } from "./types.ts";
 import * as wire from "./wire.ts";
 import { SYSTEM, type World } from "./world.ts";
+import { authorize, checkRedirect, setConnections, setRoleLinks } from "./features/oauth.ts";
+import { lobby, setActivity } from "./features/lobbies.ts";
+import { buy, changeSubscription, createSku, deleteSku, entitlement, skuJson, subscription } from "./features/shop.ts";
 import { guildSound, soundsOf, voiceEffect } from "./features/sounds.ts";
 import { stage } from "./features/stage.ts";
 
@@ -125,6 +128,30 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     a.interactions_endpoint_url = await interactions.checkUrl(a, b.url || null);
     world.apps.set(a.id, a);
   });
+  /** Settings of the login: where the app may send people back to, and the page for linked roles. */
+  post("/app/settings", (b) => {
+    const a = world.apps.get(id(b, "app_id"));
+    if (!a) throw new ApiError(404, 10002, "Unknown Application");
+    if (Array.isArray(b.redirect_uris)) a.redirect_uris = [...new Set((b.redirect_uris as unknown[]).slice(0, 10).map(checkRedirect))];
+    if (b.role_connections_verification_url !== undefined) a.role_connections_verification_url = b.role_connections_verification_url ? checkRedirect(b.role_connections_verification_url) : null;
+    world.apps.set(a.id, a);
+  });
+  /** The person presses "Authorize", or "Cancel" with `deny`. With `check`, it only tells what the app wants. */
+  post("/oauth2/authorize", (b) => authorize(world, b));
+  post("/connections", (b) => setConnections(world, id(b, "user_id"), b.connections));
+  post("/role/links", (b) => setRoleLinks(world, b));
+  app.get("/shop/:app", (c) => {
+    const mine = <T extends { app_id: string }>(t: Map<string, T>) => [...t.values()].filter((x) => x.app_id === c.req.param("app"));
+    return json({ skus: mine(world.skus).map((s) => ({ ...skuJson(s), guild: s.guild })), entitlements: mine(world.entitlements).map(entitlement), subscriptions: mine(world.subscriptions).map(subscription) });
+  });
+  /** A person joins or leaves an activity in a channel. */
+  post("/activity", (b) => setActivity(world, id(b, "instance_id"), id(b, "user_id"), b.on !== false));
+  app.get("/activities", () => json([...world.activities.values()]));
+  app.get("/lobbies", () => json([...world.lobbies.values()].map((l) => ({ ...lobby(world, l), messages: l.messages }))));
+  post("/sku", (b) => skuJson(createSku(world, b)));
+  post("/sku/delete", (b) => deleteSku(world, id(b, "sku_id")));
+  post("/buy", (b) => buy(world, b));
+  post("/subscription", (b) => subscription(changeSubscription(world, id(b, "subscription_id"), b.action)));
   post("/rate-limits", (b) => { limits.on = b.on === true; });
   post("/disconnect", (b) => ({ dropped: gateway.disconnect(id(b, "app_id"), b.resumable !== false) }));
   post("/reset", () => world.reset());

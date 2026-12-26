@@ -1,3 +1,4 @@
+import { metadata } from "./features/oauth.ts";
 import type { ServerWebSocket } from "bun";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createControl } from "./control.ts";
@@ -84,7 +85,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
         const end = path.indexOf("/", 1), first = path.slice(1, end === -1 ? undefined : end);
         if (same(safeDecode(first), password)) { prefix = `/${first}`; path = path.slice(prefix.length); }
       }
-      const isBot = path.startsWith("/api/") || path === "/gateway" || path === "/gateway/";
+      const isBot = path.startsWith("/api/") || path.startsWith("/.well-known/") || path === "/gateway" || path === "/gateway/";
       if (isBot && password && !prefix) return json({ message: "fakecord: put the password in the address, as http://host:port/PASSWORD", code: 0 }, 401);
       const gatewayUrl = `ws://${url.host}${prefix}/gateway`;
       if (path === "/gateway" || path === "/gateway/") {
@@ -101,6 +102,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
       if (path.startsWith("/api/")) world.baseUrl = url.origin;
       if (path.startsWith("/cdn/")) return cdn(path, url.searchParams);
       if (path.startsWith("/api/")) return rest.fetch(new Request(new URL(path + url.search, url.origin), req), { gatewayUrl });
+      if (path === "/.well-known/oauth-authorization-server" || path === "/.well-known/openid-configuration") return json(metadata(`${url.origin}${prefix}`));
       if (path === "/fakecord/health") return json({ fakecord: true });
       const guest = refuseGuest(req);
       if (guest) return guest;

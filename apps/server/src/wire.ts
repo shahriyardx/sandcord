@@ -33,7 +33,7 @@ export const role = (r: Role) => ({
   colors: { primary_color: r.color, secondary_color: null, tertiary_color: null },
   hoist: r.hoist, icon: null, unicode_emoji: null, position: r.position, permissions: r.permissions,
   managed: r.bot_id !== null, mentionable: r.mentionable, flags: 0,
-  ...(r.bot_id ? { tags: { bot_id: r.bot_id } } : {}),
+  ...(r.bot_id ? { tags: { bot_id: r.bot_id } } : r.links ? { tags: { guild_connections: null } } : {}),
 });
 
 const overwrite = (o: Overwrite) => ({ id: o.id, type: o.type, allow: o.allow, deny: o.deny });
@@ -238,11 +238,11 @@ export const auditEntry = ({ guild_id: _, ...e }: AuditEntry) => e;
 
 export const application = (w: World, a: App) => {
   const u = w.users.get(a.id)!;
-  const owner = [...w.users.values()].find((x) => !x.bot)!;
+  const owner = w.ownerOf(a);
   return {
     id: a.id, name: u.username, icon: u.avatar, description: a.description ?? "", summary: "", type: null,
     bot_public: true, bot_require_code_grant: false, verify_key: w.appKey(a).public_key, flags: 0, flags_new: "0", eligible_oauth2_scopes: ["bot", "applications.commands"], owner: user(owner), team: null, bot: user(u),
-    max_participants: null, redirect_uris: [], interactions_endpoint_url: a.interactions_endpoint_url ?? null, role_connections_verification_url: null,
+    max_participants: null, redirect_uris: a.redirect_uris ?? [], interactions_endpoint_url: a.interactions_endpoint_url ?? null, role_connections_verification_url: a.role_connections_verification_url ?? null,
     approximate_guild_count: w.guildsOf(a.id).length, approximate_user_install_count: 0, approximate_user_authorization_count: 0,
     explicit_content_filter: 0, integration_types_config: { "0": {} },
   };

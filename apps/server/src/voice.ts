@@ -58,7 +58,10 @@ export class VoiceServer {
   constructor(private world: World, private gateway: Gateway, private log: Log, hostname: string, port: number) {
     const socket = { data: (_: unknown, b: Buffer, from: number, host: string) => this.#packet(b, host, from), error: () => {} }; // An error only says that a bot has closed its line.
     // The same number as the web port is easy to open in a container. If another program has it, any port is good.
-    this.#open = Bun.udpSocket({ hostname, port, socket }).catch(() => Bun.udpSocket({ hostname, socket })).then((u) => { this.#udp = u; });
+    this.#open = (async () => {
+      // Bun throws at once here, so a ".catch" would not see it.
+      try { this.#udp = await Bun.udpSocket({ hostname, port, socket }); } catch { this.#udp = await Bun.udpSocket({ hostname, socket }); }
+    })();
     world.onEvent((e) => { if (e.t === "VOICE_STATE_UPDATE") this.#moved(e.d.user_id, e.guild_id!); });
     gateway.onVoice = (user, guild) => this.invite(user, guild);
   }

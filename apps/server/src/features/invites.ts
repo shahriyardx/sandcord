@@ -1,12 +1,12 @@
 // Invites and server templates.
 import { randomBytes } from "node:crypto";
 import { P } from "../permissions.ts";
-import { json, type Kit, object, type Router, yes } from "../rest.ts";
-import { ApiError, type Channel, type Guild, type ID, type Invite, type Role, type Template } from "../types.ts";
+import { type C, json, list, none, type Kit, object, type Router, yes } from "../rest.ts";
+import { ApiError, type Channel, type Guild, type ID, type Invite, type Role, type Template, type Upload } from "../types.ts";
 import * as wire from "../wire.ts";
 import { type Actor, int, invalidForm, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
 import { invitesPaused } from "./community.ts";
-import { newId } from "../ids.ts";
+import { isId, newId } from "../ids.ts";
 
 type Fields = Record<string, any>;
 const LETTERS = "abcdefghijkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -21,7 +21,7 @@ export function createInvite(w: World, actor: Actor, channelId: ID, b: Fields): 
   if (Array.isArray(b.role_ids)) for (const id of b.role_ids) { if (!(w.permissions(actor, g.id) & P.MANAGE_ROLES)) throw missingPermissions(); role_ids.push(w.giveable(actor, g.id, String(id)).id); }
   if (target_type === 1 && !w.voice.has(`${g.id}:${b.target_user_id}`)) throw invalidForm("target_user_id", "GUILD_INVITE_INVALID_STREAMER", "The specified user is currently not streaming in this channel");
   if (target_type === 2 && !w.apps.has(String(b.target_application_id))) throw invalidForm("target_application_id", "GUILD_INVITE_INVALID_APPLICATION", "The specified application is not embedded");
-  const old = [...w.invites.values()].find((i) => i.channel_id === channelId && i.inviter_id === inviter_id && i.max_age === max_age && i.max_uses === max_uses && i.temporary === temporary && !i.target_type && !i.role_ids.length);
+  const old = [...w.invites.values()].find((i) => i.channel_id === channelId && i.inviter_id === inviter_id && i.max_age === max_age && i.max_uses === max_uses && i.temporary === temporary && !i.target_type && !i.target_ids && !i.role_ids.length);
   if (old && b.unique !== true && !target_type && !role_ids.length) return old;
   const i: Invite = {
     code: code(8), guild_id: g.id, channel_id: channelId, inviter_id, max_age, max_uses, temporary, uses: 0, created_at: new Date().toISOString(), role_ids,
@@ -58,9 +58,23 @@ export function findInvite(w: World, text: string): Invite {
   if (!g) throw unknown("Invite", 10006);
   return { code: text, guild_id: g.id, channel_id: w.channelsOf(g.id).find((c) => c.type === 0)?.id ?? w.channelsOf(g.id)[0]!.id, inviter_id: "", max_age: 0, max_uses: 0, temporary: false, uses: g.vanity!.uses, created_at: new Date(0).toISOString(), role_ids: [] };
 }
+/** An invite for chosen people does not exist for all others. */
+function openTo(w: World, i: Invite, who: Actor): boolean {
+  return !i.target_ids || who === SYSTEM || i.target_ids.includes(who) || i.inviter_id === who || !!(w.permissions(who, i.guild_id) & P.MANAGE_GUILD);
+}
+/** Reads a CSV file: "user_id", then one id on each line. */
+function readTargets(file: Upload | undefined): ID[] {
+  if (!file) throw invalidForm("target_users_file", "BASE_TYPE_REQUIRED", "This field is required");
+  const lines = new TextDecoder().decode(file.bytes).replace(/^\uFEFF/, "").split(/\r?\n/).map((x) => x.trim().replace(/^"(.*)"$/, "$1")), wrong: string[] = [];
+  if (lines[0]?.toLowerCase() !== "user_id") wrong.push('Line 1: the header must be "user_id"');
+  const ids = lines.slice(1).flatMap((x, n) => { if (x && !isId(x as unknown)) wrong.push(`Line ${n + 2}: invalid user ID "${x.slice(0, 30)}"`); return x ? [x] : []; });
+  if (wrong.length) throw new ApiError(400, 50035, "Invalid Form Body", undefined, { target_users_file: wrong.slice(0, 50) });
+  return [...new Set(ids)];
+}
 /** A person joins with an invite. The use counts, and the last use ends the invite. */
 export function useInvite(w: World, text: string, userId: ID) {
   const i = findInvite(w, text);
+  if (i.target_ids && !i.target_ids.includes(userId)) throw unknown("Invite", 10006);
   if (invitesPaused(w.guilds.get(i.guild_id)!)) throw new ApiError(403, 0, "Invites are currently paused for this server");
   const m = w.atomic(() => {
     const m = w.join(i.guild_id, userId);
@@ -144,8 +158,45 @@ export function guildFromTemplate(w: World, id: string, name: string, ownerId: I
 export function invites(r: Router, { world: w, me, guildOf }: Kit): void {
   r.get("/guilds/:guild/invites", (c) => { const { id } = guildOf(c, P.MANAGE_GUILD); return json([...w.invites.values()].filter((i) => i.guild_id === id).map((i) => invite(w, i, { meta: true }))); });
   r.get("/channels/:channel/invites", (c) => { const { id } = w.guildChannel(me(c), c.req.param("channel"), P.MANAGE_CHANNELS); return json([...w.invites.values()].filter((i) => i.channel_id === id).map((i) => invite(w, i, { meta: true }))); });
-  r.post("/channels/:channel/invites", (c) => json(invite(w, createInvite(w, me(c), c.req.param("channel"), object(c.get("body"))), { meta: true })));
-  r.get("/invites/:code", (c) => json(invite(w, findInvite(w, c.req.param("code")), { counts: yes(c, "with_counts") })));
+  r.post("/channels/:channel/invites", (c) => {
+    const file = c.get("uploads").find((x) => x.field === "target_users_file"), target_ids = file && readTargets(file);
+    const i = createInvite(w, me(c), c.req.param("channel"), { ...object(c.get("body")), ...(target_ids ? { unique: true } : {}) });
+    if (target_ids) w.invites.set(i.code, { ...i, target_ids, targets_at: new Date().toISOString() });
+    return json(invite(w, i, { meta: true }));
+  });
+  r.get("/invites/:code", (c) => {
+    const i = findInvite(w, c.req.param("code"));
+    if (!openTo(w, i, me(c))) throw unknown("Invite", 10006);
+    return json(invite(w, i, { counts: yes(c, "with_counts") }));
+  });
+  const chosen = "/invites/:code/target-users";
+  const mine = (c: C, perms: bigint) => {
+    const i = w.invites.get(c.req.param("code")!);
+    if (!i) throw unknown("Invite", 10006);
+    if (i.inviter_id !== me(c) && !(w.permissions(me(c), i.guild_id) & perms)) throw missingPermissions();
+    return i;
+  };
+  const choose = (c: C, change: (old: ID[]) => ID[]) => {
+    const i = mine(c, P.MANAGE_GUILD);
+    w.invites.set(i.code, { ...i, target_ids: [...new Set(change(i.target_ids ?? []))], targets_at: new Date().toISOString() });
+    return none();
+  };
+  const ids = (c: C): ID[] => {
+    const all = list(object(c.get("body")).user_ids).map(String), odd = all.find((x) => !isId(x as unknown));
+    if (!all.length || all.length > 1000) throw invalidForm("user_ids", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 1000 in length.");
+    if (odd) throw invalidForm("user_ids", "NUMBER_TYPE_COERCE", `Value "${odd.slice(0, 30)}" is not snowflake.`);
+    return all;
+  };
+  r.get(chosen, (c) => new Response(["user_id", ...(mine(c, P.MANAGE_GUILD | P.VIEW_AUDIT_LOG).target_ids ?? []), ""].join("\n"), { headers: { "content-type": "text/csv" } }));
+  r.put(chosen, (c) => { mine(c, P.MANAGE_GUILD); const all = readTargets(c.get("uploads").find((x) => x.field === "target_users_file")); return choose(c, () => all); });
+  r.get(`${chosen}/job-status`, (c) => {
+    const { target_ids, targets_at = null } = mine(c, P.MANAGE_GUILD | P.VIEW_AUDIT_LOG), n = target_ids?.length ?? 0;
+    return json({ status: 2, total_users: n, processed_users: n, created_at: targets_at, completed_at: targets_at, error_message: null });
+  });
+  r.post(`${chosen}/bulk-add`, (c) => { const add = ids(c); return choose(c, (old) => [...old, ...add]); });
+  r.post(`${chosen}/bulk-delete`, (c) => { const gone = ids(c); return choose(c, (old) => old.filter((x) => !gone.includes(x))); });
+  r.put(`${chosen}/:user`, (c) => { const u = c.req.param("user"); if (!isId(u)) throw invalidForm("user_id", "NUMBER_TYPE_COERCE", "Value is not snowflake."); return choose(c, (old) => [...old, u]); });
+  r.delete(`${chosen}/:user`, (c) => choose(c, (old) => old.filter((x) => x !== c.req.param("user"))));
   r.delete("/invites/:code", (c) => {
     const i = w.invites.get(c.req.param("code"));
     if (!i) throw unknown("Invite", 10006);

@@ -6,21 +6,24 @@ import { expressions } from "./features/expressions.ts";
 import { sounds } from "./features/sounds.ts";
 import { stages } from "./features/stage.ts";
 import { invites } from "./features/invites.ts";
+import { lobbies } from "./features/lobbies.ts";
 import { polls } from "./features/polls.ts";
 import { scheduled } from "./features/scheduled.ts";
+import { checkRedirect, checkScope, findLogin, oauth } from "./features/oauth.ts";
+import { shop } from "./features/shop.ts";
 import { threads } from "./features/threads.ts";
 import { webhooks } from "./features/webhooks.ts";
 import { botIdFromToken, isId, newId, parseJson } from "./ids.ts";
 import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
-import { ApiError, type App, type Guild, type ID, type Message, type Upload } from "./types.ts";
+import { ApiError, type App, type Guild, type ID, type Login, type Message, type Upload } from "./types.ts";
 import * as wire from "./wire.ts";
 import { type Actor, invalidForm, SYSTEM, type World } from "./world.ts";
 
 /** `as` is set when one of our own pages acts as a fake user, or as "system" (the admin). */
 export interface RestEnv { gatewayUrl: string; as?: string }
-type Env = { Bindings: RestEnv; Variables: { app: App | undefined; actor: Actor; body: any; uploads: Upload[] } };
+type Env = { Bindings: RestEnv; Variables: { app: App | undefined; /** Set when a person's token does the request. */ login: Login | undefined; actor: Actor; body: any; uploads: Upload[] } };
 export type C = Context<Env>;
 export type Router = Hono<Env>;
 /** What the files in features/ need to answer a request. */
@@ -40,13 +43,18 @@ async function readBody(req: Request): Promise<{ body: any; uploads: Upload[] }>
     const uploads: Upload[] = [], fields: Record<string, unknown> = {};
     for (const [key, v] of form.entries() as Iterable<[string, string | File]>) {
       if (typeof v === "string") { fields[key] = v; continue; }
-      uploads.push({ key: /^files\[(\d+)\]$/.exec(key)?.[1] ?? String(uploads.length), filename: v.name, type: v.type.split(";")[0]!, bytes: new Uint8Array(await v.arrayBuffer()) });
+      uploads.push({ field: key, key: /^files\[(\d+)\]$/.exec(key)?.[1] ?? String(uploads.length), filename: v.name, type: v.type.split(";")[0]!, bytes: new Uint8Array(await v.arrayBuffer()) });
     }
     return { body: fields.payload_json ? parse(String(fields.payload_json)) : fields, uploads };
   }
   const text = await req.text();
+  if ((req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")) return { body: Object.fromEntries(new URLSearchParams(text)), uploads: [] };
   return { body: text ? parse(text) : {}, uploads: [] };
 }
+/** Takes the secrets out of what we write in the log. */
+const SECRET = new Set(["access_token", "refresh_token", "client_secret", "code_verifier", "id_token", "external_auth_token", "secret"]);
+const hide = (v: any): any => (v && typeof v === "object" && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET.has(k) || k === "code" && typeof v.grant_type === "string" || k === "token" && !("id" in v) || k === "webhook" ? "(hidden)" : x])) : v);
 function parse(text: string): any {
   try { return parseJson(text); } catch { throw new ApiError(400, 50109, "The request body contains invalid JSON."); }
 }
@@ -113,9 +121,16 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     const bucket = `${c.req.method} ${path.replace(/\/\d{17,20}/g, (id) => (n++ ? "/:id" : id))}`;
     if (path !== "/gateway") try {
       // These addresses hold their own secret, so libraries send no bot token.
-      if (/^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)|^\/guilds\/\d+\/widget\.(json|png)$/.test(path)) c.set("actor", "0");
+      if (/^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)|^\/guilds\/\d+\/widget\.(json|png)$|^\/oauth2\/(token(\/revoke)?|keys)$|^\/partner-sdk\/(token|provisional-accounts\/unmerge)$/.test(path)) c.set("actor", "0");
       else if (as) c.set("actor", as === "system" ? SYSTEM : world.requireUser(as).id);
-      else {
+      else if (/^Bearer /i.test(c.req.header("authorization") ?? "")) {
+        const login = findLogin(world, c.req.header("authorization")!.slice(7));
+        if (!login) throw new ApiError(401, 0, "401: Unauthorized");
+        checkScope(login, c.req.method, path);
+        c.set("login", login);
+        c.set("actor", login.user_id);
+        if (/^\/applications\/[^/]+(\/guilds\/\d+)?\/(commands(\/\d+)?|attachment)$/.test(path)) c.set("app", world.apps.get(login.app_id));
+      } else {
         const id = botIdFromToken((c.req.header("authorization") ?? "").replace(/^Bot /, ""));
         if (!id) throw new ApiError(401, 0, "401: Unauthorized");
         c.set("app", world.ensureApp(id));
@@ -146,7 +161,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     if (c.res.status === 429) { c.header("retry-after", String(Math.ceil(wait))); c.header("x-ratelimit-scope", "user"); }
     // The gateway address can hold the password, so it stays out of the log.
     const response = !path.startsWith("/gateway") && c.res.headers.get("content-type") === "application/json" ? await c.res.clone().json() : undefined;
-    log.add({ kind: "rest", app_id: c.get("app")?.id ?? null, method: c.req.method, path, status: c.res.status, request: c.get("body"), response });
+    log.add({ kind: "rest", app_id: c.get("app")?.id ?? c.get("login")?.app_id ?? null, method: c.req.method, path, status: c.res.status, request: hide(c.get("body")), response: hide(response) });
   });
 
   /** Who does this request. Null is the admin. */
@@ -185,10 +200,11 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
       if (typeof description !== "string" || description.length > 400) throw invalidForm("description", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 400 in length.");
       app.description = description;
     }
+    const { role_connections_verification_url: link } = c.get("body");
+    if (link !== undefined) app.role_connections_verification_url = link ? checkRedirect(link) : null;
     world.apps.set(app.id, app);
     return json(wire.application(world, app));
   });
-  r.get("/users/@me", (c) => json(wire.selfUser(world.requireUser(self(c)))));
   r.patch("/users/@me", (c) => {
     const { username, avatar } = object(c.get("body"));
     return json(wire.selfUser(world.editUser(self(c), { username, avatar })));
@@ -210,7 +226,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     const id = String(object(c.get("body")).recipient_id);
     return json(wire.channel(world, world.openDm(self(c), id), me(c)));
   });
-  r.get("/users/:user", (c) => json(wire.user(world.requireUser(c.req.param("user")))));
+  r.get("/users/:user{\\d+}", (c) => json(wire.user(world.requireUser(c.req.param("user")))));
 
   // ---- Command registration ----
   for (const base of ["/applications/:app/commands", "/applications/:app/guilds/:guild/commands"]) {
@@ -364,8 +380,17 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.get("/guilds/:guild/members/:user", (c) => json(wire.member(world, world.requireMember(guildOf(c).id, target(c)))));
   r.put("/guilds/:guild/members/:user", (c) => {
     const g = guildOf(c, P.CREATE_INSTANT_INVITE), id = target(c);
-    if (typeof object(c.get("body")).access_token !== "string") throw invalidForm("access_token", "BASE_TYPE_REQUIRED", "This field is required");
-    return world.member(g.id, id) ? none() : json(wire.member(world, world.join(g.id, id)), 201);
+    const { access_token, nick, roles, mute, deaf } = object(c.get("body"));
+    if (typeof access_token !== "string") throw invalidForm("access_token", "BASE_TYPE_REQUIRED", "This field is required");
+    const login = findLogin(world, access_token);
+    if (!login || login.user_id !== id || login.app_id !== me(c)) throw new ApiError(403, 50025, "Invalid OAuth2 access token");
+    if (!login.scopes.includes("guilds.join")) throw new ApiError(403, 50026, "Missing required OAuth2 scope");
+    if (world.member(g.id, id)) return none();
+    return json(wire.member(world, world.atomic(() => {
+      world.join(g.id, id);
+      const extra = Object.fromEntries(Object.entries({ nick, roles, mute, deaf }).filter(([, v]) => v !== undefined));
+      return Object.keys(extra).length ? world.editMember(me(c), g.id, id, extra) : world.member(g.id, id)!;
+    })), 201);
   });
   r.patch("/guilds/:guild/members/:user", (c) =>
     json(wire.member(world, world.editMember(me(c), c.req.param("guild"), target(c), object(c.get("body"))))));
@@ -445,7 +470,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.delete(`${msgs}/:message`, (c) => { world.deleteMessage(me(c), c.req.param("channel"), c.req.param("message")); return none(); });
 
   const kit: Kit = { world, interactions, me, self, appOf, ownApp, guildOf, target, show };
-  for (const mount of [threads, expressions, polls, webhooks, invites, scheduled, automod, community, sounds, stages]) mount(r, kit);
+  for (const mount of [threads, expressions, polls, webhooks, invites, scheduled, automod, community, sounds, stages, shop, oauth, lobbies]) mount(r, kit);
 
   // ---- Reactions ----
   const reactions = `${msgs}/:message/reactions`;

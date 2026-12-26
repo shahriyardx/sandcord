@@ -4,12 +4,41 @@ export interface User {
   id: ID; username: string; global_name: string | null; avatar: string | null; bot: boolean;
   /** False: bots get "Cannot send messages to this user". */
   dms_open?: boolean;
+  /** Accounts on other services, such as GitHub. */
+  connections?: { type: string; name: string }[];
+  /** A game made this account for a player who has no Discord. */
+  external?: { app_id: ID; id: string };
 }
+/** Types: 2 one time, 3 can be used up, 5 plan for each month. `guild`: the plan is for a server, not a person. */
+export interface Sku { id: ID; app_id: ID; name: string; type: 2 | 3 | 5; guild: boolean; group_id?: ID }
+/** Something that a person or a server owns. */
+export interface Entitlement {
+  id: ID; app_id: ID; sku_id: ID; /** For a server, the person who paid. */ user_id: ID; guild_id: ID | null; type: number; starts_at: string | null; ends_at: string | null; deleted: boolean; consumed: boolean;
+  /** The bot made it for a test. */
+  test?: boolean;
+}
+/** Status: 0 active, 1 ended, 2 active but it will end. */
+export interface Subscription { id: ID; app_id: ID; sku_id: ID; user_id: ID; entitlement_id: ID; start: number; end: number; status: 0 | 1 | 2; canceled_at: string | null }
+export interface LobbyMember { id: ID; metadata: Record<string, string> | null; flags: number; additional_name?: string }
+/** `secret` is a hash. `idle` is in seconds, and `used` is the time of the last change. */
+export interface Lobby {
+  id: ID; app_id: ID; metadata: Record<string, string> | null; members: LobbyMember[]; flags: number; secret?: string; channel_id?: ID; idle?: number; used: number;
+  messages: { id: ID; user_id: ID; content: string; flags: number; additional_name?: string; metadata?: Record<string, string>; moderation?: Record<string, string> }[];
+}
+/** A small app that runs in a channel. */
+export interface Activity { application_id: ID; instance_id: string; launch_id: string; location: { id: string; kind: "gc" | "pc"; channel_id: ID; guild_id?: ID }; users: ID[] }
+/** A person's token for an app. The key in the table is a hash of the token. */
+export interface Login { id: ID; app_id: ID; user_id: ID; scopes: string[]; expires: number; refresh?: string; public?: boolean }
+export interface RoleMetadata { type: number; key: string; name: string; description: string; name_localizations?: unknown; description_localizations?: unknown }
+/** A role that a person gets when an app says so. */
+export interface RoleLink { app_id: ID; rules: { key: string; value: number }[] }
+export interface LinkData { platform_name: string | null; platform_username: string | null; metadata: Record<string, string> }
 /** A bot application. Its id is also the id of its bot user, as on modern Discord. */
 export interface App { id: ID; privileged_intents: number; commands: Command[]; description?: string;
   /** Who can use which command. The key is "server:command", or "server:bot" for all commands of the bot. */
   command_permissions?: Record<string, CommandPermission[]>;
   interactions_endpoint_url?: string | null;
+  redirect_uris?: string[]; role_metadata?: RoleMetadata[]; role_connections_verification_url?: string | null;
   /** The secret that signs requests to the bot's web address, and its public half. */
   key?: string; public_key?: string;
 }
@@ -39,7 +68,7 @@ export interface Guild { id: ID; name: string; owner_id: ID; system_channel_id: 
 }
 export interface Role {
   id: ID; guild_id: ID; name: string; color: number; hoist: boolean; mentionable: boolean;
-  permissions: string; position: number; bot_id: ID | null;
+  permissions: string; position: number; bot_id: ID | null; links?: RoleLink;
 }
 export interface Overwrite { id: ID; type: 0 | 1; allow: string; deny: string }
 /** Types: 0 text, 1 direct message, 2 voice, 4 category, 5 announcement, 10 to 12 threads, 13 stage, 15 forum, 16 media. */
@@ -67,6 +96,8 @@ export interface Webhook { id: ID; type: number; guild_id: ID; channel_id: ID; n
 export interface Invite {
   code: string; guild_id: ID; channel_id: ID; inviter_id: ID; max_age: number; max_uses: number; temporary: boolean; uses: number; created_at: string; role_ids: ID[];
   target_type?: number; target_user_id?: ID; target_app_id?: ID;
+  /** Only these people can use the invite. */
+  target_ids?: ID[]; targets_at?: string;
 }
 /** Status: 1 planned, 2 now, 3 done, 4 canceled. Entity type: 1 stage, 2 voice, 3 another place. */
 export interface ScheduledEvent {
@@ -97,9 +128,9 @@ export interface Attachment {
   id: ID; filename: string; size: number; content_type: string; width?: number; height?: number; description?: string;
   duration_secs?: number; waveform?: string;
 }
-export interface Upload { key: string; filename: string; type: string; bytes: Uint8Array }
+export interface Upload { key: string; /** The name of the form field. */ field?: string; filename: string; type: string; bytes: Uint8Array }
 export interface Message {
-  id: ID; channel_id: ID; author_id: ID; content: string; timestamp: string; edited_timestamp: string | null;
+  id: ID; channel_id: ID; /** What an app wrote about it after a check. */ moderation?: Record<string, string>; author_id: ID; content: string; timestamp: string; edited_timestamp: string | null;
   embeds: unknown[]; components: unknown[]; reply_to: ID | null; flags: number;
   mention_ids: ID[]; mention_role_ids: ID[]; mention_everyone: boolean;
   reactions: { emoji: string; user_ids: ID[] }[];

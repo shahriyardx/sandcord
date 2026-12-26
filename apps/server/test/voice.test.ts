@@ -3,6 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import crypto from "node:crypto";
 import { P } from "../src/permissions.ts";
 import { open, seal } from "../src/voice.ts";
+import { startServer } from "../src/server.ts";
 import { check } from "./spec.ts";
 import { BOT, Client, setup } from "./helpers.ts";
 
@@ -305,4 +306,11 @@ test("the view for our pages has the stages and sounds of a server", async () =>
   expect(await look()).toMatchObject({ stage_instances: [{ channel_id: stage, topic: "Hi" }], soundboard_sounds: expect.any(Array) });
   await as(you, "DELETE", `/stage-instances/${stage}`);
   expect((await look()).stage_instances).toEqual([]);
+});
+
+test("the server starts when another program has the voice port", async () => {
+  const other = await Bun.udpSocket({ hostname: "127.0.0.1" });
+  const two = startServer({ port: other.port });
+  expect((await fetch(`${two.url}/fakecord/health`)).status).toBe(200);
+  await two.stop(); other.close();
 });

@@ -1,3 +1,5 @@
+import { launch } from "./features/lobbies.ts";
+import { owned } from "./features/shop.ts";
 import { createPrivateKey, randomBytes, sign } from "node:crypto";
 import { mayUse } from "./commands.ts";
 import { checkComponents, flat } from "./components.ts";
@@ -6,13 +8,13 @@ import type { Gateway } from "./gateway.ts";
 import { newId, parseJson } from "./ids.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
-import { ApiError, type App, type Channel, type Command, type ID, type InteractionInfo, type Message, type Upload } from "./types.ts";
+import { type Activity, ApiError, type App, type Channel, type Command, type ID, type InteractionInfo, type Message, type Upload } from "./types.ts";
 import * as wire from "./wire.ts";
 import type { NewMessage, World } from "./world.ts";
 
 type Any = Record<string, any>;
 /** What the person who used the command or button sees. */
-export type Result = { id: ID; result: "message" | "deferred" | "update" | "modal" | "choices" | "launch" | "failed"; message_id?: ID; modal?: Any; choices?: Any[]; text?: string };
+export type Result = { id: ID; result: "message" | "deferred" | "update" | "modal" | "choices" | "launch" | "premium" | "failed"; message_id?: ID; modal?: Any; choices?: Any[]; text?: string; activity?: Activity };
 interface Interaction {
   id: ID; token: string; app_id: ID; type: number; user_id: ID; channel_id: ID; at: number; info: InteractionInfo;
   state: "waiting" | "answered" | "failed"; source_id?: ID; original_id?: ID; modal?: Any; settle: (r: Omit<Result, "id">) => void;
@@ -88,11 +90,12 @@ export class Interactions {
     };
     for (const [k, old] of this.#byToken) if (Date.now() - old.at > LIFE) this.#byToken.delete(k);
     this.#byToken.set(i.token, i);
+    const owns = owned(w, appId, user.id, c.guild_id);
     const payload = {
       id: i.id, application_id: appId, type, data, token: i.token, version: 1, channel_id: c.id, channel: { ...wire.channel(w, c, appId), permissions: perms(user.id) },
       ...(guild ? { guild_id: guild.id, guild: { id: guild.id, locale: w.settings(guild).preferred_locale, features: [] }, guild_locale: w.settings(guild).preferred_locale, member: { ...wire.member(w, w.member(guild.id, user.id)!), permissions: perms(user.id) } } : { user: wire.user(user) }),
       ...(message ? { message: wire.message(w, message, appId) } : {}),
-      app_permissions: perms(appId), locale: String(b.locale ?? "en-US"), entitlements: [], entitlement_sku_ids: [], authorizing_integration_owners: { 0: guild?.id ?? "0" }, context: guild ? 0 : 1, attachment_size_limit: 10485760,
+      app_permissions: perms(appId), locale: String(b.locale ?? "en-US"), entitlements: owns, entitlement_sku_ids: owns.map((x) => x.sku_id), authorizing_integration_owners: { 0: guild?.id ?? "0" }, context: guild ? 0 : 1, attachment_size_limit: 10485760,
     };
     const fail = (text: string) => { if (i.state === "waiting") { i.state = "failed"; settle({ result: "failed", text }); } };
     const timer = setTimeout(() => fail("The application did not respond"), this.wait);
@@ -148,14 +151,14 @@ export class Interactions {
   #answerable(i: Interaction, t: number) {
     if (i.type === 4 || t === 8) return i.type === 4 && t === 8;
     if (t === 6 || t === 7) return !!i.source_id;
-    return t === 4 || t === 5 || t === 12 || t === 9 && i.type !== 5;
+    return t === 4 || t === 5 || t === 10 || t === 12 || t === 9 && i.type !== 5;
   }
   callback(id: ID, token: string, body: Any, uploads: Upload[] = []): Any {
     const i = this.#byToken.get(token), w = this.world, t = Number(body.type), data: Any = body.data ?? {};
     if (!i || i.id !== id || i.state === "failed") throw new ApiError(404, 10062, "Unknown interaction");
     if (i.state === "answered") throw new ApiError(400, 40060, "Interaction has already been acknowledged.");
     if (!this.#answerable(i, t)) throw invalidForm("type", "INTERACTION_TYPE_INVALID", "This callback type cannot answer this interaction.");
-    let message: Message | undefined, result: Omit<Result, "id">;
+    let message: Message | undefined, activity: Activity | undefined, result: Omit<Result, "id">;
     if (t === 4 || t === 5) {
       const flags = Number(data.flags) || 0;
       message = this.#send(i, t === 5 ? { flags: flags & EPHEMERAL } : data, uploads, {
@@ -176,12 +179,17 @@ export class Interactions {
       i.modal = { custom_id: data.custom_id, title: data.title, components: checkComponents(data.components ?? null, "form") };
       if (!i.modal.components.length) throw invalidForm("data.components", "BASE_TYPE_REQUIRED", "This field is required");
       result = { result: "modal", modal: i.modal };
-    } else result = { result: "launch" };
+    } else if (t === 10) result = { result: "premium" };
+    else {
+      activity = launch(w, i.app_id, i.channel_id, i.user_id);
+      result = { result: "launch", activity };
+    }
     i.state = "answered";
     i.original_id = message?.id;
     i.settle(result);
     return {
-      interaction: { id: i.id, type: i.type, ...(message ? { response_message_id: message.id, response_message_loading: t === 5, response_message_ephemeral: !!message.ephemeral_to } : {}) },
+      interaction: { id: i.id, type: i.type, ...(message ? { response_message_id: message.id, response_message_loading: t === 5, response_message_ephemeral: !!message.ephemeral_to } : {}), ...(activity ? { activity_instance_id: activity.instance_id } : {}) },
+      ...(activity ? { resource: { type: t, activity_instance: { id: activity.instance_id } } } : {}),
       ...(message && t !== 6 && t !== 5 ? { resource: { type: t, message: wire.message(w, message, i.app_id) } } : {}),
     };
   }
