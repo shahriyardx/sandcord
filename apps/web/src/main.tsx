@@ -1,6 +1,8 @@
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
+import { Admin } from "./admin.tsx";
 import { connectLive } from "./api.ts";
+import { Developers } from "./developers.tsx";
 import { Discord } from "./discord.tsx";
 import "./style.css";
 import { Overlays } from "./ui.tsx";
@@ -12,7 +14,7 @@ function App() {
     addEventListener("contextmenu", stop);
     return () => removeEventListener("contextmenu", stop);
   }, []);
-  return <><Discord /><Overlays /></>;
+  return <>{location.pathname === "/admin" ? <Admin /> : location.pathname === "/developers" ? <Developers /> : <Discord />}<Overlays /></>;
 }
 connectLive();
 createRoot(document.getElementById("root")!).render(<StrictMode><App /></StrictMode>);

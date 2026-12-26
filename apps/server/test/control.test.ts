@@ -38,10 +38,14 @@ test("other websites cannot use the control API", async () => {
   expect((await post("/reset", {}, { origin: s.url })).status).toBe(200);
 });
 
-test("the admin page opens with no login", async () => {
-  const r = await fetch(`${s.url}/admin`);
-  expect(r.status).toBe(200);
-  expect(await r.text()).toContain("Member joins");
+test("all three pages open with no login, and other sites cannot put them in a frame", async () => {
+  for (const path of ["/", "/admin", "/developers"]) {
+    const r = await fetch(s.url + path);
+    expect(r.status).toBe(200);
+    expect(await r.text()).toContain('<script type="module" crossorigin src="/assets/app.js">');
+    expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
+  }
+  expect((await fetch(`${s.url}/assets/app.js`)).status).toBe(200);
 });
 
 test("other websites cannot use the bot API or the bot socket", async () => {
