@@ -22,7 +22,7 @@ export const ADMIN: Page[] = [
 ];
 export const DEVELOPER: Page[] = [
   { id: "bots", name: "Bots", icon: Bot, about: "Your bots, their settings and their tokens." },
-  { id: "connect", name: "Connect a bot", icon: Cable, about: "Point your bot to sandcord with two lines." },
+  { id: "connect", name: "Connect a bot", icon: Cable, about: "Point your bot to sandcord with one setting." },
   { id: "api", name: "API log", icon: ScrollText, about: "The calls that your bots make, with request and answer." },
 ];
 

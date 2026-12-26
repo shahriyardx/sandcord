@@ -25,46 +25,60 @@ Other ways to start:
 
 ## Connect a bot
 
-First, install the helper one time in the folder of your bot. The helpers are not
-on PyPI or npm yet, so use the path of your sandcord folder:
+hikari and discord.js can use another address by themselves. This is the best
+way for most bots: there is nothing to install.
 
-    uv add --editable /path/to/sandcord/packages/sandcord-python
-    pip install -e /path/to/sandcord/packages/sandcord-python
-    npm install /path/to/sandcord/packages/sandcord-js
-    bun add /path/to/sandcord/packages/sandcord-js
+hikari:
 
-Then add two lines before the code that creates the bot. Run the bot as usual.
+    bot = hikari.GatewayBot(token, rest_url="http://127.0.0.1:4500/api/v10")
 
-Python (discord.py, py-cord, disnake, nextcord, hikari):
-
-    import sandcord
-    sandcord.connect()
-
-JavaScript (discord.js):
-
-    import { connect } from "sandcord";
-    connect();
-
-discord.js can also do it with no helper, because it has an option for the address:
+discord.js:
 
     const client = new Client({
       intents: [/* your intents */],
       rest: { api: "http://127.0.0.1:4500/api", cdn: "http://127.0.0.1:4500/cdn" },
     });
 
-Voice does not work this way, and nothing blocks real Discord. A second file that
-sends your commands with `new REST()` needs the same address:
-`new REST({ api: "http://127.0.0.1:4500/api" })`.
+A second file that sends your commands with `new REST()` needs the address too:
+`new REST({ api: "http://127.0.0.1:4500/api" })`. Without it, that file talks to
+real Discord. Remove the setting to go back to real Discord.
 
-hikari has an option too (discord.py has none):
+### The helper
 
-    bot = hikari.GatewayBot(token, rest_url="http://127.0.0.1:4500/api/v10")
+discord.py, py-cord, disnake and nextcord have no such option. They need the
+helper. The other two need it for some things:
 
-Here too, nothing blocks real Discord. hikari has no option for the address of
-pictures, so they do not load. Use the helper if your bot reads pictures.
+| Library | Use the helper if |
+|---|---|
+| discord.py and its forks | always |
+| hikari | your bot reads pictures of people |
+| discord.js | your bot uses voice channels |
+
+The helper also blocks real Discord, so a mistake cannot reach it.
+
+Install it one time in the folder of your bot. The helpers are not on PyPI or npm
+yet, so use the path of your sandcord folder:
+
+    uv add --editable /path/to/sandcord/packages/sandcord-python
+    pip install -e /path/to/sandcord/packages/sandcord-python
+    npm install /path/to/sandcord/packages/sandcord-js
+    bun add /path/to/sandcord/packages/sandcord-js
+
+Then add two lines before the code that creates the bot.
+
+Python:
+
+    import sandcord
+    sandcord.connect()
+
+JavaScript:
+
+    import { connect } from "sandcord";
+    connect();
+
+Run the bot as usual. Set `SANDCORD=off` to use real Discord.
 
 Your bot can keep its token. Sandcord reads the bot's ID from it and does not store it.
-Set `SANDCORD=off` to use real Discord.
 
 Other languages: set the API address to `http://127.0.0.1:4500/api/v10` in your
 bot. Nothing stops such a bot from using real Discord if you set it wrong.
