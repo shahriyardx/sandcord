@@ -73,6 +73,10 @@ test("messages, react, roles, bans and names", async () => {
   expect((await run("send", "general", "x", "--as", "Al")).err).toContain("50013");
   expect((await run("ban", "alice", "--as", "bob")).err).toContain("50013");
 });
+test("a message that the bot deletes is in the report", async () => {
+  const r = await ask("send", "#general", "!gone", "--as", "bob", "--wait");
+  expect(r.actions).toMatchObject([{ method: "DELETE", path: expect.stringContaining(r.sent), status: 204 }]);
+});
 test("a private message reaches a bot", async () => {
   expect(said(await ask("send", "@bot-1111", "!ping", "--as", "bob", "--wait"))).toEqual(["pong"]);
 });

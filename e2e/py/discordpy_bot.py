@@ -162,6 +162,8 @@ async def on_message(message):
             await line.disconnect()
         except Exception:
             await message.channel.send(f"sound failed: {traceback.format_exc()[-1800:]}")
+    if message.content == "!gone":
+        await message.delete()
     if message.content == "!ping":
         await message.reply("pong")
     if message.content == "!card":

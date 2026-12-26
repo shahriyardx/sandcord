@@ -251,12 +251,17 @@ export const redact = (msg: any, appId: ID, hasContentIntent: boolean, isDm = fa
 
 export const auditEntry = ({ guild_id: _, ...e }: AuditEntry) => e;
 
+/** Each privileged intent and its flag. "Limited" is the flag for apps in fewer than 100 servers. */
+const INTENT_FLAGS = [[1 << 8, 1 << 13], [1 << 1, 1 << 15], [1 << 15, 1 << 19]] as const;
+export const intentsOf = (flags: number) => INTENT_FLAGS.reduce((sum, [intent, flag]) => sum | (flags & (flag | (flag >> 1)) ? intent : 0), 0);
+
 export const application = (w: World, a: App) => {
+  const flags = INTENT_FLAGS.reduce((sum, [intent, flag]) => sum | (a.privileged_intents & intent ? flag : 0), 0);
   const u = w.users.get(a.id)!;
   const owner = w.ownerOf(a);
   return {
     id: a.id, name: u.username, icon: u.avatar, description: a.description ?? "", summary: "", type: null,
-    bot_public: true, bot_require_code_grant: false, verify_key: w.appKey(a).public_key, flags: 0, flags_new: "0", eligible_oauth2_scopes: ["bot", "applications.commands"], owner: user(owner), team: null, bot: user(u),
+    bot_public: true, bot_require_code_grant: false, verify_key: w.appKey(a).public_key, flags, flags_new: String(flags), eligible_oauth2_scopes: ["bot", "applications.commands"], owner: user(owner), team: null, bot: user(u),
     max_participants: null, redirect_uris: a.redirect_uris ?? [], interactions_endpoint_url: a.interactions_endpoint_url ?? null, event_webhooks_url: a.event_webhooks_url ?? null, event_webhooks_status: a.event_webhooks_status ?? 1, event_webhooks_types: a.event_webhooks_types ?? [], role_connections_verification_url: a.role_connections_verification_url ?? null,
     approximate_guild_count: w.guildsOf(a.id).length, approximate_user_install_count: 0, approximate_user_authorization_count: 0,
     explicit_content_filter: 0, integration_types_config: { "0": {} }, ...a.about,

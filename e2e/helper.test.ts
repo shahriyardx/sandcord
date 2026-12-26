@@ -19,3 +19,24 @@ for (const [runtime, exe] of [["Node", "node"], ["Bun", process.execPath]] as co
     } finally { await s.stop(); rmSync(elsewhere, { recursive: true }); }
   }, 30_000);
 }
+
+test("Python: a bot with voice code of its own reaches the voice server", async () => {
+  // The library is loaded before connect() in one case and after it in the other.
+  const code = (first: boolean) => `
+import asyncio, os
+${first ? "import aiohttp" : ""}
+import sandcord; sandcord.connect()
+import aiohttp
+async def main():
+    async with aiohttp.ClientSession() as http, http.ws_connect(os.environ["SANDCORD_URL"].replace("http", "wss") + "/voice/?v=8") as ws:
+        print((await ws.receive_json())["op"])
+asyncio.run(main())`;
+  const s = setup();
+  try {
+    for (const first of [true, false]) {
+      const p = Bun.spawn([join(import.meta.dir, "py/.venv/bin/python"), "-c", code(first)], { env: { ...process.env, SANDCORD_URL: s.url, PYTHONPATH: join(import.meta.dir, "../packages/pypi/src") }, stdout: "pipe", stderr: "pipe" });
+      const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
+      expect(out.trim() || err).toBe("8");
+    }
+  } finally { await s.stop(); }
+}, 20_000);

@@ -78,6 +78,19 @@ def _aiohttp(module, url: str) -> None:
     module.TCPConnector._resolve_host = resolve
 
 
+def _aiohttp_client(module, server: str) -> None:
+    # Voice always uses wss://, and sandcord has no encryption. All libraries open it here, and so do bots with voice code of their own.
+    if not server.startswith("http://"):
+        return
+    voice, real = f"wss://{server.split('/')[2]}/", module.ClientSession.ws_connect
+
+    def ws_connect(self, url, **kwargs):  # hikari gives the address by name.
+        text = str(url)
+        return real(self, "ws" + text[3:] if text.startswith(voice) else url, **kwargs)
+
+    module.ClientSession.ws_connect = ws_connect
+
+
 def _hikari(module, url: str) -> None:
     module.BASE_URL = url
     module.REST_API_URL = f"{url}/api/v{module.VERSION}"
@@ -95,17 +108,6 @@ def _discord_http(module, url: str) -> None:
     for name in ("_set_api_version", "_workaround_set_api_version"):
         if hasattr(module, name):
             setattr(module, name, _keep_address(getattr(module, name), route, url))
-
-    # Voice always uses wss://, and sandcord has no encryption.
-    voice = url.split("/")[2] if url.startswith("http://") else None
-    real_connect = module.HTTPClient.ws_connect
-
-    async def ws_connect(self, address, **kwargs):
-        if voice and address.startswith(f"wss://{voice}/voice"):
-            address = "ws" + address[3:]
-        return await real_connect(self, address, **kwargs)
-
-    module.HTTPClient.ws_connect = ws_connect
 
 
 def _keep_address(real, route, url: str):
@@ -129,6 +131,7 @@ def _discord_asset(module, url: str) -> None:
 
 _PATCHES = {
     "aiohttp.connector": _aiohttp,
+    "aiohttp.client": _aiohttp_client,
     "hikari.urls": _hikari,
     # py-cord also has the name "discord".
     **{

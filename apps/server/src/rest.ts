@@ -229,6 +229,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     if (custom_install_url !== undefined) app.about = { ...app.about, custom_install_url: custom_install_url ? checkRedirect(custom_install_url) : null };
     if (install_params !== undefined) app.about = { ...app.about, install_params: install_params && { scopes: list(object(install_params).scopes).map(String), permissions: String(object(install_params).permissions ?? "0") } };
     if (icon !== undefined) world.editUser(app.id, { avatar: icon });
+    if (events.flags !== undefined) app.privileged_intents = wire.intentsOf(Number(events.flags));
     if (events.event_webhooks_types !== undefined) {
       const types = list(events.event_webhooks_types).map(String), odd = types.find((t) => !WEBHOOK_EVENTS.includes(t));
       if (odd !== undefined) throw invalidForm("event_webhooks_types", "BASE_TYPE_CHOICES", `Unknown event "${odd}".`);

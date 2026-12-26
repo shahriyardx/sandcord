@@ -140,7 +140,7 @@ export async function command(name: string, words: string[], flags: Any, print: 
       await sleep(80);
     } else ok = true;
     if (messages.length) await load();
-    const list = messages.map(short), acts = done.filter((e) => !/^\/interactions\/|\/messages(\/\d+|\/@original)?$|^\/webhooks\//.test(e.path) || e.status >= 400).map((e) => ({ bot: state.users.find((u: Any) => u.id === e.app_id)?.username, method: e.method, path: e.path, status: e.status, ...(e.status >= 400 ? { error: e.response?.message } : {}) }));
+    const list = messages.map(short), acts = done.filter((e) => !/^\/interactions\/|\/messages(\/\d+|\/@original)?$|^\/webhooks\//.test(e.path) || e.method === "DELETE" || e.status >= 400).map((e) => ({ bot: state.users.find((u: Any) => u.id === e.app_id)?.username, method: e.method, path: e.path, status: e.status, ...(e.status >= 400 ? { error: e.response?.message } : {}) }));
     const { answer: _, ...rest } = r;
     show({ ok, ...rest, messages: list, actions: acts }, [text, ...list.map(lines), ...acts.map((a) => `${a.bot} did: ${a.method} ${named(a.path)} ${a.status}${a.error ? ` ${a.error}` : ""}`), ...(ok ? [] : [flags.expect !== undefined ? `The bot did not write "${flags.expect}" in ${seconds} ${seconds === 1 ? "second" : "seconds"}.` : `The bot did nothing in ${seconds} ${seconds === 1 ? "second" : "seconds"}.`])]);
     return ok ? 0 : 2;

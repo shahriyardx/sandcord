@@ -278,3 +278,14 @@ test("the view shows only what the person can see", async () => {
   expect(await view(bob)).not.toContain(secret.id);
   expect(await view(s.userId("you"))).toContain(secret.id);
 });
+
+test("the flags of an app say which privileged intents are on", async () => {
+  // Presence, members and message content, each as "limited": the app is in fewer than 100 servers.
+  const flags = async () => (await s.api("GET", "/applications/@me")).body.flags;
+  expect(await flags()).toBe((1 << 13) | (1 << 15) | (1 << 19));
+  const off = await s.api("PATCH", "/applications/@me", { flags: 1 << 19 });
+  expect(off.body).toMatchObject({ flags: 1 << 19, flags_new: String(1 << 19) });
+  expect(s.world.apps.get(BOT)!.privileged_intents).toBe(1 << 15);
+  await s.api("PATCH", "/applications/@me", { flags: (1 << 13) | (1 << 15) | (1 << 19) });
+  expect(await flags()).toBe((1 << 13) | (1 << 15) | (1 << 19));
+});
