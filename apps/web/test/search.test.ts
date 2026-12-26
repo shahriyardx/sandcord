@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 (globalThis as any).localStorage ??= { getItem: () => null, setItem() {} };
-(globalThis as any).location ??= new URL("http://localhost:4500/");
+(globalThis as any).location ??= new URL("http://localhost:4500/admin") /* Not the Discord page: other tests in this process would then need a browser history. */;
 const { searchQuery } = await import("../src/chat.tsx");
 const { INVITE } = await import("../src/extras.tsx");
 
