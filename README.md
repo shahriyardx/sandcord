@@ -45,6 +45,17 @@ JavaScript (discord.js):
     import { connect } from "fakecord";
     connect();
 
+discord.js can also do it with no helper, because it has an option for the address:
+
+    const client = new Client({
+      intents: [/* your intents */],
+      rest: { api: "http://127.0.0.1:4500/api", cdn: "http://127.0.0.1:4500/cdn" },
+    });
+
+Voice does not work this way, and nothing blocks real Discord. A second file that
+sends your commands with `new REST()` needs the same address:
+`new REST({ api: "http://127.0.0.1:4500/api" })`.
+
 Your bot can keep its token. Fakecord reads the bot's ID from it and does not store it.
 Set `FAKECORD=off` to use real Discord.
 

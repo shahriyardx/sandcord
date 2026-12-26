@@ -1,0 +1,22 @@
+// discord.js can use another address by itself. The guide says so, so it must work.
+import { expect, test } from "bun:test";
+import { join } from "node:path";
+import { startServer } from "@fakecord/server/src/server.ts";
+import { BOT, TOKEN } from "@fakecord/server/test/helpers.ts";
+
+for (const password of ["", "pass word"]) {
+  test(`discord.js with only its own address option${password && ", with a password"}`, async () => {
+    const s = startServer({ port: 0, password }), g = s.world.guilds.values().next().value!, bob = [...s.world.users.values()].find((u) => u.username === "bob")!.id;
+    s.world.ensureApp(BOT);
+    const bot = Bun.spawn(["node", join(import.meta.dir, "js/plain_bot.mjs")], { env: { ...process.env, TOKEN, FAKECORD_URL: `${s.url}${password && `/${encodeURIComponent(password)}`}` }, stdout: "ignore", stderr: "pipe" });
+    try {
+      for (let i = 0; i < 200 && !s.log.entries.some((e) => e.kind === "gateway" && e.text === "logged in" || e.kind === "event" && e.t === "GUILD_CREATE"); i++) await Bun.sleep(50);
+      await Bun.sleep(300);
+      s.world.createMessage(bob, g.system_channel_id!, { content: "!ping" });
+      let answer: string | undefined;
+      for (let i = 0; i < 100 && !answer; i++) { await Bun.sleep(50); answer = [...s.world.messages.values()].find((m) => m.author_id === BOT && m.content.startsWith("pong"))?.content; }
+      if (!answer) { bot.kill(); throw new Error(await new Response(bot.stderr).text()); }
+      expect(answer).toBe("pong 200");
+    } finally { bot.kill(); await bot.exited; await s.stop(); }
+  }, 30_000);
+}
