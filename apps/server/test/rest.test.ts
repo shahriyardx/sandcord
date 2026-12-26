@@ -21,7 +21,7 @@ test("a bad token gives 401", async () => {
 test("an unknown route says that it is not supported", async () => {
   const r = await s.api("GET", "/guilds/1/no-such-thing");
   expect(r.status).toBe(404);
-  expect(r.body.message).toBe("fakecord: GET /guilds/1/no-such-thing is not supported yet");
+  expect(r.body.message).toBe("sandcord: GET /guilds/1/no-such-thing is not supported yet");
 });
 
 test("send, read, edit and delete a message", async () => {

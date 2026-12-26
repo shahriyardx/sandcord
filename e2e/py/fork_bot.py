@@ -2,9 +2,9 @@
 import importlib
 import os
 
-import fakecord
+import sandcord
 
-fakecord.connect()
+sandcord.connect()
 lib = importlib.import_module(os.environ["LIB"])
 commands = importlib.import_module(os.environ["LIB"] + ".ext.commands")
 bot = commands.Bot(command_prefix="!", intents=lib.Intents.all())

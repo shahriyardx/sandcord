@@ -72,7 +72,7 @@ export function buy(w: World, b: Fields) {
 export function changeSubscription(w: World, id: ID, action: unknown, now = Date.now()): Subscription {
   const s = w.subscriptions.get(id), e = s && w.entitlements.get(s.entitlement_id);
   if (!s || !e) throw unknown("Subscription", 10085);
-  if (s.status === 1) throw new ApiError(400, 0, "fakecord: this subscription has ended");
+  if (s.status === 1) throw new ApiError(400, 0, "sandcord: this subscription has ended");
   const to = (x: Partial<Subscription>) => { const n = { ...s, ...x }; saveSub(w, n, "UPDATE"); return n; };
   if (action === "cancel") return to({ status: 2, canceled_at: iso(now) });
   if (action === "resume") return to({ status: 0, canceled_at: null });

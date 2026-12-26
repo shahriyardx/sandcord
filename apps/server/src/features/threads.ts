@@ -231,6 +231,6 @@ export function threads(r: Router, { world: w, me, self, guildOf, target, show }
     removeMember(w, t, user);
     return none();
   });
-  // Nobody can add people to a direct message here, because fakecord has no group messages.
+  // Nobody can add people to a direct message here, because sandcord has no group messages.
   for (const add of [r.put, r.delete]) add("/channels/:channel/recipients/:user", (c) => { w.channel(me(c), c.req.param("channel")); throw new ApiError(400, 50024, "Cannot execute action on this channel type"); });
 }

@@ -16,13 +16,13 @@ export const ADMIN: Page[] = [
   { id: "overview", name: "Overview", icon: Gauge, about: "What happens in your fake Discord right now." },
   { id: "simulate", name: "Simulate", icon: Zap, about: "Make things happen, and see how your bot reacts." },
   { id: "log", name: "Live log", icon: Activity, about: "Every event and every API call, as it happens." },
-  { id: "servers", name: "Servers", icon: Server, about: "All servers in this fakecord." },
+  { id: "servers", name: "Servers", icon: Server, about: "All servers in this sandcord." },
   { id: "people", name: "People", icon: UsersRound, about: "All people and bots." },
-  { id: "settings", name: "Settings", icon: SlidersHorizontal, about: "How fakecord behaves." },
+  { id: "settings", name: "Settings", icon: SlidersHorizontal, about: "How sandcord behaves." },
 ];
 export const DEVELOPER: Page[] = [
   { id: "bots", name: "Bots", icon: Bot, about: "Your bots, their settings and their tokens." },
-  { id: "connect", name: "Connect a bot", icon: Cable, about: "Point your bot to fakecord with two lines." },
+  { id: "connect", name: "Connect a bot", icon: Cable, about: "Point your bot to sandcord with two lines." },
   { id: "api", name: "API log", icon: ScrollText, about: "The calls that your bots make, with request and answer." },
 ];
 
@@ -34,7 +34,7 @@ export function useRoute(first: string): [page: string, item: string | undefined
   return [page!, item, (to) => { location.hash = to; }];
 }
 
-export const Mark = ({ size = 28 }: { size?: number }) => <svg className="shrink-0" width={size} height={size} viewBox="0 0 32 32" aria-hidden><rect width="32" height="32" rx="9" fill="#5865f2" /><path d="M10 24V9h12M10 16h9" stroke="#fff" strokeWidth="3.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+export const Mark = ({ size = 28 }: { size?: number }) => <svg className="shrink-0" width={size} height={size} viewBox="0 0 32 32" aria-hidden><rect width="32" height="32" rx="9" fill="#5865f2" /><path d="M21.4 11.4C20.3 9.8 18.4 9 16.1 9c-3 0-5.1 1.4-5.1 3.6 0 4.9 10.8 2 10.8 6.9 0 2.2-2.3 3.6-5.5 3.6-2.6 0-4.7-.9-5.9-2.6" stroke="#fff" strokeWidth="3.4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>;
 const Group = ({ title, base, pages, here }: { title: string; base: string; pages: Page[]; here: string }) => (
   <div className="mt-5 first:mt-0 max-md:mt-0 max-md:flex"><h2 className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-muted-foreground uppercase max-md:hidden">{title}</h2>
     {pages.map(({ id, name, icon: Icon }) => { const on = here === `${base}#${id}`; return <a key={id} href={`${base}#${id}`} aria-current={on ? "page" : undefined} className={cn("my-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium whitespace-nowrap text-muted-foreground no-underline hover:bg-muted hover:text-foreground hover:no-underline", on && "bg-accent text-accent-foreground hover:bg-accent")}><Icon className={cn("size-4", on && "text-primary")} />{name}</a>; })}</div>
@@ -42,11 +42,11 @@ const Group = ({ title, base, pages, here }: { title: string; base: string; page
 
 export function Shell({ base, page, title, trail, actions, children }: { base: "/admin" | "/developers"; page: Page; title?: ReactNode; /** The name of the thing that is open. */ trail?: string; actions?: ReactNode; children: ReactNode }) {
   const { server, connected } = useStore(), online = server?.bots.filter((b) => b.online).length ?? 0;
-  useEffect(() => { document.title = `${trail ?? page.name} · fakecord`; }, [trail, page]);
+  useEffect(() => { document.title = `${trail ?? page.name} · sandcord`; }, [trail, page]);
   return (
     <div className="grid h-full grid-cols-[248px_minmax(0,1fr)] max-md:grid-cols-1 max-md:grid-rows-[auto_minmax(0,1fr)]">
       <nav aria-label="Console" className="flex min-h-0 flex-col border-r border-border bg-[var(--side)] max-md:flex-row max-md:overflow-x-auto max-md:border-r-0 max-md:border-b">
-        <a href="/" className="flex h-14 shrink-0 items-center gap-2.5 px-4 text-foreground no-underline hover:no-underline"><Mark /><span className="leading-tight max-md:hidden"><b className="block text-[15px] font-semibold text-white">fakecord</b><small className="text-xs text-muted-foreground">Console</small></span></a>
+        <a href="/" className="flex h-14 shrink-0 items-center gap-2.5 px-4 text-foreground no-underline hover:no-underline"><Mark /><span className="leading-tight max-md:hidden"><b className="block text-[15px] font-semibold text-white">sandcord</b><small className="text-xs text-muted-foreground">Console</small></span></a>
         <div className="min-h-0 flex-1 overflow-y-auto p-3 max-md:flex max-md:items-center max-md:p-1.5"><Group title="Administration" base="/admin" pages={ADMIN} here={`${base}#${page.id}`} /><Group title="Development" base="/developers" pages={DEVELOPER} here={`${base}#${page.id}`} /></div>
         <div className="border-t border-border p-3 max-md:hidden">
           <div className="flex items-center gap-2.5 rounded-lg px-3 py-2 text-[13px]"><span className={cn("size-2 rounded-full", connected ? "bg-[#45a366]" : "bg-destructive")} /><span className="flex-1 text-muted-foreground">{connected ? "Running" : "No connection"}</span><code className="bg-transparent p-0 text-xs text-muted-foreground">{location.host}</code></div>

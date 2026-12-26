@@ -31,7 +31,7 @@ const isLoopback = (h: string) => ["localhost", "127.0.0.1", "[::1]", "::1"].inc
 
 export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory:", password = "", container = false }: Options = {}) {
   if (!isLoopback(host) && !password && !container)
-    throw new Error("Set FAKECORD_PASSWORD before you open fakecord to other computers.");
+    throw new Error("Set SANDCORD_PASSWORD before you open sandcord to other computers.");
 
   const db = openDb(dbPath);
   const world = new World(db), log = new Log(), limits = new Limits();
@@ -85,15 +85,15 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     return saved(world.apps.get(form.client_id ?? ""), from) && (!!end[1] || form.grant_type === "authorization_code" || form.grant_type === "refresh_token");
   };
   const refuseWebsite = async (req: Request, url: URL): Promise<Response | null> => {
-    if (!password && !isLoopback(url.hostname)) return json({ message: "Open fakecord on localhost.", code: 0 }, 403);
+    if (!password && !isLoopback(url.hostname)) return json({ message: "Open sandcord on localhost.", code: 0 }, 403);
     const from = req.headers.get("origin");
     if (from && from !== url.origin && !(await mayLogIn(req, cut(url.pathname).path, from))) return json({ message: "Requests from other websites are blocked.", code: 0 }, 403);
     return null;
   };
-  const pagePassword = `Basic ${Buffer.from(`fakecord:${password}`).toString("base64")}`;
+  const pagePassword = `Basic ${Buffer.from(`sandcord:${password}`).toString("base64")}`;
   const refuseGuest = (req: Request): Response | null => {
     if (password && !same(req.headers.get("authorization") ?? "", pagePassword))
-      return new Response("Password needed. The user name is fakecord.", { status: 401, headers: { "www-authenticate": 'Basic realm="fakecord"' } });
+      return new Response("Password needed. The user name is sandcord.", { status: 401, headers: { "www-authenticate": 'Basic realm="sandcord"' } });
     return null;
   };
 
@@ -109,10 +109,10 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
       // Many apps open the login page at this address.
       if (/^\/api(\/v\d+)?\/oauth2\/authorize$/.test(path) && req.method === "GET") path = "/oauth2/authorize";
       const isBot = path.startsWith("/api/") || path.startsWith("/.well-known/") || path === "/gateway" || path === "/gateway/";
-      if (isBot && password && !prefix) return json({ message: "fakecord: put the password in the address, as http://host:port/PASSWORD", code: 0 }, 401);
+      if (isBot && password && !prefix) return json({ message: "sandcord: put the password in the address, as http://host:port/PASSWORD", code: 0 }, 401);
       const gatewayUrl = `ws://${url.host}${prefix}/gateway`;
       if (path === "/gateway" || path === "/gateway/") {
-        if (url.searchParams.get("encoding") === "etf") return new Response("fakecord supports encoding=json only", { status: 400 });
+        if (url.searchParams.get("encoding") === "etf") return new Response("sandcord supports encoding=json only", { status: 400 });
         const compress = url.searchParams.get("compress");
         return srv.upgrade(req, { data: { kind: "gateway", compress, url: gatewayUrl } }) ? undefined : new Response("WebSocket needed", { status: 426 });
       }
@@ -132,13 +132,13 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
         return r;
       }
       if (path === "/.well-known/oauth-authorization-server" || path === "/.well-known/openid-configuration") return json(metadata(`${url.origin}${prefix}`));
-      if (path === "/fakecord/health") return json({ fakecord: true });
+      if (path === "/sandcord/health") return json({ sandcord: true });
       const guest = refuseGuest(req);
       if (guest) return guest;
-      if (path === "/fakecord/live") return srv.upgrade(req, { data: { kind: "live" } }) ? undefined : new Response("WebSocket needed", { status: 426 });
-      const as = /^\/fakecord\/as\/([^/]+)(\/.*)$/.exec(path);
+      if (path === "/sandcord/live") return srv.upgrade(req, { data: { kind: "live" } }) ? undefined : new Response("WebSocket needed", { status: 426 });
+      const as = /^\/sandcord\/as\/([^/]+)(\/.*)$/.exec(path);
       if (as) return rest.fetch(new Request(new URL(`/api/v10${as[2]}${url.search}`, url.origin), req), { gatewayUrl, as: as[1] });
-      if (path.startsWith("/fakecord/")) return control.fetch(req);
+      if (path.startsWith("/sandcord/")) return control.fetch(req);
       const page = pages(path);
       if (page) return page;
       return new Response("Not found", { status: 404 });

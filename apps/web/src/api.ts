@@ -26,32 +26,32 @@ export function as(method: string, path: string, body?: unknown, opts: { files?:
     init.body = form;
   } else if (body !== undefined) init = { method, body: JSON.stringify(body), headers: { "content-type": "application/json" } };
   if (opts.reason) init.headers = { ...init.headers, "x-audit-log-reason": encodeURIComponent(opts.reason) };
-  const p = call(`/fakecord/as/${who}${path}`, init);
+  const p = call(`/sandcord/as/${who}${path}`, init);
   return opts.quiet ? p : p.catch(failed);
 }
 /** Uses Discord's own API as a bot. */
-export const asBot = (id: string, method: string, path: string, body?: unknown): Promise<any> => call(`/fakecord/as/${id}${path}`, { method, ...(body ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}) }).catch(failed);
-/** Uses fakecord's own API, for things that Discord does not have. */
+export const asBot = (id: string, method: string, path: string, body?: unknown): Promise<any> => call(`/sandcord/as/${id}${path}`, { method, ...(body ? { body: JSON.stringify(body), headers: { "content-type": "application/json" } } : {}) }).catch(failed);
+/** Uses sandcord's own API, for things that Discord does not have. */
 export const control = async (path: string, body: object = {}) => {
-  const r = await call(`/fakecord/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }).catch(failed);
+  const r = await call(`/sandcord/${path}`, { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } }).catch(failed);
   await refresh();
   return r;
 };
 /** Uses a command, a button, a menu or a form. It ends when the bot has answered. */
-export const interact = (body: object): Promise<any> => call("/fakecord/interaction", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+export const interact = (body: object): Promise<any> => call("/sandcord/interaction", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
 export async function loadCommands(): Promise<void> {
   const { me, channelId } = get();
-  const commands = me && channelId ? await call(`/fakecord/commands/${channelId}?user=${me}`).catch(() => []) : [];
+  const commands = me && channelId ? await call(`/sandcord/commands/${channelId}?user=${me}`).catch(() => []) : [];
   if (get().me === me && get().channelId === channelId) set({ commands });
 }
-export const read = (path: string) => call(`/fakecord/${path}`);
+export const read = (path: string) => call(`/sandcord/${path}`);
 
 // ---- Keeping the page up to date ----
 export async function refresh(): Promise<void> {
-  const was = get().me, server: Server = await call("/fakecord/state");
+  const was = get().me, server: Server = await call("/sandcord/state");
   let me = was;
   if (!me || !server.users.some((u) => u.id === me && !u.bot)) me = (server.users.find((u) => u.id === server.guilds[0]?.owner_id) ?? server.users.find((u) => !u.bot))!.id;
-  const view: View = await call(`/fakecord/view/${me}`);
+  const view: View = await call(`/sandcord/view/${me}`);
   const s = get();
   if (s.me !== was) return; // The person changed while we loaded.
   const guildId = s.guildId === "home" || view.guilds.some((g) => g.id === s.guildId) ? s.guildId : view.guilds[0]?.id ?? "home";
@@ -144,7 +144,7 @@ export function useLoad<T = any>(path: string | null, on?: RegExp, fallback: T |
 let line: WebSocket | null = null;
 export const sendLive = (message: object) => { if (line?.readyState === WebSocket.OPEN) line.send(JSON.stringify(message)); };
 export function connectLive(): void {
-  const ws = line = new WebSocket(`${location.origin.replace(/^http/, "ws")}/fakecord/live`);
+  const ws = line = new WebSocket(`${location.origin.replace(/^http/, "ws")}/sandcord/live`);
   ws.onopen = () => {
     const back = get().view !== null;
     set({ connected: true });

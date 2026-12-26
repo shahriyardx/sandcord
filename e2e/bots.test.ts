@@ -1,10 +1,10 @@
 // Real bots against the real server. Run "bun run setup" one time first.
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { flat } from "@fakecord/server/src/components.ts";
-import { buy, createSku } from "@fakecord/server/src/features/shop.ts";
-import { vote } from "@fakecord/server/src/features/polls.ts";
-import { BOT, setup, TOKEN } from "@fakecord/server/test/helpers.ts";
+import { flat } from "@sandcord/server/src/components.ts";
+import { buy, createSku } from "@sandcord/server/src/features/shop.ts";
+import { vote } from "@sandcord/server/src/features/polls.ts";
+import { BOT, setup, TOKEN } from "@sandcord/server/test/helpers.ts";
 
 const dir = import.meta.dir;
 const python = join(dir, "py/.venv/bin/python");
@@ -25,7 +25,7 @@ for (const [name, cmd] of Object.entries(bots)) {
     const s = setup();
     s.world.ensureApp(BOT);
     const newbie = s.world.createRole(s.guildId, "Newbie");
-    const bot = Bun.spawn(cmd, { env: { ...process.env, TOKEN, FAKECORD_URL: s.url }, stdout: "pipe", stderr: "pipe" });
+    const bot = Bun.spawn(cmd, { env: { ...process.env, TOKEN, SANDCORD_URL: s.url }, stdout: "pipe", stderr: "pipe" });
     const says = (text: string) => until(`${name} says "${text}"`, () => [...s.world.messages.values()].find((m) => m.author_id === BOT && m.content === text));
     const loggedIn = (text: string) => until(`${name} ${text}`, () => s.log.entries.some((e) => e.kind === "gateway" && e.text === text));
     try {
@@ -52,7 +52,7 @@ for (const [name, cmd] of Object.entries(bots)) {
       // Slash command, suggestion, button, menu, form, user command, new components.
       const alice = s.userId("alice"), bob = s.userId("bob"), known = s.world.apps.get(BOT)!.commands;
       const use = async (body: object) => {
-        const r = await fetch(`${s.url}/fakecord/interaction`, { method: "POST", body: JSON.stringify({ user_id: alice, channel_id: s.channelId, app_id: BOT, ...body }) }).then((x) => x.json()) as any;
+        const r = await fetch(`${s.url}/sandcord/interaction`, { method: "POST", body: JSON.stringify({ user_id: alice, channel_id: s.channelId, app_id: BOT, ...body }) }).then((x) => x.json()) as any;
         if (!r.result || r.result === "failed") throw new Error(`${JSON.stringify(body)} gave ${JSON.stringify(r)}`);
         return r;
       };

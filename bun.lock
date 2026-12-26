@@ -3,14 +3,14 @@
   "configVersion": 1,
   "workspaces": {
     "": {
-      "name": "fakecord-monorepo",
+      "name": "sandcord-monorepo",
       "devDependencies": {
         "@types/bun": "^1.5.0",
         "typescript": "^7.1.2",
       },
     },
     "apps/server": {
-      "name": "@fakecord/server",
+      "name": "@sandcord/server",
       "version": "0.1.0",
       "dependencies": {
         "@noble/ciphers": "^2.5.0",
@@ -22,7 +22,7 @@
       },
     },
     "apps/web": {
-      "name": "@fakecord/web",
+      "name": "@sandcord/web",
       "dependencies": {
         "@fontsource-variable/figtree": "^6.0.0",
         "@phosphor-icons/react": "^2.1.10",
@@ -42,7 +42,7 @@
         "tw-animate-css": "^1.5.0",
       },
       "devDependencies": {
-        "@fakecord/server": "workspace:*",
+        "@sandcord/server": "workspace:*",
         "@types/react": "^19.3.4",
         "@types/react-dom": "^19.3.0",
         "@vitejs/plugin-react": "^6.4.0",
@@ -50,17 +50,17 @@
       },
     },
     "e2e": {
-      "name": "@fakecord/e2e",
+      "name": "@sandcord/e2e",
       "dependencies": {
         "@discordjs/rest": "2.6.3",
         "@discordjs/voice": "0.19.2",
-        "@fakecord/server": "workspace:*",
+        "@sandcord/server": "workspace:*",
         "discord.js": "14.29.0",
-        "fakecord": "workspace:*",
+        "sandcord": "workspace:*",
       },
     },
-    "packages/fakecord-js": {
-      "name": "fakecord",
+    "packages/sandcord-js": {
+      "name": "sandcord",
       "version": "0.1.0",
     },
   },
@@ -146,12 +146,6 @@
     "@emnapi/runtime": ["@emnapi/runtime@1.11.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-Xz4Tpyki7XyrpbUK1jR1AhdAdaXyhhY4lZ3neLodmhpuWfy2PAQN5B46sAiU4liOXGLkHypn/qU+jvfWSCYYLA=="],
 
     "@emnapi/wasi-threads": ["@emnapi/wasi-threads@1.2.3", "", { "dependencies": { "tslib": "^2.4.0" } }, "sha512-ELEBe8PsLvvJ6QMr0zLt8ffvOHW/dc1m3CEzNMg7aJUv3bMaoDtw2TXyDAwkYBuroxxuHEwhRTLJSe5sya547g=="],
-
-    "@fakecord/e2e": ["@fakecord/e2e@workspace:e2e"],
-
-    "@fakecord/server": ["@fakecord/server@workspace:apps/server"],
-
-    "@fakecord/web": ["@fakecord/web@workspace:apps/web"],
 
     "@floating-ui/core": ["@floating-ui/core@1.8.1", "", { "dependencies": { "@floating-ui/utils": "^0.2.13" } }, "sha512-ICELHXRERaMRzWhB8/3NbOyS+2C/bCmb1xblaZnXoI8Uv5L1vRLtw7ZHKKWC3OXstsWfBxQQRYFWnJbE4pR1lA=="],
 
@@ -342,6 +336,12 @@
     "@rolldown/binding-win32-x64-msvc": ["@rolldown/binding-win32-x64-msvc@1.6.0", "", { "os": "win32", "cpu": "x64" }, "sha512-LQWydeQypYkdXkFeOVqhzvqajAsiVGaUdwOSa4lojwYv17SNCpelIPhLeTiZt3suqe8SEk1toilbAw77g3pRAw=="],
 
     "@rolldown/pluginutils": ["@rolldown/pluginutils@1.1.2", "", {}, "sha512-9r1cDtD0TxNBF9lVoW3Xj29xy+K+6581w4SN++wpqCDp+PG7i6hL1iU6H3pxy0ULkApALahn4s8uvN/AsKAIWA=="],
+
+    "@sandcord/e2e": ["@sandcord/e2e@workspace:e2e"],
+
+    "@sandcord/server": ["@sandcord/server@workspace:apps/server"],
+
+    "@sandcord/web": ["@sandcord/web@workspace:apps/web"],
 
     "@sapphire/async-queue": ["@sapphire/async-queue@1.5.5", "", {}, "sha512-cvGzxbba6sav2zZkH8GPf2oGk9yYoD5qrNWdu9fRehifgnFZJMV+nuy2nON2roRO4yQQ+v7MK/Pktl/HgfsUXg=="],
 
@@ -577,8 +577,6 @@
 
     "execa": ["execa@9.6.1", "", { "dependencies": { "@sindresorhus/merge-streams": "^4.0.0", "cross-spawn": "^7.0.6", "figures": "^6.1.0", "get-stream": "^9.0.0", "human-signals": "^8.0.1", "is-plain-obj": "^4.1.0", "is-stream": "^4.0.1", "npm-run-path": "^6.0.0", "pretty-ms": "^9.2.0", "signal-exit": "^4.1.0", "strip-final-newline": "^4.0.0", "yoctocolors": "^2.1.1" } }, "sha512-9Be3ZoN4LmYR90tUoVu2te2BsbzHfhJyfEiAVfz7N5/zv+jduIfLrV2xdQXOHbaD6KgpGdO9PRPM1Y4Q9QkPkA=="],
 
-    "fakecord": ["fakecord@workspace:packages/fakecord-js"],
-
     "fast-deep-equal": ["fast-deep-equal@3.1.3", "", {}, "sha512-f3qQ9oQy9j2AhBe/H9VC91wLmKBCCU/gDOnKNAYG5hswO7BLKj09Hc5HYNz9cGI++xlpDCIgDaitVs03ATR84Q=="],
 
     "fast-glob": ["fast-glob@3.3.3", "", { "dependencies": { "@nodelib/fs.stat": "^2.0.2", "@nodelib/fs.walk": "^1.2.3", "glob-parent": "^5.1.2", "merge2": "^1.3.0", "micromatch": "^4.0.8" } }, "sha512-7MptL8U0cqcFdzIzwOTHoilX9x5BrNqye7Z/LuC7kCMRio1EMSyqRK3BEAUD7sXRq4iT4AzTVuZdhgQ2TCvYLg=="],
@@ -800,6 +798,8 @@
     "run-applescript": ["run-applescript@7.1.0", "", {}, "sha512-DPe5pVFaAsinSaV6QjQ6gdiedWDcRCbUuiQfQa2wmWV7+xC9bGulGI8+TdRmoFkAPaBXk8CrAbnlY2ISniJ47Q=="],
 
     "run-parallel": ["run-parallel@1.2.0", "", { "dependencies": { "queue-microtask": "^1.2.2" } }, "sha512-5l4VyZR86LZ/lDxZTR6jqL8AFE2S0IFLMP26AbjsLVADxHdhB/c0GUsH+y39UfCi3dzz8OlQuPmnaJOMoDHQBA=="],
+
+    "sandcord": ["sandcord@workspace:packages/sandcord-js"],
 
     "scheduler": ["scheduler@0.28.0", "", {}, "sha512-juorfCmIkIw8tT+p5BXSm6PJjQF/ycEYmKyzURCIt/RaZIhL+PulbQ9Yu2z1HdOJDdqDTlxA1+xKBmHXJsczAw=="],
 

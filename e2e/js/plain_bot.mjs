@@ -1,7 +1,7 @@
-// A bot with no helper: discord.js itself gets the address of fakecord.
+// A bot with no helper: discord.js itself gets the address of sandcord.
 import { Client, GatewayIntentBits as I } from "discord.js";
 
-const url = process.env.FAKECORD_URL;
+const url = process.env.SANDCORD_URL;
 const client = new Client({ intents: [I.Guilds, I.GuildMessages, I.MessageContent], rest: { api: `${url}/api`, cdn: `${url}/cdn` } });
 client.on("messageCreate", async (m) => {
   if (m.content !== "!ping") return;

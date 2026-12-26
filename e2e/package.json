@@ -1,5 +1,5 @@
 {
-  "name": "@fakecord/e2e",
+  "name": "@sandcord/e2e",
   "private": true,
   "type": "module",
   "scripts": {
@@ -8,8 +8,8 @@
   "dependencies": {
     "@discordjs/rest": "2.6.3",
     "@discordjs/voice": "0.19.2",
-    "@fakecord/server": "workspace:*",
+    "@sandcord/server": "workspace:*",
     "discord.js": "14.29.0",
-    "fakecord": "workspace:*"
+    "sandcord": "workspace:*"
   }
 }

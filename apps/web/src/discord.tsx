@@ -2,14 +2,14 @@ import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { CalendarDays, ChevronDown, ChevronRight, CodeXml, FolderPlus, Headphones, HeadphoneOff, IdCard, Link2, LogOut, MessageCircle, Mic, MicOff, Plus, PlusCircle, Settings, Shield, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound, Wrench, X, EyeOff, Gamepad, Pencil, Search, Swap } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
-import { P } from "@fakecord/server/src/permissions.ts";
+import { P } from "@sandcord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, linkTo, openGuild, useLoad } from "./api.ts";
 import { ChannelIcon, Chat } from "./chat.tsx";
 import { linkedRoles } from "./apps.tsx";
 import { editEvent, joinByInvite, newInvite, showEvents } from "./extras.tsx";
 import { copy, leave, memberMenu, doing, setActivity, showProfile, STATUS } from "./members.tsx";
 import { ChannelSettings, GuildSettings } from "./settings.tsx";
-import { can, type Channel, get, type Guild, guildOf, isForum, isMuted, isText, type MenuItem, nameOf, set, useStore, muteItem, readItem, type User } from "./store.ts";
+import { can, type Channel, get, type Guild, guildOf, isForum, isMuted, isText, type MenuItem, nameOf, set, useStore, muteItem, readItem, type User , toast } from "./store.ts";
 import { threadMenu, threadsOf } from "./threads.tsx";
 import { Audience, HandUp, isVoice, stageMenu, VoicePanel, VoiceRoom } from "./voice.tsx";
 import { ask, Avatar, CloseButton, confirm, Dialog, GuildIcon, openMenu, openModal, Tag } from "./ui.tsx";
@@ -67,9 +67,11 @@ function guildMenu(g: Guild, icon = false): MenuItem[] {
   const ours: MenuItem[] = [{ label: "Someone Joins…", ...pic(<UserRound size={18} />), onClick: () => join(g) }, { label: "Fill with Members…", ...pic(<UsersRound size={18} />), onClick: () => fill(g) }];
   const end: MenuItem[] = [g.owner_id === get().me || get().power ? { label: "Delete Server", ...pic(<Trash2 size={18} />), danger: true, onClick: () => confirm(`Delete ${g.name}`, "This deletes the server and all its messages. You cannot undo it.", "Delete server", () => control("guild/delete", { guild_id: g.id, ...(get().power ? {} : { user_id: get().me }) })) } : { label: "Leave Server", ...pic(<LogOut size={18} />), danger: true, onClick: () => leave(g, get().view!.me) }];
   const id: MenuItem = { label: "Copy Server ID", icon: <IdCard size={18} />, onClick: () => copy(g.id) }, roles: MenuItem[] = g.roles.some((x) => x.links) ? [{ label: "Linked Roles", ...pic(<Link2 size={18} />), onClick: () => linkedRoles(g) }] : [];
+  // A normal member sees few items, as on Discord. This one is ours: it brings back all the others.
+  const power: MenuItem[] = settings && may(P.MANAGE_CHANNELS) && !get().power ? [] : [{ label: get().power ? "Turn Off Admin Power" : "Turn On Admin Power", ...pic(get().power ? <ShieldCheck size={18} /> : <Shield size={18} />), onClick: () => { set({ power: !get().power }); toast(get().power ? "You can do everything now." : "You have the rights of this person again."); } }];
   return icon
-    ? [readItem([...g.channels, ...g.threads].map((c) => c.id)), "-", ...invite, "-", muteItem(g.id, "Server"), hideItem(), "-", ...(settings ? [{ label: "Server Settings", children: pages.filter(([, p]) => may(p)).map(([n]) => ({ label: n === "Audit log" ? "Audit Log" : n, onClick: () => open(n) })) }] : []), { label: "Edit Profile", onClick: editMe }, "-", ...make, "-", ...ours, "-", ...end, "-", id]
-    : [...invite, ...(settings ? [{ label: "Server Settings", icon: <Settings size={18} />, onClick: () => open() }] : []), ...make, ...roles, "-", ...ours, "-", { ...(hideItem() as object), icon: <EyeOff size={18} /> } as MenuItem, "-", ...end, "-", id];
+    ? [readItem([...g.channels, ...g.threads].map((c) => c.id)), "-", ...invite, "-", muteItem(g.id, "Server"), hideItem(), "-", ...(settings ? [{ label: "Server Settings", children: pages.filter(([, p]) => may(p)).map(([n]) => ({ label: n === "Audit log" ? "Audit Log" : n, onClick: () => open(n) })) }] : []), { label: "Edit Profile", onClick: editMe }, "-", ...make, "-", ...ours, ...power, "-", ...end, "-", id]
+    : [...invite, ...(settings ? [{ label: "Server Settings", icon: <Settings size={18} />, onClick: () => open() }] : []), ...make, ...roles, "-", ...ours, ...power, "-", { ...(hideItem() as object), icon: <EyeOff size={18} /> } as MenuItem, "-", ...end, "-", id];
 }
 
 function Rail() {
@@ -85,7 +87,7 @@ function Rail() {
   };
   return (
     <nav className="rail" aria-label="Servers"><ul>
-      {item("home", "Direct messages", s.view!.dms.map((c) => c.id), <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden><path d="M10 25V8h13M10 16h10" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>)}
+      {item("home", "Direct messages", s.view!.dms.map((c) => c.id), <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden><path d="M21.4 11.4C20.3 9.8 18.4 9 16.1 9c-3 0-5.1 1.4-5.1 3.6 0 4.9 10.8 2 10.8 6.9 0 2.2-2.3 3.6-5.5 3.6-2.6 0-4.7-.9-5.9-2.6" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>)}
       <hr />
       {s.view!.guilds.map((g) => item(g.id, g.name, g.channels.map((c) => c.id), <GuildIcon guild={g} />, guildMenu(g, true)))}
       <li><button className="server add" aria-label="Add a server" title="Add a server" onClick={(e) => openMenu(e, [{ label: "Create a Server…", onClick: newGuild }, { label: "Create from a Template…", onClick: fromTemplate }, { label: "Join with an Invite…", onClick: useAnInvite }])}><Plus size={24} /></button></li>

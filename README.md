@@ -1,4 +1,4 @@
-# fakecord
+# sandcord
 
 A fake Discord on your own computer. Test your bot with no alt account.
 
@@ -19,30 +19,30 @@ to become another person. The shield next to it gives you all permissions.
 
 Other ways to start:
 
-- One file, with no Bun: `bun run compile` makes `dist/fakecord-…`. Run it.
+- One file, with no Bun: `bun run compile` makes `dist/sandcord-…`. Run it.
 - Docker: `docker compose up`. Keep `127.0.0.1` in `compose.yaml`: without it,
-  other computers can use your fakecord with no password.
+  other computers can use your sandcord with no password.
 
 ## Connect a bot
 
 First, install the helper one time in the folder of your bot. The helpers are not
-on PyPI or npm yet, so use the path of your fakecord folder:
+on PyPI or npm yet, so use the path of your sandcord folder:
 
-    uv add --editable /path/to/fakecord/packages/fakecord-python
-    pip install -e /path/to/fakecord/packages/fakecord-python
-    npm install /path/to/fakecord/packages/fakecord-js
-    bun add /path/to/fakecord/packages/fakecord-js
+    uv add --editable /path/to/sandcord/packages/sandcord-python
+    pip install -e /path/to/sandcord/packages/sandcord-python
+    npm install /path/to/sandcord/packages/sandcord-js
+    bun add /path/to/sandcord/packages/sandcord-js
 
 Then add two lines before the code that creates the bot. Run the bot as usual.
 
 Python (discord.py, py-cord, disnake, nextcord, hikari):
 
-    import fakecord
-    fakecord.connect()
+    import sandcord
+    sandcord.connect()
 
 JavaScript (discord.js):
 
-    import { connect } from "fakecord";
+    import { connect } from "sandcord";
     connect();
 
 discord.js can also do it with no helper, because it has an option for the address:
@@ -63,8 +63,8 @@ hikari has an option too (discord.py has none):
 Here too, nothing blocks real Discord. hikari has no option for the address of
 pictures, so they do not load. Use the helper if your bot reads pictures.
 
-Your bot can keep its token. Fakecord reads the bot's ID from it and does not store it.
-Set `FAKECORD=off` to use real Discord.
+Your bot can keep its token. Sandcord reads the bot's ID from it and does not store it.
+Set `SANDCORD=off` to use real Discord.
 
 Other languages: set the API address to `http://127.0.0.1:4500/api/v10` in your
 bot. Nothing stops such a bot from using real Discord if you set it wrong.
@@ -82,7 +82,7 @@ The soundboard and stage channels work too.
 Paid features: make a product on the developer page and let a person buy it. The
 bot gets the same events as for a real purchase. No real money exists here.
 
-Lobbies, game accounts and activities have all their API calls. fakecord shows
+Lobbies, game accounts and activities have all their API calls. sandcord shows
 who is in an activity, but not the activity itself.
 
 Polls, invites, plans, threads and events end by the clock. On the admin page you can
@@ -92,17 +92,17 @@ let the clock jump, so you do not have to wait.
 
 A website that logs people in with Discord must use other addresses:
 
-| Real Discord | fakecord |
+| Real Discord | sandcord |
 |---|---|
 | `https://discord.com/oauth2/authorize` | `http://localhost:4500/oauth2/authorize` |
 | `https://discord.com/api` | `http://localhost:4500/api` |
 
-Keep your client ID. Any client secret is good: fakecord does not check or store
+Keep your client ID. Any client secret is good: sandcord does not check or store
 it. On the login page you choose which person you are. The developer page can
 make a login address for you, and it holds the list of redirect addresses.
 
 If your website logs people in from the browser, with no server of its own, save
-its redirect address on the developer page. fakecord blocks all other websites.
+its redirect address on the developer page. sandcord blocks all other websites.
 
 A role can follow the data of an app: open the role in the server settings and
 press "Make this a linked role". A member gets it when the data fits.
@@ -118,27 +118,27 @@ press "Make this a linked role". A member gets it when the data fits.
   DAVE is refused, because real Discord refuses it since March 2026.
 - Voice works with `@discordjs/voice` and discord.py, through the two helper
   lines. Other voice programs, such as Lavalink, want an encrypted address
-  (`wss`), and fakecord has none.
+  (`wss`), and sandcord has none.
 - Voice uses UDP on the same port number as the web page. If that port is not
   free, it takes another one.
 - AutoMod: the ready word lists have a few test words only. "Spam" means the same
   text five times in ten seconds. Real Discord keeps its own rules secret.
 
-- To open fakecord to other computers, set `FAKECORD_HOST` and `FAKECORD_PASSWORD`.
-  The web page then asks for the user name `fakecord` and the password. Bots put
-  the password in the address: `FAKECORD_URL=http://host:4500/PASSWORD`.
-- fakecord does not encrypt its traffic. Use it on a network that you trust.
+- To open sandcord to other computers, set `SANDCORD_HOST` and `SANDCORD_PASSWORD`.
+  The web page then asks for the user name `sandcord` and the password. Bots put
+  the password in the address: `SANDCORD_URL=http://host:4500/PASSWORD`.
+- sandcord does not encrypt its traffic. Use it on a network that you trust.
 - discord.js ignores a member join that happened while it was offline. Real
   Discord has the same effect.
 
-- A bot can set a web address for its interactions, as on real Discord. fakecord
+- A bot can set a web address for its interactions, as on real Discord. sandcord
   then sends requests to that address, also inside your own network. So give the
   password only to people that you trust.
 - A bot that uses an HTTP proxy or the `uvloop` package can get past the block
   that keeps it away from real Discord. In Bun, code that calls `Bun.fetch` by
   that name can too.
 
-## Work on fakecord
+## Work on sandcord
 
 `bun run dev` starts the server and the web page with live reload.
 
@@ -153,6 +153,6 @@ press "Make this a linked role". A member gets it when the data fits.
 |---|---|
 | `apps/server` | The fake Discord server (Bun, Hono, SQLite) |
 | `apps/web` | The web pages (React, Vite, Tailwind, shadcn/ui) |
-| `packages/fakecord-js` | The `fakecord` helper for JavaScript bots |
-| `packages/fakecord-python` | The `fakecord` helper for Python bots |
+| `packages/sandcord-js` | The `sandcord` helper for JavaScript bots |
+| `packages/sandcord-python` | The `sandcord` helper for Python bots |
 | `e2e` | Tests with real bots |

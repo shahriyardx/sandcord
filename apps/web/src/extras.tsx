@@ -2,7 +2,7 @@
 import { Button } from "@/components/ui/button";
 import { CalendarDays, Forward, MapPin, Volume2, X } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
-import { P } from "@fakecord/server/src/permissions.ts";
+import { P } from "@sandcord/server/src/permissions.ts";
 import { as, control, openGuild, useLoad } from "./api.ts";
 import { withEmoji } from "./emoji.ts";
 import { time } from "./markdown.tsx";

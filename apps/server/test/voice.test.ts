@@ -18,12 +18,12 @@ beforeAll(async () => {
 afterAll(() => s.stop());
 
 async function as(who: string, method: string, path: string, body?: unknown) {
-  const r = await fetch(`${s.url}/fakecord/as/${who}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) });
+  const r = await fetch(`${s.url}/sandcord/as/${who}${path}`, { method, ...(body === undefined ? {} : { body: JSON.stringify(body), headers: { "content-type": "application/json" } }) });
   const text = await r.text(), json = text ? JSON.parse(text) : null;
   if (r.ok) expect(check(method, path, r.status, json)).toEqual([]);
   return { status: r.status, body: json };
 }
-const say = (path: string, body: object) => fetch(`${s.url}/fakecord/${path}`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
+const say = (path: string, body: object) => fetch(`${s.url}/sandcord/${path}`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
 const put = (user_id: string, channel_id: string | null, more: object = {}) => say("voice", { user_id, guild_id: g, channel_id, ...more });
 const OGG = `data:audio/ogg;base64,${Buffer.from("OggS\0 not really a sound").toString("base64")}`;
 
@@ -191,7 +191,7 @@ for (const mode of ["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"
   const bot = await new Client(s.url).login((1 << 0) | (1 << 7));
   await bot.event("GUILD_CREATE");
   await put(bob, voice);
-  const page = new WebSocket(`${s.url.replace("http", "ws")}/fakecord/live`), sounds: any[] = [];
+  const page = new WebSocket(`${s.url.replace("http", "ws")}/sandcord/live`), sounds: any[] = [];
   page.onmessage = (e) => { const m = JSON.parse(e.data); if (m.type === "sound") sounds.push(m); };
   await new Promise((f) => { page.onopen = f; });
   const v = await voiceBot(bot, mode);
@@ -302,7 +302,7 @@ test("without the permission to speak a member is silent", async () => {
 
 test("the view for our pages has the stages and sounds of a server", async () => {
   await as(you, "POST", "/stage-instances", { channel_id: stage, topic: "Hi" });
-  const look = async () => (await (await fetch(`${s.url}/fakecord/view/${you}`)).json() as any).guilds.find((x: any) => x.id === g);
+  const look = async () => (await (await fetch(`${s.url}/sandcord/view/${you}`)).json() as any).guilds.find((x: any) => x.id === g);
   expect(await look()).toMatchObject({ stage_instances: [{ channel_id: stage, topic: "Hi" }], soundboard_sounds: expect.any(Array) });
   await as(you, "DELETE", `/stage-instances/${stage}`);
   expect((await look()).stage_instances).toEqual([]);
@@ -311,6 +311,6 @@ test("the view for our pages has the stages and sounds of a server", async () =>
 test("the server starts when another program has the voice port", async () => {
   const other = await Bun.udpSocket({ hostname: "127.0.0.1" });
   const two = startServer({ port: other.port });
-  expect((await fetch(`${two.url}/fakecord/health`)).status).toBe(200);
+  expect((await fetch(`${two.url}/sandcord/health`)).status).toBe(200);
   await two.stop(); other.close();
 });

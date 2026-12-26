@@ -39,7 +39,7 @@ const homes = (server: Server, b: Bot) => server.guilds.filter((g) => g.members.
 const newToken = async (id: string) => showToken((await control("app/token", { app_id: id })).token);
 const showToken = (token: string) => openModal(
   <Dialog label="Bot token"><header><h2>Bot token</h2><CloseButton /></header>
-    <div className="fields"><p>Copy it now. fakecord does not save it. It works only here, not on real Discord.</p><Code text={token} /></div></Dialog>);
+    <div className="fields"><p>Copy it now. sandcord does not save it. It works only here, not on real Discord.</p><Code text={token} /></div></Dialog>);
 
 /** A piece of code with a copy button. */
 function Code({ text, label }: { text: string; label?: string }) {
@@ -62,7 +62,7 @@ function BotPage({ bot, server }: { bot: Bot; server: Server }) {
           <Card title="Identity"><div>
             <Setting title="Name" about="What people see in Discord."><Input className="w-64" aria-label="Name" maxLength={32} value={name} onChange={(e) => setName(e.target.value)} /><Button disabled={!name || name === u.username} onClick={() => control("user", { user_id: bot.id, username: name })}>Save</Button></Setting>
             <Setting title="Picture" about="PNG, JPEG, GIF or WebP."><FilePick label="Picture" value="" onChange={(avatar) => { if (avatar) void control("user", { user_id: bot.id, avatar }); }} /></Setting></div></Card>
-          <Card title="Token" about="You can use the real token of your bot. fakecord reads only the bot ID from it, and does not store it."><Button variant="secondary" onClick={() => newToken(bot.id)}><KeyRound /> Make a token for tests</Button></Card>
+          <Card title="Token" about="You can use the real token of your bot. sandcord reads only the bot ID from it, and does not store it."><Button variant="secondary" onClick={() => newToken(bot.id)}><KeyRound /> Make a token for tests</Button></Card>
           <Card title="Privileged intents" about="If a bot asks for one that is off, it is refused with code 4014, as on real Discord.">{INTENTS.map(([bit, title, about]) => <Setting key={bit} title={title} about={about}><Switch aria-label={title} checked={!!(bot.privileged_intents & bit)} onCheckedChange={() => control("app/intents", { app_id: bot.id, privileged_intents: bot.privileged_intents ^ bit })} /></Setting>)}</Card>
           <Card title="Interactions endpoint" about="Only for a bot that is a web server and does not stay connected. Leave it empty for all other bots."><div>
             <Setting title="Address"><Input className="w-96 max-w-full" aria-label="Interactions endpoint URL" placeholder="http://localhost:3000/interactions" value={url} onChange={(e) => setUrl(e.target.value)} /><Button disabled={url === (bot.interactions_endpoint_url ?? "")} onClick={() => control("app/endpoint", { app_id: bot.id, url }).catch(() => {})}>Save</Button></Setting>
@@ -94,28 +94,28 @@ function AppEmoji({ id }: { id: string }) {
 }
 
 function Connect() {
-  // fakecord needs a password on every address that is not this computer.
-  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname), url = location.origin.replace("localhost", "127.0.0.1") + (local ? "" : "/PASSWORD"), other = url !== "http://127.0.0.1:4500" ? `"${url}"` : "", home = "/path/to/fakecord/packages";
+  // sandcord needs a password on every address that is not this computer.
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname), url = location.origin.replace("localhost", "127.0.0.1") + (local ? "" : "/PASSWORD"), other = url !== "http://127.0.0.1:4500" ? `"${url}"` : "", home = "/path/to/sandcord/packages";
   const Step = ({ n, title, about, children }: { n: number; title: string; about: ReactNode; children?: ReactNode }) => <section className="relative grid gap-3 pb-8 pl-12 last:pb-0"><span className="absolute top-0 left-0 grid size-8 place-items-center rounded-full border border-border bg-secondary text-sm font-semibold">{n}</span><div><h3 className="pt-1 text-[15px] font-semibold text-white">{title}</h3><p className="mt-1 text-sm text-muted-foreground">{about}</p></div>{children}</section>;
   const guide = (install: [string, string][], code: string, label: string, start: string) => <Card title="Three steps"><div>
-    <Step n={1} title="Install the helper" about="Do this one time, in the folder of your bot. Put the path of your fakecord folder in place of /path/to/fakecord."><div className="grid gap-2">{install.map(([n, t]) => <Code key={n} label={n} text={t} />)}</div></Step>
-    <Step n={2} title="Add two lines" about={<>Put them before the code that creates the bot.{!local && " Put your fakecord password in place of PASSWORD."}</>}><Code label={label} text={code} /></Step>
+    <Step n={1} title="Install the helper" about="Do this one time, in the folder of your bot. Put the path of your sandcord folder in place of /path/to/sandcord."><div className="grid gap-2">{install.map(([n, t]) => <Code key={n} label={n} text={t} />)}</div></Step>
+    <Step n={2} title="Add two lines" about={<>Put them before the code that creates the bot.{!local && " Put your sandcord password in place of PASSWORD."}</>}><Code label={label} text={code} /></Step>
     <Step n={3} title="Start your bot as always" about="It shows up on the Bots page when it connects."><Code label="Terminal" text={start} /></Step></div></Card>;
   return (
     <div className="grid max-w-4xl gap-4">
       <Tabs defaultValue="python" className="gap-4">
         <TabsList><TabsTrigger value="python">Python</TabsTrigger><TabsTrigger value="js">JavaScript</TabsTrigger><TabsTrigger value="other">Other languages</TabsTrigger></TabsList>
-        <TabsContent value="python" className="grid gap-4">{guide([["uv", `uv add --editable ${home}/fakecord-python`], ["pip", `pip install -e ${home}/fakecord-python`]], `import fakecord\nfakecord.connect(${other})\n\n# your bot, with no other change`, "main.py: discord.py, py-cord, disnake, nextcord, hikari", "uv run main.py")}
+        <TabsContent value="python" className="grid gap-4">{guide([["uv", `uv add --editable ${home}/sandcord-python`], ["pip", `pip install -e ${home}/sandcord-python`]], `import sandcord\nsandcord.connect(${other})\n\n# your bot, with no other change`, "main.py: discord.py, py-cord, disnake, nextcord, hikari", "uv run main.py")}
           <Card title="Or: hikari with no helper" about="hikari can use another address by itself, so there is nothing to install. discord.py has no such option."><div className="grid gap-3">
             <Code label="main.py: hikari" text={`bot = hikari.GatewayBot(\n    token,\n    rest_url="${url}/api/v10",\n)`} />
             <p>Nothing blocks real Discord this way. Pictures are the weak point: hikari has no option for them, so <code>user.avatar_url</code> still points to real Discord and does not load. Use the helper if your bot reads pictures.</p></div></Card></TabsContent>
-        <TabsContent value="js" className="grid gap-4">{guide([["npm", `npm install ${home}/fakecord-js`], ["Bun", `bun add ${home}/fakecord-js`]], `import { connect } from "fakecord";\nconnect(${other});\n\n// your bot, with no other change`, "index.js: discord.js", "node index.js")}
+        <TabsContent value="js" className="grid gap-4">{guide([["npm", `npm install ${home}/sandcord-js`], ["Bun", `bun add ${home}/sandcord-js`]], `import { connect } from "sandcord";\nconnect(${other});\n\n// your bot, with no other change`, "index.js: discord.js", "node index.js")}
           <Card title="Or: with no helper" about="discord.js can use another address by itself, so there is nothing to install."><div className="grid gap-3">
             <Code label="index.js: discord.js" text={`const client = new Client({\n  intents: [/* your intents */],\n  rest: { api: "${url}/api", cdn: "${url}/cdn" },\n});`} />
             <p>Voice does not work this way, and nothing blocks real Discord. If you have a second file that sends your commands with <code>new REST()</code>, give it the same address: <code>{`new REST({ api: "${url}/api" })`}</code>. Without it, that file talks to real Discord.</p></div></Card></TabsContent>
         <TabsContent value="other"><Card title="Addresses" about="Find the settings for these addresses in your library."><div className="grid gap-2"><Code label="API" text={`${url}/api/v10`} /><Code label="Gateway" text={`${url.replace("http", "ws")}/gateway`} /><Code label="Pictures" text={`${url}/cdn`} /></div></Card></TabsContent>
       </Tabs>
-      <Card title={<span className="flex items-center gap-2"><Blocks className="size-4" /> Go back to real Discord</span>} about="Set FAKECORD=off, or remove the two lines. While fakecord is on, your bot cannot reach real Discord." />
+      <Card title={<span className="flex items-center gap-2"><Blocks className="size-4" /> Go back to real Discord</span>} about="Set SANDCORD=off, or remove the two lines. While sandcord is on, your bot cannot reach real Discord." />
     </div>
   );
 }

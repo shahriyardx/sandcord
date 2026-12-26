@@ -1,10 +1,10 @@
 {
-  "name": "fakecord-monorepo",
+  "name": "sandcord-monorepo",
   "private": true,
   "type": "module",
   "workspaces": [
     "apps/*",
-    "packages/fakecord-js",
+    "packages/sandcord-js",
     "e2e"
   ],
   "scripts": {
@@ -16,7 +16,7 @@
     "check": "bun run --filter '*' check",
     "test": "bun run test:server && bun run test:helpers && bun run test:e2e",
     "test:server": "bun test apps/server apps/web",
-    "test:helpers": "node --test packages/fakecord-js && bun test packages/fakecord-js && python3 -m unittest discover -s packages/fakecord-python",
+    "test:helpers": "node --test packages/sandcord-js && bun test packages/sandcord-js && python3 -m unittest discover -s packages/sandcord-python",
     "test:e2e": "bun test e2e",
     "compile": "bun run build && bun scripts/compile.ts"
   },

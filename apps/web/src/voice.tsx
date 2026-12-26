@@ -2,7 +2,7 @@
 import { Button } from "@/components/ui/button";
 import { AudioLines, Ear, Hand, HeadphoneOff, Headphones, Mic, MicOff, Music, PhoneOff, RadioTower, Volume2 } from "./icons.tsx";
 import { useEffect, useState } from "react";
-import { P } from "@fakecord/server/src/permissions.ts";
+import { P } from "@sandcord/server/src/permissions.ts";
 import { as, control, onLive, sendLive, useLoad } from "./api.ts";
 import { EmojiImg } from "./extras.tsx";
 import { can, type Channel, get, type Guild, type MenuItem, nameOf, set, type Sound, toast, type Voice, useStore } from "./store.ts";
@@ -141,7 +141,7 @@ const EFFECTS = ["👍", "🎉", "😂", "❤️", "👏", "😮"];
 function Soundboard() {
   const [standard] = useLoad<Sound[]>("/soundboard-default-sounds"), here = myVoice();
   if (!here?.c) return <Dialog label="Soundboard"><div className="fields"><p>Join a voice channel first.</p></div></Dialog>;
-  const { c, g } = here, groups: [string, Sound[]][] = [["fakecord sounds", standard ?? []], ...get().view!.guilds.filter((x) => x.soundboard_sounds.length).sort((a, b) => Number(b.id === g.id) - Number(a.id === g.id)).map((x): [string, Sound[]] => [x.name, x.soundboard_sounds])];
+  const { c, g } = here, groups: [string, Sound[]][] = [["sandcord sounds", standard ?? []], ...get().view!.guilds.filter((x) => x.soundboard_sounds.length).sort((a, b) => Number(b.id === g.id) - Number(a.id === g.id)).map((x): [string, Sound[]] => [x.name, x.soundboard_sounds])];
   return (
     <Dialog label="Soundboard"><header><h2>Soundboard</h2></header><div className="fields">
       <h3 className="label">Emoji effect</h3>

@@ -632,7 +632,7 @@ export class World {
     this.atomic(() => {
       for (let i = 0; i < count; i++) { const { username, ...look } = newLook(taken); this.join(guildId, this.createUser(username, look).id, true); }
     });
-    this.emit({ t: "FAKECORD_REFRESH", guild_id: guildId, only_app: "", d: {} });
+    this.emit({ t: "SANDCORD_REFRESH", guild_id: guildId, only_app: "", d: {} });
   }
 
   #join(guildId: ID, userId: ID, quiet: boolean, permissions = ALL & ~P.ADMINISTRATOR): Member {

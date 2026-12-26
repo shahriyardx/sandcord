@@ -1,7 +1,7 @@
 // A bot whose libraries load, and whose REST client exists, before connect().
 import { REST } from "@discordjs/rest";
 import { Client } from "discord.js";
-import { connect } from "fakecord";
+import { connect } from "sandcord";
 const early = new REST().setToken(process.env.TOKEN);
 connect();
 const client = new Client({ intents: [] });

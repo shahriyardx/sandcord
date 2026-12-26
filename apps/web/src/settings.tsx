@@ -3,7 +3,7 @@ import { Button } from "@/components/ui/button";
 import { ALLOW, Combo, DENY, INHERIT, Toggle, Tri } from "./controls.tsx";
 import { ArrowDown, ArrowUp, Badge, Ban, Bot, Check, Clipboard, Door, Grid, Lock, Music, Plug, Plus, Settings, ShieldCheck, Slash, Smile, Sticker, Tag as TagIcon, Trash2, UserPlus, Users, UsersRound, Wave, X } from "./icons.tsx";
 import { Fragment, type ReactNode, useEffect, useState } from "react";
-import { P } from "@fakecord/server/src/permissions.ts";
+import { P } from "@sandcord/server/src/permissions.ts";
 import { as, control, onLive } from "./api.ts";
 import { LinkRule } from "./apps.tsx";
 import { time } from "./markdown.tsx";

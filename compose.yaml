@@ -1,11 +1,11 @@
 services:
-  fakecord:
+  sandcord:
     build: .
     ports:
-      - "127.0.0.1:4500:4500" # Keep 127.0.0.1. Without it, other computers can use fakecord with no password.
+      - "127.0.0.1:4500:4500" # Keep 127.0.0.1. Without it, other computers can use sandcord with no password.
       - "127.0.0.1:4500:4500/udp" # The sound of voice channels.
     environment:
-      FAKECORD_CONTAINER: "1"
+      SANDCORD_CONTAINER: "1"
     volumes:
       - data:/data
 volumes:

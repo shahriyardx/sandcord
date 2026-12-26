@@ -6,8 +6,8 @@ beforeEach(() => { s = setup(); you = s.userId("you"); bob = s.userId("bob"); ch
 afterEach(() => s.stop());
 const ALL = 0x3ffffff;
 const ok = async (method: string, path: string, body?: unknown) => { const r = await s.api(method, path, body); if (r.status >= 300) throw new Error(`${method} ${path} gave ${r.status} ${JSON.stringify(r.body)}`); return r.body; };
-const as = async (who: string, method: string, path: string, body?: unknown) => { const r = await fetch(`${s.url}/fakecord/as/${who}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }); const t = await r.text(); return { status: r.status, body: t ? JSON.parse(t) : null }; };
-const control = async (path: string, body: object) => { const r = await fetch(`${s.url}/fakecord${path}`, { method: "POST", body: JSON.stringify(body) }); return { status: r.status, body: await r.json() as any }; };
+const as = async (who: string, method: string, path: string, body?: unknown) => { const r = await fetch(`${s.url}/sandcord/as/${who}${path}`, { method, body: body === undefined ? undefined : JSON.stringify(body) }); const t = await r.text(); return { status: r.status, body: t ? JSON.parse(t) : null }; };
+const control = async (path: string, body: object) => { const r = await fetch(`${s.url}/sandcord${path}`, { method: "POST", body: JSON.stringify(body) }); return { status: r.status, body: await r.json() as any }; };
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
 const bot = async () => { const c = await new Client(s.url).login(ALL); await c.event("GUILD_CREATE"); return c; };
 

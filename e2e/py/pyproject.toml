@@ -1,11 +1,11 @@
 [project]
-name = "fakecord-test-bots"
+name = "sandcord-test-bots"
 version = "0.0.0"
 requires-python = ">=3.11,<3.15"
-dependencies = ["discord.py[voice]==2.7.1", "hikari==2.7.0", "fakecord"]
+dependencies = ["discord.py[voice]==2.7.1", "hikari==2.7.0", "sandcord"]
 
 [tool.uv]
 package = false
 
 [tool.uv.sources]
-fakecord = { path = "../../packages/fakecord-python", editable = true }
+sandcord = { path = "../../packages/sandcord-python", editable = true }

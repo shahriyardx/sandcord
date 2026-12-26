@@ -9,7 +9,7 @@ let s: ReturnType<typeof setup>;
 beforeEach(() => { s = setup(); });
 afterEach(() => s.stop());
 const post = (path: string, body: unknown, headers: Record<string, string> = {}) =>
-  fetch(`${s.url}/fakecord${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
+  fetch(`${s.url}/sandcord${path}`, { method: "POST", headers: { "content-type": "application/json", ...headers }, body: JSON.stringify(body) });
 
 test("a new fake user joins with a chosen id", async () => {
   const id = "123456789012345678";
@@ -19,7 +19,7 @@ test("a new fake user joins with a chosen id", async () => {
 });
 
 test("a fake user sends a message, and the page sees it live", async () => {
-  const ws = new WebSocket(`${s.url.replace("http", "ws")}/fakecord/live`);
+  const ws = new WebSocket(`${s.url.replace("http", "ws")}/sandcord/live`);
   await new Promise((f) => { ws.onopen = f; });
   const live = new Promise<any>((f) => { ws.onmessage = (e) => f(JSON.parse(String(e.data))); });
   await post("/message", { user_id: s.userId("bob"), channel_id: s.channelId, content: "hi" });
@@ -29,12 +29,12 @@ test("a fake user sends a message, and the page sees it live", async () => {
 
 test("bad input gives a clear error", async () => {
   expect(await (await post("/leave", {})).json()).toMatchObject({ message: "guild_id is required" });
-  expect((await fetch(`${s.url}/fakecord/join`, { method: "POST", body: "{" })).status).toBe(400);
+  expect((await fetch(`${s.url}/sandcord/join`, { method: "POST", body: "{" })).status).toBe(400);
 });
 
 test("other websites cannot use the control API", async () => {
   expect((await post("/reset", {}, { origin: "https://evil.example" })).status).toBe(403);
-  expect((await fetch(`${s.url}/fakecord/state`, { headers: { host: "evil.example" } })).status).toBe(403);
+  expect((await fetch(`${s.url}/sandcord/state`, { headers: { host: "evil.example" } })).status).toBe(403);
   expect((await post("/reset", {}, { origin: s.url })).status).toBe(200);
 });
 
@@ -66,17 +66,17 @@ test("in a container the server can listen for the host computer, but still answ
 });
 
 test("an open address needs a password, for pages and for bots", async () => {
-  expect(() => startServer({ port: 0, host: "0.0.0.0" })).toThrow("FAKECORD_PASSWORD");
+  expect(() => startServer({ port: 0, host: "0.0.0.0" })).toThrow("SANDCORD_PASSWORD");
   const open = startServer({ port: 0, host: "0.0.0.0", password: "p w/1" });
   const at = open.url.replace("0.0.0.0", "127.0.0.1"), secret = `${at}/${encodeURIComponent("p w/1")}`;
   const bot = { headers: { authorization: `Bot ${TOKEN}` } };
   try {
-    expect((await fetch(`${at}/fakecord/state`)).status).toBe(401);
-    expect((await fetch(`${at}/fakecord/state`, { headers: { authorization: `Basic ${btoa("fakecord:p w/1")}` } })).status).toBe(200);
+    expect((await fetch(`${at}/sandcord/state`)).status).toBe(401);
+    expect((await fetch(`${at}/sandcord/state`, { headers: { authorization: `Basic ${btoa("sandcord:p w/1")}` } })).status).toBe(200);
     // Bots use the Authorization header for their token, so the password is part of their address.
     expect((await fetch(`${at}/api/v10/users/@me`, bot)).status).toBe(401);
     expect((await fetch(`${at}/gateway`)).status).toBe(401);
-    expect((await fetch(`${secret}/fakecord/health`)).status).toBe(200);
+    expect((await fetch(`${secret}/sandcord/health`)).status).toBe(200);
     expect((await fetch(`${secret}/api/v10/users/@me`, bot)).status).toBe(200);
     const { url } = await (await fetch(`${secret}/api/v10/gateway/bot`, bot)).json() as { url: string };
     expect(url).toBe(`${secret.replace("http", "ws")}/gateway`);
@@ -87,11 +87,11 @@ test("an open address needs a password, for pages and for bots", async () => {
 });
 
 test("a busy port gives a clear message", () => {
-  const dir = mkdtempSync(join(tmpdir(), "fakecord-"));
+  const dir = mkdtempSync(join(tmpdir(), "sandcord-"));
   const r = Bun.spawnSync([process.execPath, join(import.meta.dir, "../src/cli.ts"), "start"], {
-    env: { ...process.env, FAKECORD_PORT: new URL(s.url).port, FAKECORD_DATA: dir },
+    env: { ...process.env, SANDCORD_PORT: new URL(s.url).port, SANDCORD_DATA: dir },
   });
   rmSync(dir, { recursive: true });
   expect(r.exitCode).toBe(1);
-  expect(r.stderr.toString()).toContain("fakecord could not start");
+  expect(r.stderr.toString()).toContain("sandcord could not start");
 });

@@ -133,7 +133,7 @@ export class Gateway {
     for (const s of hit) {
       if (resumable) s.conn!.send({ op: 7, d: null, s: null, t: null });
       else { this.#end(s); s.conn!.send({ op: 9, d: false, s: null, t: null }); }
-      s.conn!.close(resumable ? 4000 : 4009, "fakecord: connection dropped from /admin");
+      s.conn!.close(resumable ? 4000 : 4009, "sandcord: connection dropped from /admin");
     }
     return hit.length;
   }

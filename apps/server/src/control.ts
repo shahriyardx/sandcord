@@ -19,9 +19,9 @@ import { buy, changeSubscription, createSku, deleteSku, entitlement, skuJson, su
 import { guildSound, soundsOf, voiceEffect } from "./features/sounds.ts";
 import { stage } from "./features/stage.ts";
 
-/** The API of our own web pages, at /fakecord. It can act as any fake user. */
+/** The API of our own web pages, at /sandcord. It can act as any fake user. */
 export function createControl(world: World, gateway: Gateway, log: Log, limits: Limits, interactions: Interactions): Hono {
-  const app = new Hono().basePath("/fakecord");
+  const app = new Hono().basePath("/sandcord");
   app.onError((e) => {
     if (e instanceof ApiError) return json(errorBody(e), e.status);
     if (e instanceof SyntaxError) return json({ message: "Invalid JSON", code: 50109 }, 400);
@@ -89,7 +89,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   /** Removes a private message, as "Dismiss message" does. */
   post("/dismiss", (b) => {
     const m = world.message(id(b, "channel_id"), id(b, "message_id"), id(b, "user_id"));
-    if (!m.ephemeral_to) throw new ApiError(400, 0, "fakecord: this message is not private");
+    if (!m.ephemeral_to) throw new ApiError(400, 0, "sandcord: this message is not private");
     world.removeMessage(m);
   });
   post("/reaction", (b) => world.react(id(b, "user_id"), id(b, "channel_id"), id(b, "message_id"), id(b, "emoji"), b.on !== false));

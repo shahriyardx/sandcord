@@ -46,8 +46,8 @@ export interface State {
 }
 export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string; /** Gray, and it does nothing. */ off?: boolean; icon?: ReactNode; /** Some emoji in one line, above the rest. */ quick?: { label: string; onClick: () => unknown }[] };
 
-const saved = (key: string) => { try { return localStorage.getItem(`fakecord.${key}`); } catch { return null; } };
-const keep = (key: string, value: string) => { try { localStorage.setItem(`fakecord.${key}`, value); } catch { /* private window */ } };
+const saved = (key: string) => { try { return localStorage.getItem(`sandcord.${key}`); } catch { return null; } };
+const keep = (key: string, value: string) => { try { localStorage.setItem(`sandcord.${key}`, value); } catch { /* private window */ } };
 /** The address holds what is open, as on Discord: /channels/server/channel. */
 const [, atGuild, atChannel] = /^\/channels\/(@me|\d+)(?:\/(\d+))?/.exec(globalThis.location?.pathname ?? "") ?? [];
 let state: State = {

@@ -1,5 +1,5 @@
-import fakecord
-fakecord.connect()
+import sandcord
+sandcord.connect()
 
 import base64
 import datetime

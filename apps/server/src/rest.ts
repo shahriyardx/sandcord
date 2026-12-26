@@ -114,9 +114,9 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   api.onError((err) => {
     if (err instanceof ApiError) return json(errorBody(err), err.status);
     console.error(err);
-    return json({ message: "fakecord: internal error, see the server output", code: 0 }, 500);
+    return json({ message: "sandcord: internal error, see the server output", code: 0 }, 500);
   });
-  api.notFound((c) => json({ message: `fakecord: ${c.req.method} ${plain(c.req.path)} is not supported yet`, code: 0 }, 404));
+  api.notFound((c) => json({ message: `sandcord: ${c.req.method} ${plain(c.req.path)} is not supported yet`, code: 0 }, 404));
 
   api.use("*", async (c, next) => {
     const path = plain(c.req.path), as = c.env.as;
@@ -174,7 +174,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   /** The same, for things that only a real person or bot can do. */
   const self = (c: C): ID => {
     const id = me(c);
-    if (id === SYSTEM) throw new ApiError(400, 0, "fakecord: choose a user for this action");
+    if (id === SYSTEM) throw new ApiError(400, 0, "sandcord: choose a user for this action");
     return id;
   };
   const appOf = (c: C): App => {

@@ -84,7 +84,7 @@ export function lobbies(r: Router, { world: w, appOf, ownApp }: Kit): void {
   r.post("/lobbies", (c) => json(lobby(w, save({ ...empty(appOf(c).id), ...fields(object(c.get("body"))) })), 201));
   r.put("/lobbies", (c) => {
     const user = person(c), appId = c.get("login")?.app_id, b = object(c.get("body")), secret = str(b.secret, "secret", 1, 250);
-    if (!appId) throw new ApiError(400, 0, "fakecord: use the token of a person");
+    if (!appId) throw new ApiError(400, 0, "sandcord: use the token of a person");
     const hash = createHash("sha256").update(secret).digest("base64url"), old = [...w.lobbies.values()].find((l) => l.app_id === appId && l.secret === hash) ?? { ...empty(appId), secret: hash };
     const { members: _, ...more } = fields({ ...b, metadata: b.lobby_metadata });
     return json(lobby(w, save({ ...old, ...more, members: put(old.members, { id: user, metadata: b.member_metadata }) })));

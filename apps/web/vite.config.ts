@@ -24,5 +24,5 @@ export default defineConfig({
   // The font goes into the CSS file, so there is no more file to serve.
   build: { assetsInlineLimit: 100_000, modulePreload: false, rollupOptions: { output: { entryFileNames: "app.js", chunkFileNames: "app-[name].js", assetFileNames: "app.[ext]" } } },
   base: "/assets/",
-  server: { proxy: { "/fakecord": proxy, "/cdn": proxy } },
+  server: { proxy: { "/sandcord": proxy, "/cdn": proxy } },
 });

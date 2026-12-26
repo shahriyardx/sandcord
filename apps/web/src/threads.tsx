@@ -4,7 +4,7 @@ import { Choice, options } from "./controls.tsx";
 import { Button } from "@/components/ui/button";
 import { Lock, MessageSquare, MessagesSquare, Pin, Plus, X } from "./icons.tsx";
 import { useState } from "react";
-import { P } from "@fakecord/server/src/permissions.ts";
+import { P } from "@sandcord/server/src/permissions.ts";
 import { as, openChannel, refresh, useLoad } from "./api.ts";
 import { EmojiImg, withOwnEmoji } from "./extras.tsx";
 import { Markdown, time } from "./markdown.tsx";

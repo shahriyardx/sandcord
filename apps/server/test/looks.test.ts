@@ -32,7 +32,7 @@ test("one person gets a new random look, and bots hear about it", async () => {
   const s = setup(), bob = s.userId("bob"), seen: string[] = [];
   s.world.onEvent((e) => seen.push(e.t));
   try {
-    const r = await fetch(`${s.url}/fakecord/look`, { method: "POST", body: JSON.stringify({ user_id: bob }) });
+    const r = await fetch(`${s.url}/sandcord/look`, { method: "POST", body: JSON.stringify({ user_id: bob }) });
     expect(r.status).toBe(200);
     expect(s.world.users.get(bob)!.username).not.toBe("bob");
     expect(s.world.users.get(bob)!.avatar).toMatch(/^[0-9a-f]{32}$/);
@@ -41,7 +41,7 @@ test("one person gets a new random look, and bots hear about it", async () => {
 });
 
 test("a person that you name yourself keeps the name and gets a picture", async () => {
-  const s = setup(), post = (path: string, body: object) => fetch(`${s.url}/fakecord/${path}`, { method: "POST", body: JSON.stringify(body) });
+  const s = setup(), post = (path: string, body: object) => fetch(`${s.url}/sandcord/${path}`, { method: "POST", body: JSON.stringify(body) });
   try {
     expect((await post("user", { username: "sam" })).status).toBe(200);
     expect((await post("join", { guild_id: s.guildId, username: "kim" })).status).toBe(200);
@@ -53,11 +53,11 @@ test("a person that you name yourself keeps the name and gets a picture", async 
 test("a new server gets an icon that bots can load, and the icon can still go away", async () => {
   const s = setup();
   try {
-    const r = await fetch(`${s.url}/fakecord/guild`, { method: "POST", body: JSON.stringify({ name: "Club", owner_id: s.userId("bob") }) }), g = await r.json() as any;
+    const r = await fetch(`${s.url}/sandcord/guild`, { method: "POST", body: JSON.stringify({ name: "Club", owner_id: s.userId("bob") }) }), g = await r.json() as any;
     expect(g.icon).toMatch(/^[0-9a-f]{32}$/);
     const img = await fetch(`${s.url}/cdn/icons/${g.id}/${g.icon}.png?size=128`);
     expect([img.status, img.headers.get("content-type")]).toEqual([200, "image/png"]);
-    await fetch(`${s.url}/fakecord/as/system/guilds/${g.id}`, { method: "PATCH", body: '{"icon":null}', headers: { "content-type": "application/json" } });
+    await fetch(`${s.url}/sandcord/as/system/guilds/${g.id}`, { method: "PATCH", body: '{"icon":null}', headers: { "content-type": "application/json" } });
     expect(s.world.guilds.get(g.id)!.icon ?? null).toBeNull();
   } finally { await s.stop(); }
 });

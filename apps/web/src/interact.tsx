@@ -85,7 +85,7 @@ function Part({ c, press, busy }: { c: Any; press: Press; busy: string | null })
     case 17: return <div className={shown ? "container" : "container covered"} style={{ borderLeftColor: c.accent_color != null ? hex(c.accent_color) : undefined }} onClickCapture={(e) => { if (!shown) { e.preventDefault(); e.stopPropagation(); setShown(true); } }}>{inside(c.components)}</div>;
     case 24: return <div>{c.items.map((x: Any, i: number) => <details key={i} open={x.expanded}><summary>{x.label}{x.description && <small>{x.description}</small>}</summary>{inside(x.components)}</details>)}</div>;
     case 25: return <button className="icon" aria-label="More" onClick={(e) => openMenu(e, c.groups.flatMap((g: Any, i: number): MenuItem[] => [...(i ? ["-" as const] : []), ...g.components.map((x: Any) => ({ label: `${emojiOf(x.emoji)} ${x.label}`.trim(), hint: x.description, onClick: () => { if (x.disabled) return; if (x.url) open(x.url, "_blank", "noopener"); else press(x); } }))]))}><MoreHorizontal size={20} /></button>;
-    default: return <p className="failed">fakecord cannot show component type {c.type} yet.</p>;
+    default: return <p className="failed">sandcord cannot show component type {c.type} yet.</p>;
   }
 }
 function MessageSelect({ c, press }: { c: Any; press: Press }) {

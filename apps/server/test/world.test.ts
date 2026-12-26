@@ -46,7 +46,7 @@ test("join and leave send events, and a second join fails", () => {
 });
 
 test("data is still there after a restart", () => {
-  const dir = mkdtempSync(join(tmpdir(), "fakecord-")), path = join(dir, "t.db");
+  const dir = mkdtempSync(join(tmpdir(), "sandcord-")), path = join(dir, "t.db");
   const db = openDb(path), first = new World(db);
   const g = first.guilds.values().next().value!;
   const m = first.createMessage(g.owner_id, g.system_channel_id!, { content: "keep me" });

@@ -260,7 +260,7 @@ test("real 429 errors, only when the switch is on", async () => {
 
 test("a person can use every route through the control API, with their own rights", async () => {
   const as = async (who: string, method: string, path: string, body?: unknown) => {
-    const r = await fetch(`${s.url}/fakecord/as/${who}${path}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    const r = await fetch(`${s.url}/sandcord/as/${who}${path}`, { method, headers: { "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
     return { status: r.status, body: r.status === 204 ? null : await r.json() as any };
   };
   const bob = s.userId("bob"), alice = s.userId("alice"), you = s.userId("you");
@@ -274,7 +274,7 @@ test("a person can use every route through the control API, with their own right
 
 test("the view shows only what the person can see", async () => {
   const bob = s.userId("bob"), secret = s.world.createChannel(s.guildId, "secret", { overwrites: [{ id: s.guildId, type: 0, allow: "0", deny: P.VIEW_CHANNEL.toString() }] });
-  const view = async (id: string) => (await (await fetch(`${s.url}/fakecord/view/${id}`)).json() as any).guilds[0].channels.map((c: any) => c.id);
+  const view = async (id: string) => (await (await fetch(`${s.url}/sandcord/view/${id}`)).json() as any).guilds[0].channels.map((c: any) => c.id);
   expect(await view(bob)).not.toContain(secret.id);
   expect(await view(s.userId("you"))).toContain(secret.id);
 });

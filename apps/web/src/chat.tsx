@@ -1,6 +1,6 @@
 import { AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Trash2, UserPlus, Users, Volume2, X, BellOff, Clock, Grid, Link2, Poll as PollIcon, Sticker as StickerIcon, Upload } from "./icons.tsx";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { P } from "@fakecord/server/src/permissions.ts";
+import { P } from "@sandcord/server/src/permissions.ts";
 import { as, jumpTo, linkTo, loadOlder, openChannel } from "./api.ts";
 import { EMOJI, PARTS, recent, used } from "./emoji.ts";
 import { allEmoji, emojiKey, EmojiImg, forward, Forwarded, INVITE, InviteCard, newPoll, Poll, showPeople, StickerImg, withOwnEmoji } from "./extras.tsx";
@@ -251,7 +251,7 @@ export function EmojiPicker({ at, pick, close, sticker, first = "emoji" }: { at:
     ...guilds.map((g): Part => ({ id: g.id, title: g.name, mark: <span className="mini"><GuildIcon guild={g} size={28} /></span>, list: g.emojis.filter((e) => has(e.name)).map((e) => one(e.name, <EmojiImg e={e} size={32} />, () => pick(`${e.name}:${e.id}`, e), e.id)) })),
     ...PARTS.map(([title, from], i): Part => { const a = EMOJI.findIndex(([n]) => n === from), b = PARTS[i + 1] ? EMOJI.findIndex(([n]) => n === PARTS[i + 1]![1]) : EMOJI.length; return { id: from, title, mark: <span className="mark">{EMOJI[a]![1]}</span>, list: EMOJI.slice(a, b).filter(([n]) => has(n)).map(([n, x]) => one(n, x, () => pick(x))) }; }),
   ] : [...guilds.map((g): Part => ({ id: g.id, title: g.name, mark: <span className="mini"><GuildIcon guild={g} size={28} /></span>, list: g.stickers.filter((x) => has(x.name)).map((x) => one(x.name, <StickerImg s={x} size={86} />, () => sticker!(x), x.id)) })),
-    { id: "packs", title: "fakecord basics", mark: <StickerIcon size={20} />, list: packs.filter((x) => has(x.name)).map((x) => one(x.name, <StickerImg s={x} size={86} />, () => sticker!(x), x.id)) }];
+    { id: "packs", title: "sandcord basics", mark: <StickerIcon size={20} />, list: packs.filter((x) => has(x.name)).map((x) => one(x.name, <StickerImg s={x} size={86} />, () => sticker!(x), x.id)) }];
   const full = parts.filter((p) => p.list.length);
   return (
     <div className="picker" ref={ref} role="dialog" aria-label={tab === "emoji" ? "Emoji" : "Stickers"} style={{ left: Math.max(8, Math.min(at.x - 424, innerWidth - 432)), top: Math.max(8, Math.min(at.y - 440, innerHeight - 448)) }} onKeyDown={(e) => e.key === "Escape" && close()}>
@@ -291,7 +291,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   useEffect(() => setPick(0), [word]);
   useEffect(() => { if (s.reply) area.current?.focus(); }, [s.reply]);
   useLayoutEffect(() => { const a = area.current; if (a) { a.style.height = "auto"; a.style.height = `${Math.min(a.scrollHeight, innerHeight / 2)}px`; } }, [text]);
-  useEffect(() => { const put = (e: Event) => { setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${(e as CustomEvent<string>).detail} `); setTimeout(() => area.current?.focus(), 50); }; addEventListener("fakecord:insert", put); return () => removeEventListener("fakecord:insert", put); }, []);
+  useEffect(() => { const put = (e: Event) => { setText((t) => `${t}${t && !t.endsWith(" ") ? " " : ""}${(e as CustomEvent<string>).detail} `); setTimeout(() => area.current?.focus(), 50); }; addEventListener("sandcord:insert", put); return () => removeEventListener("sandcord:insert", put); }, []);
   const muted = guild?.members.find((m) => m.user.id === s.me)?.communication_disabled_until, timedOut = !!muted && Date.parse(muted) > Date.now();
   if (channel.thread_metadata?.locked && !(BigInt(channel.permissions) & P.MANAGE_THREADS)) return <div className="composer off">This thread is locked.</div>;
   if (guild && !(BigInt(channel.permissions) & P.SEND_MESSAGES)) return <div className="composer off">{timedOut ? `You are in timeout. It ends ${time(Date.parse(muted!), "R")}.` : "You do not have permission to send messages in this channel."}</div>;

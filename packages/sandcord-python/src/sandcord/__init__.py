@@ -1,7 +1,7 @@
-"""Points a bot (discord.py, py-cord, disnake, nextcord, hikari) to a local fakecord server.
+"""Points a bot (discord.py, py-cord, disnake, nextcord, hikari) to a local sandcord server.
 
-    import fakecord
-    fakecord.connect()
+    import sandcord
+    sandcord.connect()
 """
 
 import importlib.abc
@@ -17,18 +17,18 @@ _BLOCKED = ("discord.com", "discord.gg", "discordapp.com", "discordapp.net", "di
 _connected = False
 
 
-class FakecordError(RuntimeError):
+class SandcordError(RuntimeError):
     pass
 
 
 def connect(url: str | None = None) -> None:
-    """Call this before you create the bot. It does nothing if FAKECORD=off."""
+    """Call this before you create the bot. It does nothing if SANDCORD=off."""
     global _connected
-    if _connected or os.environ.get("FAKECORD", "").lower() == "off":
+    if _connected or os.environ.get("SANDCORD", "").lower() == "off":
         return
-    url = (url or os.environ.get("FAKECORD_URL") or DEFAULT_URL).rstrip("/")
+    url = (url or os.environ.get("SANDCORD_URL") or DEFAULT_URL).rstrip("/")
     if not _is_running(url):
-        raise FakecordError(f"fakecord is not running at {url}. Start it: run 'bun start' in the fakecord folder.")
+        raise SandcordError(f"sandcord is not running at {url}. Start it: run 'bun start' in the sandcord folder.")
 
     _block_discord()
     for name, patch in _PATCHES.items():
@@ -36,15 +36,15 @@ def connect(url: str | None = None) -> None:
             patch(sys.modules[name], url)
     sys.meta_path.insert(0, _PatchOnImport(url))
     _connected = True
-    print(f"[fakecord] This bot uses the FAKE Discord at {url}", file=sys.stderr)
+    print(f"[sandcord] This bot uses the FAKE Discord at {url}", file=sys.stderr)
 
 
 def _is_running(url: str) -> bool:
     try:
         # No proxy: the server is on this computer or on the local network.
         opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
-        with opener.open(url + "/fakecord/health", timeout=3) as response:
-            return json.load(response).get("fakecord") is True
+        with opener.open(url + "/sandcord/health", timeout=3) as response:
+            return json.load(response).get("sandcord") is True
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -53,7 +53,7 @@ def _is_running(url: str) -> bool:
 def _check(host) -> None:
     name = (host.decode() if isinstance(host, bytes) else str(host or "")).rstrip(".").lower()
     if any(name == b or name.endswith("." + b) for b in _BLOCKED):
-        raise FakecordError(f"fakecord blocked a connection to real Discord ({name})")
+        raise SandcordError(f"sandcord blocked a connection to real Discord ({name})")
 
 
 def _block_discord() -> None:
@@ -96,7 +96,7 @@ def _discord_http(module, url: str) -> None:
         if hasattr(module, name):
             setattr(module, name, _keep_address(getattr(module, name), route, url))
 
-    # Voice always uses wss://, and fakecord has no encryption.
+    # Voice always uses wss://, and sandcord has no encryption.
     voice = url.split("/")[2] if url.startswith("http://") else None
     real_connect = module.HTTPClient.ws_connect
 

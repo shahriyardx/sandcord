@@ -1,4 +1,4 @@
-import { connect } from "fakecord";
+import { connect } from "sandcord";
 import {
   ActionRowBuilder, ApplicationCommandType, ApplicationRoleConnectionMetadataType, ButtonBuilder, ButtonStyle, ChannelType, Client, ContainerBuilder, ContextMenuCommandBuilder, EmbedBuilder, Events, GatewayIntentBits as I,
   LabelBuilder, MessageFlags, ModalBuilder, SKUType, SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,

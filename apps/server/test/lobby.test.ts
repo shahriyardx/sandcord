@@ -83,13 +83,13 @@ test("a button opens an activity, and the bot can read who plays", async () => {
   const bot = await new Client(s.url).login(1);
   await bot.event("GUILD_CREATE");
   s.world.apps.get(BOT)!.commands.push({ id: "123456789012345678", guild_id: null, body: { name: "play", type: 1, description: "x" } } as any);
-  const run = fetch(`${s.url}/fakecord/interaction`, { method: "POST", body: JSON.stringify({ type: 2, user_id: bob, channel_id: s.channelId, app_id: BOT, command_id: "123456789012345678" }) }).then((r) => r.json() as any);
+  const run = fetch(`${s.url}/sandcord/interaction`, { method: "POST", body: JSON.stringify({ type: 2, user_id: bob, channel_id: s.channelId, app_id: BOT, command_id: "123456789012345678" }) }).then((r) => r.json() as any);
   const i = (await bot.event("INTERACTION_CREATE")).d;
   const answer = await fetch(`${s.url}/api/v10/interactions/${i.id}/${i.token}/callback?with_response=true`, { method: "POST", body: JSON.stringify({ type: 12 }), headers: { "content-type": "application/json" } }).then((r) => r.json() as any);
   const id = answer.resource.activity_instance.id;
   expect((await run).activity.instance_id).toBe(id);
   expect((await s.api("GET", `/applications/${BOT}/activity-instances/${id}`)).body).toMatchObject({ application_id: BOT, instance_id: id, location: { kind: "gc", channel_id: s.channelId, guild_id: g }, users: [bob] });
-  const change = (user_id: string, on: boolean) => fetch(`${s.url}/fakecord/activity`, { method: "POST", body: JSON.stringify({ instance_id: id, user_id, on }) });
+  const change = (user_id: string, on: boolean) => fetch(`${s.url}/sandcord/activity`, { method: "POST", body: JSON.stringify({ instance_id: id, user_id, on }) });
   await change(alice, true);
   expect((await s.api("GET", `/applications/${BOT}/activity-instances/${id}`)).body.users).toEqual([bob, alice]);
   await change(alice, false); await change(bob, false);

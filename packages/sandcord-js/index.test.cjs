@@ -10,17 +10,17 @@ const run = (code, env = {}) =>
 test("stops when the server is not running", () => {
   const r = run(`require("./index.cjs").connect("http://127.0.0.1:1"); console.log("went on")`);
   assert.notEqual(r.status, 0);
-  assert.match(r.stderr, /fakecord is not running at http:\/\/127\.0\.0\.1:1/);
+  assert.match(r.stderr, /sandcord is not running at http:\/\/127\.0\.0\.1:1/);
   assert.equal(r.stdout, "");
 });
 
-test("FAKECORD=off changes nothing", () => {
-  const r = run(`const dns = require("node:dns"), a = dns.lookup; require("./index.cjs").connect("http://127.0.0.1:1"); console.log(a === dns.lookup)`, { FAKECORD: "off" });
+test("SANDCORD=off changes nothing", () => {
+  const r = run(`const dns = require("node:dns"), a = dns.lookup; require("./index.cjs").connect("http://127.0.0.1:1"); console.log(a === dns.lookup)`, { SANDCORD: "off" });
   assert.equal(r.stdout.trim(), "true");
 });
 
-test("fetch goes to fakecord for the API and the login addresses", async () => {
-  const server = http.createServer((q, res) => res.end(q.url === "/fakecord/health" ? '{"fakecord":true}' : q.url)).listen(0, "127.0.0.1");
+test("fetch goes to sandcord for the API and the login addresses", async () => {
+  const server = http.createServer((q, res) => res.end(q.url === "/sandcord/health" ? '{"sandcord":true}' : q.url)).listen(0, "127.0.0.1");
   await new Promise((f) => server.once("listening", f));
   const { spawn } = require("node:child_process");
   const code = `require("./index.cjs").connect("http://127.0.0.1:${server.address().port}");
@@ -34,8 +34,8 @@ test("fetch goes to fakecord for the API and the login addresses", async () => {
 });
 
 if (globalThis.Bun) {
-  test("voice stays a plain line when fakecord has a password", async () => {
-    const lines = [], server = http.createServer((_, res) => res.end('{"fakecord":true}')).listen(0, "127.0.0.1");
+  test("voice stays a plain line when sandcord has a password", async () => {
+    const lines = [], server = http.createServer((_, res) => res.end('{"sandcord":true}')).listen(0, "127.0.0.1");
     server.on("upgrade", (_, c) => { lines.push("plain"); c.destroy(); }).on("clientError", (_, c) => { lines.push("encrypted"); c.destroy(); });
     await new Promise((f) => server.once("listening", f));
     const at = `127.0.0.1:${server.address().port}`;
@@ -47,10 +47,10 @@ if (globalThis.Bun) {
   });
   test("a bot in one file (bun build --compile) starts one time only", async () => {
     const { mkdtempSync, rmSync, writeFileSync } = require("node:fs"), { join } = require("node:path");
-    const dir = mkdtempSync(join(require("node:os").tmpdir(), "fakecord-"));
+    const dir = mkdtempSync(join(require("node:os").tmpdir(), "sandcord-"));
     writeFileSync(join(dir, "bot.js"), `const n = +(process.env.DEPTH ?? 0); process.env.DEPTH = n + 1; if (n) process.exit(9);
       require(${JSON.stringify(join(__dirname, "index.cjs"))}).connect("http://127.0.0.1:" + process.argv.at(-1)); console.log("started");`);
-    const server = http.createServer((_, res) => res.end('{"fakecord":true}')).listen(0, "127.0.0.1");
+    const server = http.createServer((_, res) => res.end('{"sandcord":true}')).listen(0, "127.0.0.1");
     await new Promise((f) => server.once("listening", f));
     const go = (cmd, args) => new Promise((done) => { const c = require("node:child_process").spawn(cmd, args, { cwd: dir }); let out = ""; c.stdout.on("data", (d) => { out += d; }); c.once("close", () => done(out)); });
     await go(process.execPath, ["build", "--compile", "bot.js", "--outfile", "bot"]);
@@ -62,7 +62,7 @@ if (globalThis.Bun) {
 
 // The address does not exist, so a leak in this test reaches nobody.
 test("blocks real Discord on every road", async () => {
-  const server = http.createServer((_, res) => res.end('{"fakecord":true}')).listen(0, "127.0.0.1");
+  const server = http.createServer((_, res) => res.end('{"sandcord":true}')).listen(0, "127.0.0.1");
   await new Promise((f) => server.once("listening", f));
   const { spawn } = require("node:child_process");
   const code = `
@@ -78,13 +78,13 @@ test("blocks real Discord on every road", async () => {
       ...(globalThis.Bun ? { socket: async () => new WebSocket("wss://no.such.discord.com") } : {}),
     };
     (async () => {
-      for (const [name, go] of Object.entries(roads)) await go().then(() => console.log(name, "LEAK"), (e) => { const m = (e.cause ?? e).message; if (!m.startsWith("fakecord blocked")) console.log(name, m); });
+      for (const [name, go] of Object.entries(roads)) await go().then(() => console.log(name, "LEAK"), (e) => { const m = (e.cause ?? e).message; if (!m.startsWith("sandcord blocked")) console.log(name, m); });
       console.log((await util.promisify(dns.lookup)("127.0.0.1")).address);
     })()`;
   const child = spawn(process.execPath, ["-e", code], { cwd: __dirname });
   let out = "";
   child.stdout.on("data", (d) => { out += d; });
-  child.stderr.on("data", (d) => { if (!String(d).startsWith("[fakecord]")) out += d; });
+  child.stderr.on("data", (d) => { if (!String(d).startsWith("[sandcord]")) out += d; });
   await new Promise((f) => child.once("close", f));
   server.close();
   assert.equal(out.trim(), "127.0.0.1");

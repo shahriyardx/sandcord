@@ -185,7 +185,7 @@ export function setConnections(w: World, userId: ID, items: unknown): void {
 export const person = (c: C): ID => {
   const id = c.get("actor");
   if (c.get("app") && !c.get("login")) throw new ApiError(403, 20001, "Bots cannot use this endpoint");
-  if (id === SYSTEM) throw new ApiError(400, 0, "fakecord: choose a user for this action");
+  if (id === SYSTEM) throw new ApiError(400, 0, "sandcord: choose a user for this action");
   return id;
 };
 

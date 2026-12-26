@@ -64,7 +64,7 @@ export class Interactions {
       const part = flat(message.components as Any[]).find((x) => x.custom_id === b.custom_id);
       if (!part || part.disabled) throw invalidForm("custom_id", "COMPONENT_VALIDATION_FAILED", "Component validation failed");
       const owner = message.webhook_author ? message.application_id ?? "" : message.author_id;
-      if (!w.apps.has(owner)) throw new ApiError(400, 0, "fakecord: this message is not from a bot");
+      if (!w.apps.has(owner)) throw new ApiError(400, 0, "sandcord: this message is not from a bot");
       appId = owner;
       data = { custom_id: part.custom_id, component_type: part.type, id: part.id, ...(part.min_values !== undefined ? { values: found.values(part, b.values) } : {}), ...(part.type !== 2 && part.type !== 3 ? found.json() : {}) };
       info.source = message.id;

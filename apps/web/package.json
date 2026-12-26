@@ -1,5 +1,5 @@
 {
-  "name": "@fakecord/web",
+  "name": "@sandcord/web",
   "private": true,
   "type": "module",
   "scripts": {
@@ -30,6 +30,6 @@
     "@types/react-dom": "^19.3.0",
     "@vitejs/plugin-react": "^6.4.0",
     "vite": "^8.4.6",
-    "@fakecord/server": "workspace:*"
+    "@sandcord/server": "workspace:*"
   }
 }

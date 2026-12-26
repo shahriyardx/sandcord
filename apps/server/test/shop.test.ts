@@ -3,7 +3,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { BOT, Client, setup } from "./helpers.ts";
 
 let s: ReturnType<typeof setup>, bot: Client, g: string, bob: string, alice: string, skus: Record<string, string>;
-const control = (path: string, body: object) => fetch(`${s.url}/fakecord/${path}`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
+const control = (path: string, body: object) => fetch(`${s.url}/sandcord/${path}`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
 const app = `/applications/${BOT}`;
 beforeAll(async () => {
   s = setup(); g = s.guildId; bob = s.userId("bob"); alice = s.userId("alice");
@@ -108,6 +108,6 @@ test("a deleted SKU ends all of its plans", async () => {
 });
 
 test("our pages can act as a bot", async () => {
-  expect((await fetch(`${s.url}/fakecord/as/${BOT}/applications/${BOT}/emojis`)).status).toBe(200);
-  expect((await fetch(`${s.url}/fakecord/as/${bob}/applications/${BOT}/emojis`)).status).toBe(403);
+  expect((await fetch(`${s.url}/sandcord/as/${BOT}/applications/${BOT}/emojis`)).status).toBe(200);
+  expect((await fetch(`${s.url}/sandcord/as/${bob}/applications/${BOT}/emojis`)).status).toBe(403);
 });

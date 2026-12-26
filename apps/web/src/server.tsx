@@ -3,7 +3,7 @@ import { Choice, options, Toggle } from "./controls.tsx";
 import { Button } from "@/components/ui/button";
 import { Plus } from "./icons.tsx";
 import { type ReactNode, useState } from "react";
-import { P } from "@fakecord/server/src/permissions.ts";
+import { P } from "@sandcord/server/src/permissions.ts";
 import { as, control, useLoad } from "./api.ts";
 import { EmojiImg, emojiText, inviteLink, newInvite, parseEmoji, StickerImg } from "./extras.tsx";
 import { time } from "./markdown.tsx";
@@ -39,7 +39,7 @@ export function Stickers({ g }: { g: Guild }) {
       await as("POST", base, v, { files: data ? [new File([bytes], "sticker.png", { type: /data:([^;]+)/.exec(head!)?.[1] })] : [] });
     })}><Plus size={16} /> Add sticker</Button>
     <div className="people">{g.stickers.map((x) => <Item key={x.id} icon={<StickerImg s={x} size={64} />} title={x.name} note={x.description}><Act onClick={() => copy(x.id)}>Copy ID</Act><Act onClick={() => ask("Edit sticker", [{ name: "name", label: "Name", value: x.name, required: true, max: 30 }, { name: "tags", label: "Emoji that fits", value: x.tags, required: true }, { name: "description", label: "Description", value: x.description ?? "", max: 100 }], "Save", (v) => as("PATCH", `${base}/${x.id}`, v))}>Edit</Act><Act red onClick={() => quiet(as("DELETE", `${base}/${x.id}`))}>Delete</Act></Item>)}</div>
-    {!g.stickers.length && <p>This server has no stickers of its own. All people can use the pack “fakecord basics”.</p>}</>;
+    {!g.stickers.length && <p>This server has no stickers of its own. All people can use the pack “sandcord basics”.</p>}</>;
 }
 
 export function Sounds({ g }: { g: Guild }) {
@@ -52,7 +52,7 @@ export function Sounds({ g }: { g: Guild }) {
     <div className="people">{g.soundboard_sounds.map((x) => <Item key={x.sound_id} icon={x.emoji_id || x.emoji_name ? <EmojiImg e={{ id: x.emoji_id, name: x.emoji_name ?? "" }} size={24} /> : undefined} title={x.name} note={`volume ${Math.round(x.volume * 100)}`}>
       <Act onClick={() => { const a = new Audio(`/cdn/soundboard-sounds/${x.sound_id}`); a.volume = x.volume; a.play().catch((e) => toast(e.message, true)); }}>Listen</Act><Act onClick={() => copy(x.sound_id)}>Copy ID</Act>
       <Act onClick={() => ask("Edit sound", fields(x), "Save", (v) => as("PATCH", `${base}/${x.sound_id}`, body(v)))}>Edit</Act><Act red onClick={() => quiet(as("DELETE", `${base}/${x.sound_id}`))}>Delete</Act></Item>)}</div>
-    {!g.soundboard_sounds.length && <p>This server has no sounds of its own. All people can use the fakecord sounds.</p>}</>;
+    {!g.soundboard_sounds.length && <p>This server has no sounds of its own. All people can use the sandcord sounds.</p>}</>;
 }
 
 // ---- Webhooks and bots ----

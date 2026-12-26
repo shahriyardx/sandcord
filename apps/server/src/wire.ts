@@ -88,7 +88,7 @@ export const guildSticker = (w: World, s: Sticker, withUser = false) => ({
 });
 /** The one sticker pack that everybody has. The pictures are our own. */
 export const PACK = {
-  id: "100000000000000000", sku_id: "100000000000000000", name: "fakecord basics", description: "Simple stickers for tests",
+  id: "100000000000000000", sku_id: "100000000000000000", name: "sandcord basics", description: "Simple stickers for tests",
   stickers: ["Hello", "Yes", "No", "Party", "Oops", "Love"].map((name, i) => ({ id: String(100000000000000001n + BigInt(i)), name, tags: name.toLowerCase(), type: 1, format_type: 1, description: name, pack_id: "100000000000000000", sort_value: i })),
 };
 export const packSticker = (id: ID) => PACK.stickers.find((s) => s.id === id);

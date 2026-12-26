@@ -1,9 +1,9 @@
-"""A bot with no helper: hikari itself gets the address of fakecord."""
+"""A bot with no helper: hikari itself gets the address of sandcord."""
 import os
 
 import hikari
 
-url = os.environ["FAKECORD_URL"]
+url = os.environ["SANDCORD_URL"]
 bot = hikari.GatewayBot(os.environ["TOKEN"], intents=hikari.Intents.ALL, rest_url=f"{url}/api/v10", banner=None)
 
 

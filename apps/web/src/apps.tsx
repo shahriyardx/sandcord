@@ -4,8 +4,8 @@ import { Choice, Combo, options, Tick } from "./controls.tsx";
 import { Button } from "@/components/ui/button";
 import { Copy, Plus } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
-import { P } from "@fakecord/server/src/permissions.ts";
-import { PROVIDERS } from "@fakecord/server/src/providers.ts";
+import { P } from "@sandcord/server/src/permissions.ts";
+import { PROVIDERS } from "@sandcord/server/src/providers.ts";
 import { control, read } from "./api.ts";
 import { copy } from "./members.tsx";
 import { Card, DataTable, Nothing, State } from "./shell.tsx";
@@ -19,7 +19,7 @@ const people = (server: Server) => server.users.filter((u) => !u.bot);
 const select = (users: User[]): [string, string][] => users.map((u) => [u.id, u.global_name || u.username]);
 const nameFor = (id: string) => { const u = get().server?.users.find((x) => x.id === id); return u?.global_name || u?.username || id; };
 const words = (k: string) => k.toLowerCase().replaceAll("_", " ").replace(/^./, (x) => x.toUpperCase()).replace("guild", "server");
-/** Loads fakecord data now, and again after each change. */
+/** Loads sandcord data now, and again after each change. */
 function useRead<T>(path: string, empty: T): T {
   const { server } = useStore(), [v, setV] = useState<T>(empty);
   useEffect(() => { let here = true; read(path).then((x) => here && setV(x), () => {}); return () => { here = false; }; }, [path, server]);
@@ -40,7 +40,7 @@ export function readLink(search: string): Any {
 }
 export function Authorize() {
   const { server, me } = useStore(), link = readLink(location.search), [info, setInfo] = useState<Any | null>(null), [wrong, setWrong] = useState(""), [guild, setGuild] = useState(""), [channel, setChannel] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
-  const post = (more: object) => fetch("/fakecord/oauth2/authorize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...link, user_id: me, ...more }) })
+  const post = (more: object) => fetch("/sandcord/oauth2/authorize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...link, user_id: me, ...more }) })
     .then(async (r) => { const b = await r.json(); if (!r.ok) throw new Error([b.message, ...Object.values(b.errors ?? {}).map((e: any) => e._errors?.[0]?.message)].filter(Boolean).join(": ")); return b; });
   const finish = (more: object) => { setBusy(true); post(more).then((r) => { if (r.location) location.href = r.location; else setDone(true); }, (e) => { setBusy(false); setWrong(e.message); }); };
   useEffect(() => {
@@ -124,7 +124,7 @@ export const loginAddress = (origin: string, id: string, scopes: string[], redir
 export function LoginCard({ bot }: { bot: Bot }) {
   const saved = bot.redirect_uris.join("\n"), [text, setText] = useState(saved), [verify, setVerify] = useState(bot.role_connections_verification_url ?? ""), [scopes, setScopes] = useState(["identify"]);
   const first = text.split("\n")[0]?.trim() || "http://localhost:3000/callback", address = loginAddress(location.origin, bot.id, scopes, first), changed = text !== saved || verify !== (bot.role_connections_verification_url ?? "");
-  return <Card title="Log in with Discord" about="For websites that let people log in with Discord. Use any client secret: fakecord accepts all.">
+  return <Card title="Log in with Discord" about="For websites that let people log in with Discord. Use any client secret: sandcord accepts all.">
     <FieldRow field={{ name: "r", label: "Redirect addresses", type: "textarea", placeholder: "http://localhost:3000/callback", hint: "One on each line. If this is empty, every http address is good." }} value={text} onChange={setText} />
     <FieldRow field={{ name: "v", label: "Linked roles page", placeholder: "http://localhost:3000/linked-role", hint: "Where a person goes to connect their account for a linked role." }} value={verify} onChange={setVerify} />
     <Button disabled={!changed} onClick={() => control("app/settings", { app_id: bot.id, redirect_uris: text.split("\n").map((x) => x.trim()).filter(Boolean), role_connections_verification_url: verify || null }).then(() => toast("Saved."), () => {})}>Save</Button>
@@ -171,7 +171,7 @@ export function Activities({ only, app }: { only?: string; app?: string }) {
   const { server } = useStore(), all = useRead<Activity[]>("activities", []).filter((a) => (!only || a.instance_id === only) && (!app || a.application_id === app)), go = (a: Activity, user_id: string, on: boolean) => control("activity", { instance_id: a.instance_id, user_id, on }).catch(() => {});
   if (!all.length) return <p>No activity runs now. It starts when a bot answers a command or button with “launch activity”.</p>;
   return <>{all.map((a): ReactNode => <div key={a.instance_id}>
-    <p><b>{nameFor(a.application_id)}</b> runs in #{server!.guilds.flatMap((g) => g.channels).find((c) => c.id === a.location.channel_id)?.name ?? "a private chat"}. fakecord does not show the app itself, only who is in it.</p>
+    <p><b>{nameFor(a.application_id)}</b> runs in #{server!.guilds.flatMap((g) => g.channels).find((c) => c.id === a.location.channel_id)?.name ?? "a private chat"}. sandcord does not show the app itself, only who is in it.</p>
     {a.users.filter((u) => server!.users.some((x) => x.id === u)).map((u) => <div key={u} className="person"><Avatar user={server!.users.find((x) => x.id === u)!} /><span><b>{nameFor(u)}</b></span><Button variant="secondary" onClick={() => go(a, u, false)}>Leaves</Button></div>)}
     <div className="row"><Combo className="w-60" label="Someone joins" placeholder="Someone joins…" value={[]} onChange={(v) => go(a, v[0]!, true)} list={people(server!).filter((u) => !a.users.includes(u.id)).map((u) => ({ value: u.id, label: u.username, icon: <Avatar user={u} size={20} /> }))} /><Button variant="secondary" onClick={() => copy(a.instance_id)}>Copy ID</Button></div>
   </div>)}</>;

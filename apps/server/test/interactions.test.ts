@@ -11,7 +11,7 @@ beforeEach(async () => {
 afterEach(async () => { bot.ws.close(); await s.stop(); });
 
 const control = async (path: string, body: object) => {
-  const r = await fetch(`${s.url}/fakecord/${path}`, { method: "POST", body: JSON.stringify(body) }).catch(() => new Response('{"result":"test ended"}'));
+  const r = await fetch(`${s.url}/sandcord/${path}`, { method: "POST", body: JSON.stringify(body) }).catch(() => new Response('{"result":"test ended"}'));
   return { status: r.status, body: await r.json() as any };
 };
 const make = async (body: object, guild = true) => (await s.api("POST", `/applications/${BOT}${guild ? `/guilds/${s.guildId}` : ""}/commands`, { description: "x", ...body })).body;
@@ -64,7 +64,7 @@ test("only one person sees a private answer", async () => {
   const done = run(await make({ name: "secret" })), i = await next();
   await answer(i, 4, { content: "psst", flags: 64 });
   const id = (await done).body.message_id;
-  const read = async (who: string) => (await fetch(`${s.url}/fakecord/as/${who}/channels/${s.channelId}/messages`).then((r) => r.json()) as any[]).some((m) => m.id === id);
+  const read = async (who: string) => (await fetch(`${s.url}/sandcord/as/${who}/channels/${s.channelId}/messages`).then((r) => r.json()) as any[]).some((m) => m.id === id);
   expect(await read(alice)).toBe(true);
   expect(await read(bob)).toBe(false);
   expect((await s.api("GET", `/channels/${s.channelId}/messages/${id}`)).body.code).toBe(10008);
@@ -121,12 +121,12 @@ test("commands on a user and on a message", async () => {
 
 test("a command can need a permission, and an admin can give or take it", async () => {
   const c = await make({ name: "purge", default_member_permissions: "8192" });
-  const list = async (who: string) => (await fetch(`${s.url}/fakecord/commands/${s.channelId}?user=${who}`).then((r) => r.json()) as any[]).map((x) => x.name);
+  const list = async (who: string) => (await fetch(`${s.url}/sandcord/commands/${s.channelId}?user=${who}`).then((r) => r.json()) as any[]).map((x) => x.name);
   expect(await list(bob)).toEqual([]);
   expect((await run(c, { user_id: bob })).status).toBe(403);
   const path = `/applications/${BOT}/guilds/${s.guildId}/commands`;
   expect((await s.api("PUT", `${path}/${c.id}/permissions`, { permissions: [] })).body.code).toBe(20001);
-  const put = await fetch(`${s.url}/fakecord/as/${s.userId("you")}${path}/${c.id}/permissions`, { method: "PUT", body: JSON.stringify({ permissions: [{ id: bob, type: 2, permission: true }] }) });
+  const put = await fetch(`${s.url}/sandcord/as/${s.userId("you")}${path}/${c.id}/permissions`, { method: "PUT", body: JSON.stringify({ permissions: [{ id: bob, type: 2, permission: true }] }) });
   expect(put.status).toBe(200);
   expect(await list(bob)).toEqual(["purge"]);
   expect((await bot.event("APPLICATION_COMMAND_PERMISSIONS_UPDATE")).d).toMatchObject({ id: c.id, permissions: [{ id: bob, type: 2, permission: true }] });

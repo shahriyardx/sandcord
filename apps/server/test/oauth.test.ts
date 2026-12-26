@@ -7,7 +7,7 @@ import { BOT, setup, TOKEN } from "./helpers.ts";
 let s: ReturnType<typeof setup>, g: string, you: string, bob: string, alice: string;
 beforeAll(() => { s = setup(); g = s.guildId; s.world.ensureApp(BOT); you = s.world.guilds.get(g)!.owner_id; bob = s.userId("bob"); alice = s.userId("alice"); });
 afterAll(() => s.stop());
-const control = (path: string, body: object) => fetch(`${s.url}/fakecord/${path}`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
+const control = (path: string, body: object) => fetch(`${s.url}/sandcord/${path}`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
 const BACK = "http://localhost:3000/callback", basic = { authorization: `Basic ${btoa(`${BOT}:my-real-secret`)}` };
 const allow = async (more: object) => { const r = await control("oauth2/authorize", { user_id: bob, client_id: BOT, response_type: "code", redirect_uri: BACK, scope: "identify", ...more }); return { ...r, url: r.body.location ? new URL(r.body.location) : null }; };
 const form = async (path: string, body: Record<string, string>, headers: Record<string, string> = basic) => {
@@ -168,6 +168,6 @@ test("an invite for chosen people", async () => {
   expect(await (await fetch(`${s.url}/api/v10${base}`, { headers: { authorization: `Bot ${TOKEN}` } })).text()).toBe(`user_id\n${ben}\n`);
   expect((await control("join", { invite: code, user_id: ann })).body.code).toBe(10006);
   expect((await control("join", { invite: code, user_id: ben })).status).toBe(200);
-  expect((await fetch(`${s.url}/fakecord/as/${ann}/invites/${code}`)).status).toBe(404);
-  expect((await fetch(`${s.url}/fakecord/as/${alice}${base}`)).status).toBe(403);
+  expect((await fetch(`${s.url}/sandcord/as/${ann}/invites/${code}`)).status).toBe(404);
+  expect((await fetch(`${s.url}/sandcord/as/${alice}${base}`)).status).toBe(403);
 });

@@ -11,7 +11,7 @@ let s: ReturnType<typeof setup>, g: string, bob: string, alice: string;
 beforeEach(() => { s = setup(); g = s.guildId; s.world.ensureApp(BOT); bob = s.userId("bob"); alice = s.userId("alice"); s.world.setMemberRole(null, g, BOT, admin(), true); });
 afterEach(() => s.stop());
 const admin = () => s.world.createRole(g, "Admin", { permissions: "8" }).id;
-const control = (path: string, body: object) => fetch(`${s.url}/fakecord/${path}`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
+const control = (path: string, body: object) => fetch(`${s.url}/sandcord/${path}`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
 const voice = () => s.world.channelsOf(g).find((c) => c.type === 2)!;
 
 test("an invite with an unknown target is refused and leaves nothing behind", async () => {
@@ -75,8 +75,8 @@ test("a browser app can log in from an address that the app has saved, and from 
   expect((await ask("/api/v10/users/@me", "https://evil.example", bearer)).status).toBe(403);
   expect((await ask("/api/oauth2/token", "https://evil.example", { method: "POST" })).status).toBe(403);
   expect((await ask("/api/v10/users/@me", mine, { headers: { authorization: `Bot ${TOKEN}` } })).status).toBe(403);
-  expect((await ask("/fakecord/state", mine)).status).toBe(403);
-  expect((await ask("/fakecord/reset", mine, { method: "OPTIONS" })).status).toBe(403);
+  expect((await ask("/sandcord/state", mine)).status).toBe(403);
+  expect((await ask("/sandcord/reset", mine, { method: "OPTIONS" })).status).toBe(403);
 });
 
 test("a browser login stays inside its own app, and the origin null is never good", async () => {
@@ -105,7 +105,7 @@ test("a browser login stays inside its own app, and the origin null is never goo
 test("a command with bad places is refused, and the menu still works", async () => {
   for (const bad of [{ contexts: 5 }, { contexts: [7] }, { integration_types: "0" }]) expect((await s.api("POST", `/applications/${BOT}/commands`, { name: "x", description: "x", ...bad })).status).toBe(400);
   expect((await s.api("POST", `/applications/${BOT}/commands`, { name: "ok", description: "x", contexts: [0, 1, 2], integration_types: [0, 1] })).status).toBe(201);
-  expect((await fetch(`${s.url}/fakecord/commands/${s.channelId}?user=${bob}`)).status).toBe(200);
+  expect((await fetch(`${s.url}/sandcord/commands/${s.channelId}?user=${bob}`)).status).toBe(200);
 });
 
 test("the events and activities of a deleted channel end", async () => {

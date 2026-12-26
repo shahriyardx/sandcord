@@ -2,7 +2,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useState } from "react";
 import { IdCard, MoreHorizontal, Plus, X } from "./icons.tsx";
-import { P } from "@fakecord/server/src/permissions.ts";
+import { P } from "@sandcord/server/src/permissions.ts";
 import { editConnections } from "./apps.tsx";
 import { as, become, control, openDm } from "./api.ts";
 import { appItems } from "./interact.tsx";
@@ -36,7 +36,7 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
     { label: "Profile", onClick: () => showProfile(user) },
     ...(!user.bot && !self ? [{ label: `Act as ${name}`, onClick: () => become(user.id) }] : []),
     ...(!user.bot ? [{ label: "Set Status", children: [...STATUS.map(([x, label]) => ({ label, ...(m ? { checked: m.status === x } : {}), onClick: () => control("presence", { user_id: user.id, status: x }) })), "-" as const, { label: "Set Activity…", onClick: () => setActivity(user.id) }] }, { label: "New Random Look", onClick: () => control("look", { user_id: user.id }) }] : []),
-    ...(guild ? [{ label: "Mention", onClick: () => { dispatchEvent(new CustomEvent("fakecord:insert", { detail: `<@${user.id}>` })); } }] : []),
+    ...(guild ? [{ label: "Mention", onClick: () => { dispatchEvent(new CustomEvent("sandcord:insert", { detail: `<@${user.id}>` })); } }] : []),
     ...(!self ? [{ label: "Message", onClick: () => openDm(user.id) }] : []), "-",
     ...appItems(2, user.id),
     ...(m && (self ? may(P.CHANGE_NICKNAME) : may(P.MANAGE_NICKNAMES) && above) ? [{ label: "Change Nickname", onClick: () => ask("Change nickname", [{ name: "nick", label: "Nickname", value: m.nick ?? "", max: 32, placeholder: user.username }], "Save", (v) => as("PATCH", self && !s.power ? `/guilds/${guild!.id}/members/@me` : path, { nick: v.nick || null })) }] : []),

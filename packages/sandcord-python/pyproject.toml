@@ -1,7 +1,7 @@
 [project]
-name = "fakecord"
+name = "sandcord"
 version = "0.1.0"
-description = "Points your Discord bot to a local fakecord server"
+description = "Points your Discord bot to a local sandcord server"
 requires-python = ">=3.10"
 dependencies = []
 
