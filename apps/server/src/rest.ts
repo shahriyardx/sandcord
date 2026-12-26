@@ -6,7 +6,7 @@ import { ApiError, type App, type ID } from "./types.ts";
 import * as wire from "./wire.ts";
 import { invalidForm, type World } from "./world.ts";
 
-type Env = { Variables: { app: App; body: any } };
+type Env = { Bindings: { gatewayUrl: string }; Variables: { app: App; body: any } };
 type C = Context<Env>;
 
 /** discord.py needs exactly "application/json", with no charset. */
@@ -82,20 +82,19 @@ export function createRest(world: World, log: Log): Hono<Env> {
     c.header("x-ratelimit-reset", (Date.now() / 1000 + 1).toFixed(3));
     c.header("x-ratelimit-reset-after", "1.000");
     c.header("x-ratelimit-bucket", new Bun.CryptoHasher("md5").update(`${c.req.method} ${path.replace(/\/\d{17,20}/g, "/:id")}`).digest("hex"));
-    const response = c.res.headers.get("content-type") === "application/json" ? await c.res.clone().json() : undefined;
+    // The gateway address can hold the password, so it stays out of the log.
+    const response = !path.startsWith("/gateway") && c.res.headers.get("content-type") === "application/json" ? await c.res.clone().json() : undefined;
     log.add({ kind: "rest", app_id: c.get("app")?.id ?? null, method: c.req.method, path, status: c.res.status, request: c.get("body"), response });
   });
 
-  // Bots must come back to the address that they used for this request.
-  const gatewayUrl = (c: C) => { const u = new URL(c.req.url); return `${u.protocol.replace("http", "ws")}//${u.host}/gateway`; };
   const me = (c: C) => c.get("app").id;
   const target = (c: C, name = "user"): ID => (c.req.param(name) === "@me" ? me(c) : c.req.param(name)!);
   const r = new Hono<Env>();
 
   // ---- Bot ----
-  r.get("/gateway", (c) => json({ url: gatewayUrl(c) }));
+  r.get("/gateway", (c) => json({ url: c.env.gatewayUrl }));
   r.get("/gateway/bot", (c) => json({
-    url: gatewayUrl(c), shards: 1, session_start_limit: { total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 },
+    url: c.env.gatewayUrl, shards: 1, session_start_limit: { total: 1000, remaining: 1000, reset_after: 0, max_concurrency: 1 },
   }));
   for (const p of ["/oauth2/applications/@me", "/applications/@me"]) r.get(p, (c) => json(wire.application(world, c.get("app"))));
   r.get("/users/@me", (c) => json(wire.selfUser(world.users.get(me(c))!)));

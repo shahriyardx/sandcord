@@ -16,7 +16,6 @@ export function createControl(world: World, gateway: Gateway, log: Log): Hono {
     return json({ message: "internal error", code: 0 }, 500);
   });
 
-  app.get("/health", () => json({ fakecord: true }));
   app.get("/state", () => {
     const online = gateway.online();
     return json({

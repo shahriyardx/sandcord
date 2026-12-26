@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { startServer } from "../src/server.ts";
-import { setup } from "./helpers.ts";
+import { Client, setup, TOKEN } from "./helpers.ts";
 
 let s: ReturnType<typeof setup>;
 beforeEach(() => { s = setup(); });
@@ -44,14 +44,33 @@ test("the admin page opens with no login", async () => {
   expect(await r.text()).toContain("Member joins");
 });
 
-test("an open address needs a password", async () => {
+test("other websites cannot use the bot API or the bot socket", async () => {
+  const upgrade = { connection: "Upgrade", upgrade: "websocket", "sec-websocket-version": "13", "sec-websocket-key": "dGhlIHNhbXBsZSBub25jZQ==" };
+  const get = (path: string, headers: Record<string, string>) => fetch(`${s.url}${path}`, { headers });
+  expect((await get("/gateway", { ...upgrade, origin: "https://evil.example" })).status).toBe(403);
+  expect((await get("/gateway", { ...upgrade, host: "evil.example" })).status).toBe(403);
+  expect((await get("/api/v10/users/@me", { authorization: `Bot ${TOKEN}`, host: "evil.example" })).status).toBe(403);
+});
+
+test("an open address needs a password, for pages and for bots", async () => {
   expect(() => startServer({ port: 0, host: "0.0.0.0" })).toThrow("FAKECORD_PASSWORD");
-  const open = startServer({ port: 0, host: "0.0.0.0", password: "pw" });
-  const at = open.url.replace("0.0.0.0", "127.0.0.1");
-  expect((await fetch(`${at}/fakecord/state`)).status).toBe(401);
-  expect((await fetch(`${at}/fakecord/state`, { headers: { authorization: `Basic ${btoa("fakecord:pw")}` } })).status).toBe(200);
-  expect((await fetch(`${at}/fakecord/health`)).status).toBe(200);
-  await open.stop();
+  const open = startServer({ port: 0, host: "0.0.0.0", password: "p w/1" });
+  const at = open.url.replace("0.0.0.0", "127.0.0.1"), secret = `${at}/${encodeURIComponent("p w/1")}`;
+  const bot = { headers: { authorization: `Bot ${TOKEN}` } };
+  try {
+    expect((await fetch(`${at}/fakecord/state`)).status).toBe(401);
+    expect((await fetch(`${at}/fakecord/state`, { headers: { authorization: `Basic ${btoa("fakecord:p w/1")}` } })).status).toBe(200);
+    // Bots use the Authorization header for their token, so the password is part of their address.
+    expect((await fetch(`${at}/api/v10/users/@me`, bot)).status).toBe(401);
+    expect((await fetch(`${at}/gateway`)).status).toBe(401);
+    expect((await fetch(`${secret}/fakecord/health`)).status).toBe(200);
+    expect((await fetch(`${secret}/api/v10/users/@me`, bot)).status).toBe(200);
+    const { url } = await (await fetch(`${secret}/api/v10/gateway/bot`, bot)).json() as { url: string };
+    expect(url).toBe(`${secret.replace("http", "ws")}/gateway`);
+    const c = await new Client(secret).login(1);
+    expect((await c.event("READY")).d.resume_gateway_url).toBe(url);
+    expect(JSON.stringify(open.log.entries)).not.toContain(encodeURIComponent("p w/1"));
+  } finally { await open.stop(); }
 });
 
 test("a busy port gives a clear message", () => {

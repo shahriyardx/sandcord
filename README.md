@@ -31,8 +31,10 @@ bot. Nothing stops such a bot from using real Discord if you set it wrong.
 
 ## Limits
 
-- `FAKECORD_PASSWORD` protects the web page and its API. It does not protect the
-  bot API: anyone who can reach the port can log in as a fake bot.
+- To open fakecord to other computers, set `FAKECORD_HOST` and `FAKECORD_PASSWORD`.
+  The web page then asks for the user name `fakecord` and the password. Bots put
+  the password in the address: `FAKECORD_URL=http://host:4500/PASSWORD`.
+- fakecord does not encrypt its traffic. Use it on a network that you trust.
 - discord.js ignores a member join that happened while it was offline. Real
   Discord has the same effect.
 
