@@ -122,7 +122,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     if (path !== "/gateway") try {
       // These addresses hold their own secret, so libraries send no bot token.
       if (/^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)|^\/guilds\/\d+\/widget\.(json|png)$|^\/oauth2\/(token(\/revoke)?|keys)$|^\/partner-sdk\/(token|provisional-accounts\/unmerge)$/.test(path)) c.set("actor", "0");
-      else if (as) c.set("actor", as === "system" ? SYSTEM : world.requireUser(as).id);
+      else if (as) { c.set("actor", as === "system" ? SYSTEM : world.requireUser(as).id); c.set("app", world.apps.get(as)); }
       else if (/^Bearer /i.test(c.req.header("authorization") ?? "")) {
         const login = findLogin(world, c.req.header("authorization")!.slice(7));
         if (!login) throw new ApiError(401, 0, "401: Unauthorized");

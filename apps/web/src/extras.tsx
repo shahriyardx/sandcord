@@ -88,8 +88,10 @@ export const newInvite = (channel: Pick<Channel, "id" | "name">, g?: Guild) => a
   { name: "max_uses", label: "Number of uses", type: "select", value: "0", options: [["0", "No limit"], ...[1, 5, 10, 25, 50, 100].map((n): [string, string] => [String(n), String(n)])] },
   { name: "temporary", label: "Members stay only while they are online", type: "checkbox" },
   ...(g ? [{ name: "role_ids", label: "Give these roles", type: "multi" as const, options: g.roles.filter((r) => r.id !== g.id && !r.managed).map((r): [string, string] => [r.id, r.name]), hint: "Hold Ctrl to select more than one." }] : []),
+  { name: "only", label: "Only for these people", type: "multi", options: get().server!.users.filter((u) => !u.bot).map((u): [string, string] => [u.id, u.username]), hint: "Optional. For all others the invite does not exist." },
 ], "Create invite", async (v) => {
   const i = await as("POST", `/channels/${channel.id}/invites`, { max_age: Number(v.max_age), max_uses: Number(v.max_uses), temporary: v.temporary, unique: true, ...(v.role_ids?.length ? { role_ids: v.role_ids } : {}) });
+  if (v.only?.length) await as("POST", `/invites/${i.code}/target-users/bulk-add`, { user_ids: v.only });
   void copy(inviteLink(i.code));
   ask("Invite created", [{ name: "link", label: "The link is in your clipboard", value: inviteLink(i.code) }], "OK", () => {});
 });

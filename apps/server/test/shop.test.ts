@@ -106,3 +106,8 @@ test("a deleted SKU ends all of its plans", async () => {
   await bot.event("SUBSCRIPTION_DELETE"); await bot.event("ENTITLEMENT_DELETE");
   expect((await s.api("GET", `${app}/skus`)).body.some((x: any) => x.id === skus["User plan"])).toBe(false);
 });
+
+test("our pages can act as a bot", async () => {
+  expect((await fetch(`${s.url}/fakecord/as/${BOT}/applications/${BOT}/emojis`)).status).toBe(200);
+  expect((await fetch(`${s.url}/fakecord/as/${bob}/applications/${BOT}/emojis`)).status).toBe(403);
+});

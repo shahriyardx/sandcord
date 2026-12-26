@@ -1,7 +1,7 @@
 import { connect } from "fakecord";
 import {
-  ActionRowBuilder, ApplicationCommandType, ButtonBuilder, ButtonStyle, ChannelType, Client, ContainerBuilder, ContextMenuCommandBuilder, EmbedBuilder, Events, GatewayIntentBits as I,
-  LabelBuilder, MessageFlags, ModalBuilder, SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
+  ActionRowBuilder, ApplicationCommandType, ApplicationRoleConnectionMetadataType, ButtonBuilder, ButtonStyle, ChannelType, Client, ContainerBuilder, ContextMenuCommandBuilder, EmbedBuilder, Events, GatewayIntentBits as I,
+  LabelBuilder, MessageFlags, ModalBuilder, SKUType, SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } from "discord.js";
 import { AudioPlayerStatus, createAudioPlayer, createAudioResource, entersState, joinVoiceChannel, StreamType, VoiceConnectionStatus } from "@discordjs/voice";
 import { createReadStream } from "node:fs";
@@ -66,7 +66,21 @@ client.on(Events.GuildMemberAdd, async (member) => {
   await message.react("👋");
   await member.roles.add(member.guild.roles.cache.find((r) => r.name === "Newbie"));
 });
+async function shop(message) {
+  const { application } = client, sku = (await application.fetchSKUs()).find((x) => x.name === "VIP" && x.type === SKUType.Subscription);
+  const test = await application.entitlements.createTest({ sku, user: message.author });
+  const mine = await application.entitlements.fetch({ user: message.author, cache: false });
+  if (mine.size !== 1) throw new Error(`${mine.size} entitlements`);
+  await application.entitlements.deleteTest(test);
+  await application.editRoleConnectionMetadataRecords([{ type: ApplicationRoleConnectionMetadataType.IntegerGreaterThanOrEqual, key: "wins", name: "Wins", description: "Games won" }]);
+  await message.channel.send({ content: "shop ok", components: [new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Premium).setSKUId(sku.id))] });
+}
+client.on(Events.SubscriptionCreate, async (x) => {
+  const sku = (await client.application.fetchSKUs()).get(x.skuIds[0]), found = await client.application.subscriptions.fetch({ sku, user: x.userId });
+  await client.guilds.cache.first().systemChannel.send(`plan ${sku.name} ${found.size} ${["active", "ending", "inactive"][x.status]}`);
+});
 client.on(Events.MessageCreate, async (message) => {
+  if (message.content === "!shop") await shop(message).catch((e) => message.channel.send(`shop failed: ${e.stack}`.slice(0, 1900)));
   if (message.content === "!extras") await message.channel.send(await extras(message).then(() => "extras ok", (e) => `extras failed: ${e.stack}`.slice(0, 1900)));
   if (message.content === "!heard") await message.channel.send(`heard ${heard.size} of 10: ${[...heard]}`);
   if (message.content === "!sound") {

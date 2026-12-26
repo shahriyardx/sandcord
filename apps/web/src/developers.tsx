@@ -1,6 +1,7 @@
 import { Copy, Plus } from "lucide-react";
 import { useEffect, useState } from "react";
 import { asBot, control } from "./api.ts";
+import { Activities, Lobbies, LoginCard, ShopCard } from "./apps.tsx";
 import { EmojiImg } from "./extras.tsx";
 import { LiveLog } from "./log.tsx";
 import { copy } from "./members.tsx";
@@ -56,6 +57,10 @@ function Bot({ bot, server }: { bot: Server["bots"][number]; server: Server }) {
         {bot.commands.length ? <ul className="plainlist">{bot.commands.map((c) => <li key={c.id}><b>{c.type === 1 ? "/" : ""}{c.name}</b> <small>{c.type === 1 ? c.description : c.type === 2 ? "on a person" : c.type === 3 ? "on a message" : "activity"}{c.guild_id && ` • only in ${server.guilds.find((g) => g.id === c.guild_id)?.name}`}</small></li>)}</ul> : <p>This bot has no commands yet. It must send them to Discord first.</p>}
       </Card>
       <AppEmoji id={bot.id} />
+      <ShopCard bot={bot} server={server} />
+      <LoginCard bot={bot} />
+      <Card title="Activities"><Activities app={bot.id} /></Card>
+      <Lobbies app={bot.id} />
       <Card title="Commands by web address">
         <p>Only for bots that are a web server and do not stay connected. Leave it empty for all other bots.</p>
         <Input field={{ name: "url", label: "Interactions endpoint URL", placeholder: "http://localhost:3000/interactions" }} value={url} onChange={setUrl} />

@@ -1,6 +1,7 @@
 import { StrictMode, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import { Admin } from "./admin.tsx";
+import { Authorize } from "./apps.tsx";
 import { connectLive } from "./api.ts";
 import { Developers } from "./developers.tsx";
 import { Discord } from "./discord.tsx";
@@ -16,7 +17,7 @@ function App() {
     addEventListener("contextmenu", stop);
     return () => removeEventListener("contextmenu", stop);
   }, []);
-  return <>{location.pathname === "/admin" ? <Admin /> : location.pathname === "/developers" ? <Developers /> : <Discord />}<Overlays /></>;
+  return <>{location.pathname === "/admin" ? <Admin /> : location.pathname === "/developers" ? <Developers /> : location.pathname.endsWith("/oauth2/authorize") ? <Authorize /> : <Discord />}<Overlays /></>;
 }
 connectLive();
 // A link to /invite/abc opens a question first.

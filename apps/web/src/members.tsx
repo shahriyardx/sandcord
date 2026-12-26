@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
+import { editConnections } from "./apps.tsx";
 import { as, become, control, openDm } from "./api.ts";
 import { appItems } from "./interact.tsx";
 import { time } from "./markdown.tsx";
@@ -62,6 +63,7 @@ function Profile({ id, fallback }: { id: string; fallback: User }) {
         <h3>Member since</h3><p>{time(Date.parse(m.joined_at), "D")}</p>
         <h3>Roles</h3><p className="chips">{guild.roles.filter((r) => m.roles.includes(r.id)).sort((a, b) => b.position - a.position).map((r) => <span key={r.id}><i className="dot" style={{ background: r.color ? hex(r.color) : "#99aab5" }} />{r.name}</span>)}{!m.roles.length && "No roles"}</p>
       </>}
+      {!user.bot && (self || !!user.connections?.length) && <><h3>Connected accounts</h3><p>{user.connections?.map((c) => `${c.type}: ${c.name}`).join(" • ") || "None"} {self && <button className="plain" onClick={() => editConnections(user)}>Change</button>}</p></>}
       <footer>
         {!self && <button className="button" onClick={() => { set({ modal: null }); void openDm(id); }}>Message</button>}
         {!self && !user.bot && <button className="button gray" onClick={() => { set({ modal: null }); void become(id); }}>Act as them</button>}

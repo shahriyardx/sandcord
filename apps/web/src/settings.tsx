@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp, Check, Plus, Slash, Trash2, X } from "lucide-react"
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, onLive } from "./api.ts";
+import { LinkRule } from "./apps.tsx";
 import { time } from "./markdown.tsx";
 import { memberMenu } from "./members.tsx";
 import { ForumTags, Invites, moreTabs, Webhooks } from "./server.tsx";
@@ -81,6 +82,7 @@ function Roles({ g }: { g: Guild }) {
           {!r.managed && <button className="button red" onClick={() => as("DELETE", `/guilds/${g.id}/roles/${r.id}`)}><Trash2 size={16} /> Delete</button>}</div>}
         {!everyone && <Form fields={[{ name: "name", label: "Role name", value: r.name, required: true, max: 100 }, { name: "color", label: "Color", type: "color", value: r.color ? hex(r.color) : "#99aab5" }, { name: "hoist", label: "Show members of this role in their own group", type: "checkbox", value: r.hoist }, { name: "mentionable", label: "Anyone can mention this role", type: "checkbox", value: r.mentionable }]}
           save={({ color, ...v }) => as("PATCH", `/guilds/${g.id}/roles/${r.id}`, { ...v, ...(color ? { color: parseInt(color.slice(1), 16) } : {}) })} />}
+        {!everyone && !r.managed && <LinkRule g={g} role={r} />}
         <Switches r={r} g={g} />
       </div>
     </div>

@@ -1,0 +1,2 @@
+/** The services that Discord can connect to an account. The web pages use this list too. */
+export const PROVIDERS = ["battlenet", "bluesky", "bungie", "ebay", "epicgames", "facebook", "github", "instagram", "letterboxd", "mastodon", "leagueoflegends", "paypal", "playstation", "reddit", "riotgames", "roblox", "skype", "spotify", "steam", "tiktok", "twitch", "twitter", "xbox", "youtube", "domain"];

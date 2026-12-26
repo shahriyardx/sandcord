@@ -33,7 +33,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     return json({
       users: [...world.users.values()],
       bots: [...world.apps.values()].map((a) => ({ id: a.id, online: online.includes(a.id), privileged_intents: a.privileged_intents, commands: a.commands.map((x) => ({ id: x.id, guild_id: x.guild_id, name: x.body.name, type: x.body.type ?? 1, description: x.body.description ?? "" })),
-        public_key: world.appKey(a).public_key, interactions_endpoint_url: a.interactions_endpoint_url ?? null })),
+        public_key: world.appKey(a).public_key, interactions_endpoint_url: a.interactions_endpoint_url ?? null, redirect_uris: a.redirect_uris ?? [], role_metadata: a.role_metadata ?? [], role_connections_verification_url: a.role_connections_verification_url ?? null })),
       rate_limits: limits.on,
       guilds: [...world.guilds.values()].map((g) => ({
         ...wire.guild(world, g), channels: world.channelsOf(g.id).map((c) => wire.channel(world, c)), members: world.membersOf(g.id).map((m) => wire.member(world, m)),
@@ -46,7 +46,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     return json({
       me: wire.selfUser(me), presence: world.presence(me.id),
       guilds: world.guildsOf(me.id).map((g) => ({
-        ...wire.guild(world, g), permissions: world.permissions(me.id, g.id).toString(),
+        ...wire.guild(world, g), permissions: world.permissions(me.id, g.id).toString(), roles: world.rolesOf(g.id).map((r) => ({ ...wire.role(r), ...(r.links ? { links: r.links } : {}) })),
         channels: world.channelsOf(g.id).map((x) => ({ ...wire.channel(world, x), permissions: world.permissions(me.id, g.id, x).toString() }))
           .filter((x) => BigInt(x.permissions) & P.VIEW_CHANNEL),
         threads: world.threadsOf(g.id).filter((t) => world.permissions(me.id, g.id, t) & P.VIEW_CHANNEL).map((t) => ({ ...wire.channel(world, t, me.id), permissions: world.permissions(me.id, g.id, t).toString() })),

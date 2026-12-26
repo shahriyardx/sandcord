@@ -42,7 +42,7 @@ function redirect(target, url) {
   const u = new URL(target.url ?? target);
   if (/^(cdn\.|media\.)/.test(u.hostname)) return `${url}/cdn${u.pathname}${u.search}`;
   if (u.hostname.startsWith("gateway")) return `${url.replace(/^http/, "ws")}/gateway${u.search}`;
-  if (u.pathname.startsWith("/api")) return `${url}${u.pathname}${u.search}`;
+  if (/^\/(api|oauth2|\.well-known)(\/|$)/.test(u.pathname)) return `${url}${u.pathname}${u.search}`;
   throw blockedError(u.hostname);
 }
 

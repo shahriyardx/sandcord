@@ -1,6 +1,7 @@
 // Slash commands, buttons, menus and forms: what a person sees and presses.
 import { Check, ChevronDown, ExternalLink, File as FileIcon, MoreHorizontal, X } from "lucide-react";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
+import { openBuy, showActivity } from "./apps.tsx";
 import { control, interact } from "./api.ts";
 import { EmojiImg } from "./extras.tsx";
 import { Markdown } from "./markdown.tsx";
@@ -16,7 +17,7 @@ async function send(body: Any): Promise<string | null> {
     const r = await interact({ user_id: s.me, channel_id: s.channelId, ...body });
     if (r.result === "failed") return r.text;
     if (r.result === "modal") openModal(<ModalForm key={r.id} id={r.id} modal={r.modal} bot={s.server?.users.find((u) => u.id === body.app_id)?.username} />);
-    if (r.result === "launch") toast("The bot started an activity. fakecord cannot show activities yet.");
+    if (r.result === "launch") showActivity(r.activity.instance_id);
     return null;
   } catch (e) { return (e as Error).message; }
 }
@@ -77,6 +78,7 @@ export function Components({ m }: { m: Message }) {
   const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<string | null>(null), alive = useRef(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const press = async (part: Any, values?: string[]) => {
+    if (part.style === 6 && part.sku_id) return openBuy(m.author.id, part.sku_id);
     setBusy(part.custom_id); setError(null);
     const why = await send({ type: 3, message_id: m.id, custom_id: part.custom_id, values, app_id: m.author.id });
     if (alive.current) { setBusy(null); setError(why); }
@@ -93,9 +95,9 @@ function Part({ c, press, busy }: { c: Any; press: Press; busy: string | null })
   switch (c.type) {
     case 1: return <div className="row">{inside(c.components)}</div>;
     case 2: {
-      const text = <>{c.emoji && <EmojiImg e={c.emoji} />} {c.label}{c.style === 6 && "Buy"}</>;
+      const text = <>{c.emoji && <EmojiImg e={c.emoji} />} {c.label}{c.style === 6 && " Buy"}</>;
       if (c.style === 5) return c.disabled ? <button className={STYLES[5]} disabled>{text} <ExternalLink size={14} /></button> : <a className={STYLES[5]} href={c.url} target="_blank" rel="noreferrer">{text} <ExternalLink size={14} /></a>;
-      return <button className={STYLES[c.style]} disabled={c.disabled || busy === c.custom_id || c.style === 6} onClick={() => press(c)}>{busy === c.custom_id ? "…" : text}</button>;
+      return <button className={STYLES[c.style]} disabled={c.disabled || !!c.custom_id && busy === c.custom_id} onClick={() => press(c)}>{c.custom_id && busy === c.custom_id ? "…" : text}</button>;
     }
     case 3: case 5: case 6: case 7: case 8: return <MessageSelect c={c} press={press} />;
     case 9: return <div className="section"><div>{inside(c.components)}</div>{inside([c.accessory])}</div>;

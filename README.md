@@ -53,10 +53,37 @@ Voice with real sound: a bot joins, plays and records. You hear it on the page.
 Click the microphone next to "Voice connected" to talk, or send a test tone.
 The soundboard and stage channels work too.
 
-Polls, invites, threads and events end by the clock. On the admin page you can
+Paid features: make a product on the developer page and let a person buy it. The
+bot gets the same events as for a real purchase. No real money exists here.
+
+Lobbies, game accounts and activities have all their API calls. fakecord shows
+who is in an activity, but not the activity itself.
+
+Polls, invites, plans, threads and events end by the clock. On the admin page you can
 let the clock jump, so you do not have to wait.
 
+## "Log in with Discord" and linked roles
+
+A website that logs people in with Discord must use other addresses:
+
+| Real Discord | fakecord |
+|---|---|
+| `https://discord.com/oauth2/authorize` | `http://localhost:4500/oauth2/authorize` |
+| `https://discord.com/api` | `http://localhost:4500/api` |
+
+Keep your client ID. Any client secret is good: fakecord does not check or store
+it. On the login page you choose which person you are. The developer page can
+make a login address for you, and it holds the list of redirect addresses.
+
+A role can follow the data of an app: open the role in the server settings and
+press "Make this a linked role". A member gets it when the data fits.
+
 ## Limits
+
+- The helper lines change only the bot library and `fetch`. Other login
+  libraries need the addresses in the table above.
+- A member gets a linked role at once when the data fits. In real Discord, the
+  member must also ask for it.
 
 - Voice has no end-to-end encryption (DAVE). A voice library that does not know
   DAVE is refused, because real Discord refuses it since March 2026.

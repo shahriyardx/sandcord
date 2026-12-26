@@ -1,0 +1,188 @@
+// Apps: the "log in with Discord" page, the test shop, linked roles, activities and lobbies.
+import { Copy, Plus } from "lucide-react";
+import { type ReactNode, useEffect, useState } from "react";
+import { P } from "@fakecord/server/src/permissions.ts";
+import { PROVIDERS } from "@fakecord/server/src/providers.ts";
+import { control, read } from "./api.ts";
+import { copy } from "./members.tsx";
+import { Card } from "./shell.tsx";
+import { get, type Guild, type Role, type Server, set, toast, type User, useStore } from "./store.ts";
+import { ask, Avatar, confirm, Dialog, Input, openModal } from "./ui.tsx";
+
+type Any = Record<string, any>;
+export type Bot = Server["bots"][number];
+const people = (server: Server) => server.users.filter((u) => !u.bot);
+const select = (users: User[]): [string, string][] => users.map((u) => [u.id, u.global_name || u.username]);
+const nameFor = (id: string) => { const u = get().server?.users.find((x) => x.id === id); return u?.global_name || u?.username || id; };
+const words = (k: string) => k.toLowerCase().replaceAll("_", " ").replace(/^./, (x) => x.toUpperCase()).replace("guild", "server");
+/** Loads fakecord data now, and again after each change. */
+function useRead<T>(path: string, empty: T): T {
+  const { server } = useStore(), [v, setV] = useState<T>(empty);
+  useEffect(() => { let here = true; read(path).then((x) => here && setV(x), () => {}); return () => { here = false; }; }, [path, server]);
+  return v;
+}
+
+// ---- The page where a person lets an app in ----
+const SCOPES: Record<string, string> = {
+  identify: "See your username and picture", email: "See your email address", connections: "See your connected accounts", guilds: "See which servers you are in", "guilds.join": "Add you to servers", "guilds.members.read": "See your nickname and roles in servers",
+  bot: "Add a bot to a server", "applications.commands": "Add commands to a server", "webhook.incoming": "Add a webhook to a channel", "role_connections.write": "Change what your linked roles know about you", openid: "Confirm who you are",
+  "applications.commands.update": "Change the commands of the app", "applications.commands.permissions.update": "Change who can use the commands", "applications.entitlements": "See what you bought", "sdk.social_layer": "Send messages and join lobbies for you",
+};
+/** What was in the address. The server checks each value again. */
+export function readLink(search: string): Any {
+  const q = new URLSearchParams(search), out: Any = {};
+  for (const k of ["client_id", "response_type", "redirect_uri", "scope", "state", "permissions", "guild_id", "code_challenge", "code_challenge_method", "nonce", "prompt"]) if (q.has(k)) out[k] = q.get(k);
+  return out;
+}
+export function Authorize() {
+  const { server, me } = useStore(), link = readLink(location.search), [info, setInfo] = useState<Any | null>(null), [wrong, setWrong] = useState(""), [guild, setGuild] = useState(""), [channel, setChannel] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
+  const post = (more: object) => fetch("/fakecord/oauth2/authorize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...link, user_id: me, ...more }) })
+    .then(async (r) => { const b = await r.json(); if (!r.ok) throw new Error([b.message, ...Object.values(b.errors ?? {}).map((e: any) => e._errors?.[0]?.message)].filter(Boolean).join(": ")); return b; });
+  const finish = (more: object) => { setBusy(true); post(more).then((r) => { if (r.location) location.href = r.location; else setDone(true); }, (e) => { setBusy(false); setWrong(e.message); }); };
+  useEffect(() => {
+    if (!me) return;
+    let here = true;
+    setInfo(null); setWrong("");
+    post({ check: true }).then((i) => {
+      if (!here) return;
+      if (link.prompt === "none" && i.authorized) return finish({});
+      setInfo(i); setGuild(i.guilds.find((g: Any) => g.id === link.guild_id)?.id ?? i.guilds[0]?.id ?? ""); setChannel("");
+    }, (e) => here && setWrong(e.message));
+    return () => { here = false; };
+  }, [me]);
+  if (!server) return <div className="loading">Loading…</div>;
+  const perms = info ? Object.entries(P).filter(([, bit]) => BigInt(info.permissions) & bit).map(([k]) => words(k)) : [], channels = server.guilds.filter((g) => info?.guilds.some((x: Any) => x.id === g.id)).flatMap((g) => g.channels.filter((c) => c.type === 0 || c.type === 5).map((c): [string, string] => [c.id, `${g.name} / #${c.name}`]));
+  return (
+    <main className="authorize">
+      <section>
+        <Input field={{ name: "who", label: "You are", type: "select", options: select(people(server)) }} value={me} onChange={(id) => set({ me: id })} />
+        {wrong ? <><h1>This address does not work</h1><p role="alert">{wrong}</p></> : done ? <><h1>Done</h1><p>{info?.application.name} is now in your server.</p><a className="button" href="/">Open the server</a></> : info && <>
+          <h1><Avatar user={{ ...info.application.bot }} size={48} /> {info.application.name}</h1><p>wants to do this:</p>
+          <ul>{info.scopes.map((s: string) => <li key={s}>{SCOPES[s] ?? s}</li>)}</ul>
+          {info.needs_guild && (info.guilds.length ? <Input field={{ name: "g", label: "Add to server", type: "select", options: info.guilds.map((g: Any) => [g.id, g.added ? `${g.name} (already there)` : g.name]) }} value={guild} onChange={setGuild} /> : <p role="alert">You need the right “Manage server” in a server. Choose another person above.</p>)}
+          {info.needs_guild && <p><small>{perms.length ? `Rights of the bot: ${perms.join(", ")}` : "The bot gets no special rights."}</small></p>}
+          {info.needs_channel && <Input field={{ name: "c", label: "Channel", type: "select", options: [["", "Choose a channel"], ...channels] }} value={channel} onChange={setChannel} />}
+          {info.redirect && <p><small>After this you go to {new URL(info.redirect).origin === "null" ? info.redirect : new URL(info.redirect).origin}</small></p>}
+          <footer><button className="plain" disabled={busy} onClick={() => finish({ deny: true })}>Cancel</button><button className="button" disabled={busy || info.needs_guild && !guild || info.needs_channel && !channel} onClick={() => finish({ guild_id: guild || undefined, channel_id: channel || undefined })}>Authorize</button></footer>
+        </>}
+      </section>
+    </main>
+  );
+}
+
+// ---- The test shop ----
+const KINDS: Record<number, string> = { 2: "one time", 3: "can be used up", 5: "plan for each month" };
+interface Sku { id: string; name: string; type: number; guild: boolean }
+interface Shop { skus: Sku[]; entitlements: Any[]; subscriptions: Any[] }
+const noShop: Shop = { skus: [], entitlements: [], subscriptions: [] };
+const kind = (s: Sku) => `${s.guild ? "server " : ""}${KINDS[s.type]}`;
+
+/** A premium button opens this. */
+export async function openBuy(appId: string, skuId: string): Promise<void> {
+  const s = ((await read(`shop/${appId}`)) as Shop).skus.find((x) => x.id === skuId), guild = get().guildId;
+  if (!s) return toast("This product does not exist. Make it on the developer page, and use its ID in the button.", true);
+  if (s.guild && guild === "home") return toast("This plan is for a server. Open a server first.", true);
+  confirmBuy(s, get().me!, s.guild ? guild : undefined);
+}
+const confirmBuy = (s: Sku, user_id: string, guild_id?: string) => ask(`Buy ${s.name}`, [], "Buy (no real money)", () => control("buy", { user_id, sku_id: s.id, guild_id }).then(() => toast(`You own ${s.name} now.`)), false, `Type: ${kind(s)}. Buyer: ${nameFor(user_id)}. The bot gets the same events as for a real purchase.`);
+
+export function ShopCard({ bot, server }: { bot: Bot; server: Server }) {
+  const shop = useRead<Shop>(`shop/${bot.id}`, noShop), skuName = (id: string) => shop.skus.find((s) => s.id === id)?.name ?? id;
+  const act = (id: string, action: string) => () => control("subscription", { subscription_id: id, action }).catch(() => {});
+  const add = () => ask("New product", [
+    { name: "name", label: "Name", required: true, max: 100 }, { name: "type", label: "Type", type: "select", value: "5", options: [["5", "Plan for each month, for a person"], ["5g", "Plan for each month, for a server"], ["2", "One time, stays for ever"], ["3", "One time, can be used up"]] },
+  ], "Create", (v) => control("sku", { app_id: bot.id, name: v.name, type: parseInt(v.type), guild: v.type === "5g" }));
+  const sell = (s: Sku) => ask(`Somebody buys ${s.name}`, [
+    { name: "user_id", label: "Who", type: "select", value: get().me, options: select(people(server)) }, ...(s.guild ? [{ name: "guild_id", label: "For server", type: "select" as const, value: server.guilds[0]?.id, options: server.guilds.map((g): [string, string] => [g.id, g.name]) }] : []),
+  ], "Buy", (v) => control("buy", { ...v, sku_id: s.id }));
+  return <>
+    <Card title={`Products (${shop.skus.length})`}>
+      <p>For premium bots. No real money. Use the ID of a product in your bot.</p>
+      {shop.skus.map((s) => <div key={s.id} className="person"><span><b>{s.name}</b><small>{kind(s)} • {s.id}</small></span><button className="button" onClick={() => sell(s)}>Buy as…</button><button className="button gray" onClick={() => copy(s.id)}>Copy ID</button>
+        <button className="button red" onClick={() => confirm(`Delete ${s.name}`, "All that people bought of it ends too.", "Delete", () => control("sku/delete", { sku_id: s.id }))}>Delete</button></div>)}
+      <button className="button gray" onClick={add}><Plus size={16} /> New product</button>
+    </Card>
+    {shop.subscriptions.length > 0 && <Card title="Plans that people pay for">
+      {shop.subscriptions.map((x) => <div key={x.id} className="person"><span><b>{nameFor(x.user_id)}: {skuName(x.sku_ids[0])}</b><small>{["active", "ended", "ends"][x.status]} {x.status !== 1 && `• until ${new Date(x.current_period_end).toLocaleDateString()}`}</small></span>
+        {x.status === 0 && <button className="button gray" onClick={act(x.id, "renew")}>Next month</button>}{x.status === 0 && <button className="button gray" onClick={act(x.id, "cancel")}>Cancel</button>}{x.status === 2 && <button className="button gray" onClick={act(x.id, "resume")}>Take back</button>}
+        {x.status !== 1 && <><button className="button gray" onClick={act(x.id, "end")}>End now</button><button className="button red" onClick={act(x.id, "refund")}>Refund</button></>}</div>)}
+    </Card>}
+    {shop.entitlements.length > 0 && <Card title="What people own">
+      <ul className="plainlist">{shop.entitlements.map((e) => <li key={e.id}><b>{e.guild_id ? server.guilds.find((g) => g.id === e.guild_id)?.name ?? "A deleted server" : nameFor(e.user_id)}</b>: {skuName(e.sku_id)} <small>{e.deleted ? "refunded" : e.consumed ? "used" : e.ends_at && Date.parse(e.ends_at) <= Date.now() ? "ended" : "active"} • {e.id}</small></li>)}</ul>
+    </Card>}
+  </>;
+}
+
+// ---- Login with Discord ----
+const PICK = ["identify", "email", "guilds", "guilds.join", "guilds.members.read", "connections", "role_connections.write", "openid", "bot", "applications.commands", "webhook.incoming"];
+export const loginAddress = (origin: string, id: string, scopes: string[], redirect: string) => {
+  const q = new URLSearchParams({ client_id: id }), more = scopes.some((s) => s !== "bot" && s !== "applications.commands");
+  if (more) { q.set("response_type", "code"); q.set("redirect_uri", redirect); }
+  q.set("scope", scopes.join(" "));
+  if (scopes.includes("bot")) q.set("permissions", "8");
+  return `${origin}/oauth2/authorize?${q}`;
+};
+export function LoginCard({ bot }: { bot: Bot }) {
+  const saved = bot.redirect_uris.join("\n"), [text, setText] = useState(saved), [verify, setVerify] = useState(bot.role_connections_verification_url ?? ""), [scopes, setScopes] = useState(["identify"]);
+  const first = text.split("\n")[0]?.trim() || "http://localhost:3000/callback", address = loginAddress(location.origin, bot.id, scopes, first), changed = text !== saved || verify !== (bot.role_connections_verification_url ?? "");
+  return <Card title="Log in with Discord (OAuth2)">
+    <p>For websites that let people log in with Discord. Use any client secret: fakecord accepts all.</p>
+    <Input field={{ name: "r", label: "Redirect addresses", type: "textarea", placeholder: "http://localhost:3000/callback", hint: "One on each line. If this is empty, every http address is good." }} value={text} onChange={setText} />
+    <Input field={{ name: "v", label: "Linked roles page", placeholder: "http://localhost:3000/linked-role", hint: "Where a person goes to connect their account for a linked role." }} value={verify} onChange={setVerify} />
+    <button className="button" disabled={!changed} onClick={() => control("app/settings", { app_id: bot.id, redirect_uris: text.split("\n").map((x) => x.trim()).filter(Boolean), role_connections_verification_url: verify || null }).then(() => toast("Saved."), () => {})}>Save</button>
+    <h3>Make an address</h3>
+    <div className="row">{PICK.map((s) => <label key={s} className="check"><input type="checkbox" checked={scopes.includes(s)} onChange={() => setScopes(scopes.includes(s) ? scopes.filter((x) => x !== s) : [...scopes, s])} /><span>{s}</span></label>)}</div>
+    {scopes.length > 0 && <><pre>{address}</pre><div className="row"><button className="button gray" onClick={() => copy(address)}><Copy size={16} /> Copy</button><a className="button gray" href={address} target="_blank" rel="noreferrer">Try it</a></div></>}
+    <p><small>In your website, use {location.origin} in place of https://discord.com for the login page, and {location.origin}/api for the API.</small></p>
+    {bot.role_metadata.length > 0 && <><h3>Linked role data</h3><ul className="plainlist">{bot.role_metadata.map((m) => <li key={m.key}><b>{m.name}</b> <small>{m.key} • {m.description}</small></li>)}</ul></>}
+  </Card>;
+}
+
+// ---- Linked roles ----
+const RULE = ["", "at most", "at least", "exactly", "not", "at least this many days ago", "at most this many days ago", "is", "is not"];
+export function LinkRule({ g, role }: { g: Guild; role: Role }) {
+  const { server } = useStore(), bots = server!.bots.filter((b) => g.members.some((m) => m.user.id === b.id)), raw = role.links, [open, setOpen] = useState(false);
+  if (!raw && !open) return <button className="button gray" onClick={() => setOpen(true)}>Make this a linked role…</button>;
+  return <LinkForm key={JSON.stringify(raw)} g={g} role={role} bots={bots} raw={raw} />;
+}
+function LinkForm({ g, role, bots, raw }: { g: Guild; role: Role; bots: Bot[]; raw: Role["links"] }) {
+  const [app, setApp] = useState(raw?.app_id ?? bots[0]?.id ?? ""), [rules, setRules] = useState<Record<string, number>>(Object.fromEntries((raw?.rules ?? []).map((r) => [r.key, r.value]))), bot = bots.find((b) => b.id === app);
+  const save = (app_id: string | null) => control("role/links", { guild_id: g.id, role_id: role.id, app_id, rules: Object.entries(rules).filter(([k]) => bot?.role_metadata.some((m) => m.key === k)).map(([key, value]) => ({ key, value })) }).then(() => toast("Saved."), () => {});
+  return <div className="fields"><h3>Linked role</h3><p>Members get this role when their data in the app fits these rules.</p>
+    <Input field={{ name: "app", label: "App", type: "select", options: bots.map((b) => [b.id, nameFor(b.id)]) }} value={app} onChange={(v) => { setApp(v); setRules({}); }} />
+    {bot && !bot.role_metadata.length && <p>This app gave no data fields. Then an account link is enough to get the role.</p>}
+    {bot?.role_metadata.map((m) => { const on = m.key in rules, yes = m.type > 6; return <div key={m.key} className="row"><label className="check"><input type="checkbox" checked={on} onChange={() => { const { [m.key]: _, ...rest } = rules; setRules(on ? rest : { ...rules, [m.key]: 1 }); }} /><span>{m.name} {RULE[m.type]}<small>{m.description}</small></span></label>
+      {on && (yes ? <select aria-label={m.name} value={rules[m.key]} onChange={(e) => setRules({ ...rules, [m.key]: Number(e.target.value) })}><option value={1}>yes</option><option value={0}>no</option></select> : <input type="number" aria-label={m.name} value={rules[m.key]} onChange={(e) => setRules({ ...rules, [m.key]: Number(e.target.value) })} style={{ width: 100 }} />)}</div>; })}
+    <div className="row"><button className="button" disabled={!bot} onClick={() => save(app)}>Save rules</button>{raw && <button className="button red" onClick={() => save(null)}>Make it a normal role</button>}</div></div>;
+}
+/** The roles of a server that a person can get from an app. */
+export function linkedRoles(g: Guild): void {
+  const roles = g.roles.filter((r) => r.links);
+  openModal(<Dialog label="Linked roles"><header><h2>Linked roles</h2></header><div className="fields">
+    {roles.map((r) => { const bot = get().server!.bots.find((b) => b.id === r.links!.app_id), url = bot?.role_connections_verification_url; return <div key={r.id} className="person"><span><b>{r.name}</b><small>{bot ? nameFor(bot.id) : "Unknown app"}</small></span>{url ? <a className="button" href={url} target="_blank" rel="noreferrer">Connect</a> : <small>The app has no page for this yet.</small>}</div>; })}
+  </div></Dialog>);
+}
+export const editConnections = (user: User) => ask("Connected accounts", [
+  { name: "list", label: "One on each line", type: "textarea", value: (user.connections ?? []).map((c) => `${c.type} ${c.name}`).join("\n"), placeholder: "github my-name", hint: `Services: ${PROVIDERS.join(", ")}` },
+], "Save", (v) => control("connections", { user_id: user.id, connections: String(v.list).split("\n").map((x) => x.trim()).filter(Boolean).map((x) => { const [type = "", ...name] = x.split(/\s+/); return { type: type.toLowerCase(), name: name.join(" ") }; }) }));
+
+// ---- Activities and lobbies ----
+interface Activity { application_id: string; instance_id: string; location: { channel_id: string }; users: string[] }
+export const showActivity = (id: string) => openModal(<Dialog label="Activity"><header><h2>Activity</h2></header><div className="fields"><Activities only={id} /></div></Dialog>);
+export function Activities({ only, app }: { only?: string; app?: string }) {
+  const { server } = useStore(), all = useRead<Activity[]>("activities", []).filter((a) => (!only || a.instance_id === only) && (!app || a.application_id === app)), go = (a: Activity, user_id: string, on: boolean) => control("activity", { instance_id: a.instance_id, user_id, on }).catch(() => {});
+  if (!all.length) return <p>No activity runs now. It starts when a bot answers a command or button with “launch activity”.</p>;
+  return <>{all.map((a): ReactNode => <div key={a.instance_id}>
+    <p><b>{nameFor(a.application_id)}</b> runs in #{server!.guilds.flatMap((g) => g.channels).find((c) => c.id === a.location.channel_id)?.name ?? "a private chat"}. fakecord does not show the app itself, only who is in it.</p>
+    {a.users.map((u) => <div key={u} className="person"><Avatar user={server!.users.find((x) => x.id === u)!} /><span><b>{nameFor(u)}</b></span><button className="button gray" onClick={() => go(a, u, false)}>Leaves</button></div>)}
+    <div className="row"><select aria-label="Someone joins" value="" onChange={(e) => go(a, e.target.value, true)}><option value="">Someone joins…</option>{people(server!).filter((u) => !a.users.includes(u.id)).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}</select><button className="button gray" onClick={() => copy(a.instance_id)}>Copy ID</button></div>
+  </div>)}</>;
+}
+export function Lobbies({ app }: { app: string }) {
+  const [n, again] = useState(0), all = useRead<Any[]>(`lobbies?${n}`, []).filter((l) => l.application_id === app);
+  return <Card title={`Lobbies (${all.length})`}><p>Rooms for players of a game. Your game or bot makes them with the API.</p>
+    {all.map((l) => <details key={l.id}><summary>{l.id} • {l.members.length} people{l.linked_channel && ` • #${l.linked_channel.name}`}</summary>
+      {l.metadata && <pre>{JSON.stringify(l.metadata, null, 2)}</pre>}<ul className="plainlist">{l.members.map((m: Any) => <li key={m.id}><b>{nameFor(m.id)}</b> <small>{m.additional_name} {m.metadata && JSON.stringify(m.metadata)}</small></li>)}</ul>
+      <ul className="plainlist">{l.messages.slice(-20).map((m: Any) => <li key={m.id}><b>{nameFor(m.user_id)}</b>: {m.content}</li>)}</ul></details>)}
+    <button className="button gray" onClick={() => again(n + 1)}>Look again</button></Card>;
+}

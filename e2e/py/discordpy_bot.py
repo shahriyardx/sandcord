@@ -118,8 +118,31 @@ async def extras(message):
     await channel.send(poll=poll)
 
 
+async def shop(message):
+    vip = next(x for x in await client.fetch_skus() if x.name == "VIP" and x.type is discord.SKUType.subscription)
+    await client.create_entitlement(vip, message.author, discord.EntitlementOwnerType.user)
+    mine = [x async for x in client.entitlements(user=message.author)]
+    assert [x.sku_id for x in mine] == [vip.id]
+    await mine[0].delete()
+    view = discord.ui.View()
+    view.add_item(discord.ui.Button(style=discord.ButtonStyle.premium, sku_id=vip.id))
+    await message.channel.send("shop ok", view=view)
+
+
+@client.event
+async def on_subscription_create(subscription):
+    sku = next(x for x in await client.fetch_skus() if x.id == subscription.sku_ids[0])
+    found = [x async for x in sku.subscriptions(user=subscription.user)]
+    await client.guilds[0].system_channel.send(f"plan {sku.name} {len(found)} {subscription.status.name}")
+
+
 @client.event
 async def on_message(message):
+    if message.content == "!shop":
+        try:
+            await shop(message)
+        except Exception:
+            await message.channel.send(f"shop failed: {traceback.format_exc()[-1800:]}")
     if message.content == "!extras":
         try:
             await extras(message)

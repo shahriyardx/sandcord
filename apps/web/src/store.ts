@@ -1,8 +1,8 @@
 import { useSyncExternalStore } from "react";
 
-export interface User { id: string; username: string; global_name: string | null; avatar: string | null; bot: boolean; dms_open?: boolean }
+export interface User { id: string; username: string; global_name: string | null; avatar: string | null; bot: boolean; dms_open?: boolean; connections?: { type: string; name: string }[] }
 export interface Member { user: User; nick: string | null; roles: string[]; joined_at: string; communication_disabled_until: string | null; status: string; activities: { name: string; type: number; state?: string }[]; mute: boolean; deaf: boolean }
-export interface Role { id: string; name: string; color: number; hoist: boolean; mentionable: boolean; permissions: string; position: number; managed: boolean }
+export interface Role { id: string; name: string; color: number; hoist: boolean; mentionable: boolean; permissions: string; position: number; managed: boolean; links?: { app_id: string; rules: { key: string; value: number }[] } }
 export interface Overwrite { id: string; type: 0 | 1; allow: string; deny: string }
 export interface Emoji { id: string; name: string; animated: boolean }
 export interface Sticker { id: string; name: string; format_type: number; description?: string | null; tags: string; guild_id?: string }
@@ -30,7 +30,7 @@ export interface Message {
   [more: string]: any;
 }
 export interface Server {
-  users: User[]; bots: { id: string; online: boolean; privileged_intents: number; commands: { id: string; guild_id: string | null; name: string; type: number; description: string }[]; public_key: string; interactions_endpoint_url: string | null }[]; rate_limits: boolean;
+  users: User[]; bots: { id: string; online: boolean; privileged_intents: number; commands: { id: string; guild_id: string | null; name: string; type: number; description: string }[]; public_key: string; interactions_endpoint_url: string | null; redirect_uris: string[]; role_connections_verification_url: string | null; role_metadata: { type: number; key: string; name: string; description: string }[] }[]; rate_limits: boolean;
   guilds: (Omit<Guild, "stage_instances" | "soundboard_sounds" | "voice_states" | "permissions" | "threads">)[];
 }
 

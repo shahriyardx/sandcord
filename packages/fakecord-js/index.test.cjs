@@ -19,6 +19,20 @@ test("FAKECORD=off changes nothing", () => {
   assert.equal(r.stdout.trim(), "true");
 });
 
+test("fetch goes to fakecord for the API and the login addresses", async () => {
+  const server = http.createServer((q, res) => res.end(q.url === "/fakecord/health" ? '{"fakecord":true}' : q.url)).listen(0, "127.0.0.1");
+  await new Promise((f) => server.once("listening", f));
+  const { spawn } = require("node:child_process");
+  const code = `require("./index.cjs").connect("http://127.0.0.1:${server.address().port}");
+    (async () => { for (const p of ["/api/oauth2/token", "/.well-known/openid-configuration", "/oauth2/authorize?a=1"]) console.log(await fetch("https://no.such.discord.com" + p).then((r) => r.text())); })()`;
+  const child = spawn(process.execPath, ["-e", code], { cwd: __dirname });
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; });
+  await new Promise((f) => child.once("close", f));
+  server.close();
+  assert.deepEqual(out.trim().split("\n"), ["/api/oauth2/token", "/.well-known/openid-configuration", "/oauth2/authorize?a=1"]);
+});
+
 // The address does not exist, so a leak in this test reaches nobody.
 test("blocks real Discord on every road", async () => {
   const server = http.createServer((_, res) => res.end('{"fakecord":true}')).listen(0, "127.0.0.1");

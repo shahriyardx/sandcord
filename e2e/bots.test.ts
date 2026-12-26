@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { flat } from "@fakecord/server/src/components.ts";
+import { buy, createSku } from "@fakecord/server/src/features/shop.ts";
 import { vote } from "@fakecord/server/src/features/polls.ts";
 import { BOT, setup, TOKEN } from "@fakecord/server/test/helpers.ts";
 
@@ -74,6 +75,17 @@ for (const [name, cmd] of Object.entries(bots)) {
       const fancy = await use({ type: 2, command_id: id("fancy") });
       expect(s.world.messages.get(fancy.message_id)!.components).toMatchObject([{ type: 17, accent_color: 255, components: [{ content: "fancy text" }] }]);
 
+      // Test purchases: a premium button, a test entitlement and a plan.
+      if (name !== "hikari") {
+        const sku = createSku(s.world, { app_id: BOT, name: "VIP", type: 5 });
+        s.world.createMessage(bob, s.channelId, { content: "!shop" });
+        const shop = await until("shop", () => [...s.world.messages.values()].find((m) => m.author_id === BOT && m.content.startsWith("shop")));
+        expect(shop.content).toBe("shop ok");
+        expect(flat(shop.components as any[]).find((x) => x.style === 6)!.sku_id).toBe(sku.id);
+        buy(s.world, { user_id: bob, sku_id: sku.id });
+        await says("plan VIP 1 active");
+      }
+
       // Threads, webhooks, invites, emoji, stickers, forums, events, automod and polls.
       s.world.createMessage(bob, s.channelId, { content: "!extras" });
       const done = await until("extras", () => [...s.world.messages.values()].find((m) => m.author_id === BOT && m.content.startsWith("extras")));
@@ -85,6 +97,12 @@ for (const [name, cmd] of Object.entries(bots)) {
       s.world.createMessage(bob, s.channelId, { content: "!heard" });
       const heard = await until("heard", () => [...s.world.messages.values()].find((m) => m.content.startsWith("heard")));
       expect(heard.content).toMatch(/^heard (10 of 10|8 of 8)/); // hikari knows no automod events.
+
+      // A second bot in the server must not disturb the first.
+      s.world.createApp("other-bot");
+      await says("Welcome other-bot!");
+      s.world.createMessage(bob, s.channelId, { content: "!heard" });
+      await until("still here", () => [...s.world.messages.values()].filter((m) => m.content.startsWith("heard")).length > 1);
 
       expect(s.gateway.disconnect(BOT, true)).toBe(1);
       await until("bot is offline", () => s.log.entries.some((e) => e.kind === "gateway" && e.text === "disconnected"));

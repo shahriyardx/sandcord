@@ -78,7 +78,7 @@ export function askToJoin(w: World, guildId: ID, userId: ID, answers: Record<str
 // ---- Bots as integrations ----
 const integration = (w: World, id: ID) => {
   const { id: app, name, icon, description } = wire.application(w, w.apps.get(id)!);
-  return { id, type: "discord", name, enabled: true, account: { id, name }, application: { id: app, name, icon, description, type: null, flags: 0, flags_new: "0", bot: wire.user(w.users.get(id)!) }, scopes: ["bot", "applications.commands"] };
+  return { id, type: "discord", name, enabled: true, account: { id, name }, application: { id: app, name, icon, description, summary: "", type: null, flags: 0, flags_new: "0", bot: wire.user(w.users.get(id)!) }, scopes: ["bot", "applications.commands"] };
 };
 export function integrationChanged(w: World, guild_id: ID, app: ID, what: "CREATE" | "UPDATE" | "DELETE"): void {
   if (!w.apps.has(app)) return;

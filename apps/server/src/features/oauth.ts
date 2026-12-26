@@ -2,6 +2,7 @@
 import { createHash, generateKeyPairSync, type KeyObject, randomBytes, sign, timingSafeEqual } from "node:crypto";
 import { newId } from "../ids.ts";
 import { P } from "../permissions.ts";
+import { PROVIDERS } from "../providers.ts";
 import { type C, json, type Kit, list, object, type Router } from "../rest.ts";
 import { ApiError, type App, type ID, type Login, type RoleLink } from "../types.ts";
 import * as wire from "../wire.ts";
@@ -13,7 +14,6 @@ const ISSUER = "https://discord.com", WEEK = 604800, CODE_LIFE = 600_000;
 export const SCOPES = ["identify", "email", "connections", "guilds", "guilds.join", "guilds.members.read", "gdm.join", "bot", "rpc", "rpc.notifications.read", "rpc.voice.read", "rpc.voice.write", "rpc.video.read", "rpc.video.write", "rpc.screenshare.read", "rpc.screenshare.write",
   "rpc.activities.write", "webhook.incoming", "messages.read", "applications.builds.upload", "applications.builds.read", "applications.commands", "applications.commands.permissions.update", "applications.commands.update", "applications.store.update", "applications.entitlements",
   "activities.read", "activities.write", "activities.invites.write", "relationships.read", "voice", "dm_channels.read", "role_connections.write", "openid", "identify.premium", "sdk.social_layer", "sdk.social_layer_presence"];
-export const PROVIDERS = ["battlenet", "bluesky", "bungie", "ebay", "epicgames", "facebook", "github", "instagram", "letterboxd", "mastodon", "leagueoflegends", "paypal", "playstation", "reddit", "riotgames", "roblox", "skype", "spotify", "steam", "tiktok", "twitch", "twitter", "xbox", "youtube", "domain"];
 
 /** What was allowed on the "authorize" page, until the app gets its token. */
 interface Code { app_id: ID; user_id: ID; scopes: string[]; redirect_uri: string; challenge?: string; nonce?: string; guild_id?: ID; webhook_id?: ID; at: number }

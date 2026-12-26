@@ -3,6 +3,7 @@ import { useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, openGuild, useLoad } from "./api.ts";
 import { ChannelIcon, Chat } from "./chat.tsx";
+import { linkedRoles } from "./apps.tsx";
 import { joinByInvite, newInvite, showEvents } from "./extras.tsx";
 import { copy, leave, memberMenu, MemberList, showProfile } from "./members.tsx";
 import { ChannelSettings, GuildSettings } from "./settings.tsx";
@@ -49,7 +50,7 @@ export function join(g: Pick<Guild, "id" | "members">): void {
 function guildMenu(g: Guild): MenuItem[] {
   const may = (p: bigint) => can(g.permissions, p);
   return [
-    ...(may(P.CREATE_INSTANT_INVITE) ? [{ label: "Invite people…", onClick: () => { const c = g.channels.find((x) => x.id === g.system_channel_id) ?? g.channels.find(isText); if (c) newInvite(c, g); } }] : []), { label: "Events", onClick: () => showEvents(g.id) }, "-",
+    ...(may(P.CREATE_INSTANT_INVITE) ? [{ label: "Invite people…", onClick: () => { const c = g.channels.find((x) => x.id === g.system_channel_id) ?? g.channels.find(isText); if (c) newInvite(c, g); } }] : []), { label: "Events", onClick: () => showEvents(g.id) }, ...(g.roles.some((r) => r.links) ? [{ label: "Linked roles", onClick: () => linkedRoles(g) }] : []), "-",
     { label: "Someone joins…", onClick: () => join(g) }, { label: "Fill with members…", onClick: () => fill(g) }, "-",
     ...(may(P.MANAGE_GUILD) || may(P.MANAGE_ROLES) || may(P.BAN_MEMBERS) || may(P.VIEW_AUDIT_LOG) ? [{ label: "Server settings", onClick: () => openModal(<GuildSettings id={g.id} />) }] : []),
     ...(may(P.MANAGE_CHANNELS) ? [{ label: "Create channel", onClick: () => newChannel(g, null) }, { label: "Create category", onClick: () => newChannel(g, null, 4) }] : []), "-",
