@@ -289,3 +289,39 @@ test("the flags of an app say which privileged intents are on", async () => {
   await s.api("PATCH", "/applications/@me", { flags: (1 << 13) | (1 << 15) | (1 << 19) });
   expect(await flags()).toBe((1 << 13) | (1 << 15) | (1 << 19));
 });
+
+test("what a bot may allow or deny in a channel comes from the server, its category, or its own right there", async () => {
+  const S = 1n << 11n, G = s.guildId, role = s.world.rolesOf(G).find((r) => r.bot_id === BOT)!, put = (id: string, body: object, c = s.channelId) => s.api("PUT", `/channels/${c}/permissions/${id}`, body);
+  s.world.roles.set(role.id, { ...role, permissions: (P.VIEW_CHANNEL | P.MANAGE_ROLES | P.MANAGE_CHANNELS | S).toString() });
+  // The bot locks a channel. It can then not write there itself, but it can open the channel again.
+  expect((await put(G, { type: 0, deny: S.toString() })).status).toBe(204);
+  expect((await s.api("POST", `/channels/${s.channelId}/messages`, { content: "x" })).status).toBe(403);
+  expect((await put(G, { type: 0, allow: "0", deny: "0" })).status).toBe(204);
+  // A right that it has nowhere stays closed, until the channel gives it "Manage Permissions".
+  expect((await put(G, { type: 0, deny: P.KICK_MEMBERS.toString() })).status).toBe(403);
+  s.world.setOverwrite(null, s.channelId, role.id, { type: 0, allow: P.MANAGE_ROLES.toString(), deny: "0" });
+  expect((await put(G, { type: 0, deny: P.KICK_MEMBERS.toString() })).status).toBe(204);
+});
+
+test("the people of a reaction come in the order of their ids, so each page has new people", async () => {
+  const m = (await s.api("POST", `/channels/${s.channelId}/messages`, { content: "vote" })).body, ids = ["charlie", "alice", "bob"].map((n) => s.userId(n));
+  for (const id of ids) s.world.react(id, s.channelId, m.id, "👍", true);
+  const page = async (after: string) => (await s.api("GET", `/channels/${s.channelId}/messages/${m.id}/reactions/%F0%9F%91%8D?limit=2&after=${after}`)).body.map((u: any) => u.id);
+  const one = await page("0"), two = await page(one[1]);
+  expect([...one, ...two]).toEqual([...ids].sort());
+});
+
+test("a time with no time zone is UTC, also when this computer has another one", async () => {
+  // hikari sends such times for datetime.utcnow().
+  const zone = process.env.TZ, bare = new Date(Date.now() + 600_000).toISOString().slice(0, 19), charlie = s.userId("charlie");
+  process.env.TZ = "Asia/Dhaka";
+  try {
+    expect(new Date("2026-01-01T00:00:00").getTimezoneOffset()).toBe(-360);
+    const until = (await s.api("PATCH", `/guilds/${s.guildId}/members/${charlie}`, { communication_disabled_until: bare })).body.communication_disabled_until;
+    expect(Date.parse(until)).toBe(Date.parse(`${bare}Z`));
+    const sent = await s.api("POST", `/channels/${s.channelId}/messages`, { embeds: [{ title: "x", timestamp: bare }] });
+    expect(Date.parse(sent.body.embeds[0].timestamp)).toBe(Date.parse(`${bare}Z`));
+    const event = await s.api("POST", `/guilds/${s.guildId}/scheduled-events`, { name: "x", privacy_level: 2, entity_type: 3, entity_metadata: { location: "x" }, scheduled_start_time: bare, scheduled_end_time: new Date(Date.now() + 7200_000).toISOString() });
+    expect(Date.parse(event.body.scheduled_start_time)).toBe(Date.parse(`${bare}Z`));
+  } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
+});

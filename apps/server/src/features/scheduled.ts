@@ -1,5 +1,5 @@
 // Events that a server plans: a party, a talk, a game night.
-import { newId } from "../ids.ts";
+import { newId, readTime } from "../ids.ts";
 import { P } from "../permissions.ts";
 import { type C, idOf, json, type Kit, limitOf, none, object, type Router, yes } from "../rest.ts";
 import { ApiError, type ID, type ScheduledEvent, type Stage } from "../types.ts";
@@ -11,7 +11,7 @@ type Fields = Record<string, any>;
 const AUDITED = ["name", "description", "channel_id", "status", "entity_type", "location", "start", "end"], EPOCH = 1420070400000;
 
 const time = (v: unknown, field: string): string => {
-  const t = Date.parse(String(v));
+  const t = readTime(v);
   if (Number.isNaN(t)) throw invalidForm(field, "DATE_TIME_TYPE_PARSE", `Could not parse ${JSON.stringify(v)}. Should be ISO8601.`);
   return new Date(t).toISOString();
 };

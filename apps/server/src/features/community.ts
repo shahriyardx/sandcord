@@ -1,6 +1,6 @@
 // Smaller parts of a server: welcome screen, onboarding, widget, preview, safety actions, integrations, search and requests to join.
 import { defaultAvatar } from "../files.ts";
-import { newId } from "../ids.ts";
+import { newId, readTime } from "../ids.ts";
 import { P } from "../permissions.ts";
 import { type C, idOf, json, type Kit, limitOf, none, numberOf, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Guild, type ID, type JoinRequest, type Member, type Message } from "../types.ts";
@@ -27,7 +27,7 @@ const channelIn = (w: World, g: Guild, id: unknown, field: string): ID => {
 };
 const until = (v: unknown, field: string): string | null => {
   if (v == null) return null;
-  const t = Date.parse(String(v));
+  const t = readTime(v);
   if (Number.isNaN(t) || t > Date.now() + 24 * 3600_000 + 60_000) throw invalidForm(field, "DATE_TIME_TYPE_PARSE", "Could not parse, or more than 24 hours ahead.");
   return new Date(t).toISOString();
 };

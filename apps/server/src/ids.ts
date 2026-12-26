@@ -29,3 +29,6 @@ export function makeToken(botId: string): string {
   const rand = (n: number) => Buffer.from(crypto.getRandomValues(new Uint8Array(n))).toString("base64url");
   return `${Buffer.from(botId).toString("base64url")}.${rand(4)}.${rand(28)}`;
 }
+
+/** Reads a time from a request. One with no time zone is UTC, as in Discord. JavaScript takes the zone of this computer. */
+export const readTime = (v: unknown): number => { const s = String(v); return Date.parse(/T[\d:.]+$/.test(s) ? `${s}Z` : s); };

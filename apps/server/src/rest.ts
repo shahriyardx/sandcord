@@ -13,7 +13,7 @@ import { checkRedirect, checkScope, findLogin, oauth } from "./features/oauth.ts
 import { shop } from "./features/shop.ts";
 import { threads } from "./features/threads.ts";
 import { webhooks } from "./features/webhooks.ts";
-import { botIdFromToken, newId, parseJson } from "./ids.ts";
+import { botIdFromToken, newId, parseJson, readTime } from "./ids.ts";
 import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
@@ -512,8 +512,8 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.get(`${msgs}/pins`, (c) => {
     world.channel(me(c), c.req.param("channel"), P.READ_MESSAGE_HISTORY);
     const before = c.req.query("before");
-    if (before && Number.isNaN(Date.parse(before))) throw invalidForm("before", "DATE_TIME_TYPE_PARSE", "Could not parse the time. Should be ISO8601.");
-    const all = world.pins(c.req.param("channel")).filter((m) => !before || m.pinned_at! < new Date(before).toISOString()), n = limitOf(c, 50, 50);
+    if (before && Number.isNaN(readTime(before))) throw invalidForm("before", "DATE_TIME_TYPE_PARSE", "Could not parse the time. Should be ISO8601.");
+    const all = world.pins(c.req.param("channel")).filter((m) => !before || m.pinned_at! < new Date(readTime(before)).toISOString()), n = limitOf(c, 50, 50);
     return json({ items: all.slice(0, n).map((m) => ({ pinned_at: m.pinned_at, message: show(c, m) })), has_more: all.length > n });
   });
   r.get("/channels/:channel/pins", (c) => {
@@ -540,7 +540,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.delete(reactions, (c) => { world.clearReactions(me(c), c.req.param("channel"), c.req.param("message")); return none(); });
   r.get(`${reactions}/:emoji`, (c) => {
     const after = BigInt(idOf(c, "after") ?? 0);
-    return json(world.reactors(me(c), c.req.param("channel"), c.req.param("message"), c.req.param("emoji")).filter((u) => BigInt(u.id) > after).slice(0, limitOf(c, 100, 25)).map(wire.user));
+    return json(world.reactors(me(c), c.req.param("channel"), c.req.param("message"), c.req.param("emoji")).filter((u) => BigInt(u.id) > after).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).slice(0, limitOf(c, 100, 25)).map(wire.user));
   });
   r.delete(`${reactions}/:emoji`, (c) => { world.clearReactions(me(c), c.req.param("channel"), c.req.param("message"), c.req.param("emoji")); return none(); });
   r.put(`${reactions}/:emoji/:user`, (c) => {

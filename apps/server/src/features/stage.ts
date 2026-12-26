@@ -1,5 +1,5 @@
 // Stage channels: a few people speak and all others listen.
-import { newId } from "../ids.ts";
+import { newId, readTime } from "../ids.ts";
 import { P } from "../permissions.ts";
 import { type C, json, type Kit, none, object, type Router } from "../rest.ts";
 import { ApiError, type ID, type Stage, type VoiceState } from "../types.ts";
@@ -46,7 +46,7 @@ export function stageRights(w: World, actor: Actor, guild: ID, user: ID, b: Reco
   if (self && b.request_to_speak_timestamp !== undefined) {
     if (b.request_to_speak_timestamp !== null) {
       if (!(perms & P.REQUEST_TO_SPEAK)) throw missingPermissions();
-      const t = Date.parse(b.request_to_speak_timestamp);
+      const t = readTime(b.request_to_speak_timestamp);
       if (Number.isNaN(t)) throw invalidForm("request_to_speak_timestamp", "DATE_TIME_TYPE_PARSE", "Could not parse the time. Should be ISO8601.");
       next.request_to_speak = new Date(t).toISOString();
     } else next.request_to_speak = null;

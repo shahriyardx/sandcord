@@ -3,7 +3,7 @@ import { generateKeyPairSync } from "node:crypto";
 import { checkComponents, V2 } from "./components.ts";
 import { checkEmbeds, invalidForm } from "./embeds.ts";
 import { Files, imageSize } from "./files.ts";
-import { isId, newId } from "./ids.ts";
+import { isId, newId, readTime } from "./ids.ts";
 import { ALL, computePermissions, DEFAULT_EVERYONE, DM_PERMISSIONS, isAbove, P } from "./permissions.ts";
 import { Table, undoable } from "./store.ts";
 import {
@@ -579,7 +579,10 @@ export class World {
     const allow = bits(o.allow ?? 0, "allow") & ALL, deny = bits(o.deny ?? 0, "deny") & ALL;
     const old = channel?.overwrites.find((x) => x.id === id);
     const changed = (allow ^ BigInt(old?.allow ?? 0)) | (deny ^ BigInt(old?.deny ?? 0));
-    if (changed & ~this.permissions(actor, guildId, channel)) throw missingPermissions();
+    // Discord looks at the rights in the server and in the category, not in the channel: a bot can open a channel that it locked for itself.
+    const parent = channel?.parent_id ? this.channels.get(channel.parent_id) : undefined, mine = actor ? [actor, ...(this.member(guildId, actor)?.roles ?? [])] : [];
+    const free = channel?.overwrites.some((x) => mine.includes(x.id) && BigInt(x.allow) & P.MANAGE_ROLES);
+    if (!free && changed & ~(this.permissions(actor, guildId) | (parent ? this.permissions(actor, guildId, parent) : 0n))) throw missingPermissions();
     return { id, type, allow: allow.toString(), deny: deny.toString() };
   }
 
@@ -855,7 +858,7 @@ export class World {
     }
     if (patch.communication_disabled_until !== undefined) {
       const until = patch.communication_disabled_until;
-      const time = until === null ? 0 : Date.parse(String(until));
+      const time = until === null ? 0 : readTime(until);
       if (Number.isNaN(time) || time > Date.now() + 28 * 86400_000 + 60_000)
         throw invalidForm("communication_disabled_until", "DATE_TIME_TYPE_PARSE", "Could not parse, or more than 28 days ahead.");
       this.guild(actor, guildId, P.MODERATE_MEMBERS);

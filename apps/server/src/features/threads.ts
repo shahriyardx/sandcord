@@ -4,7 +4,7 @@ import { type C, idOf, json, type Kit, limitOf, none, object, type Router, yes }
 import { ApiError, type Channel, type ID, type Message, type ThreadMember } from "../types.ts";
 import * as wire from "../wire.ts";
 import { type Actor, bits, diff, int, invalidForm, missingAccess, missingPermissions, str, unknown, type World } from "../world.ts";
-import { newId } from "../ids.ts";
+import { newId, readTime } from "../ids.ts";
 
 export const THREADS = { durations: [60, 1440, 4320, 10080] };
 type Fields = Record<string, any>;
@@ -185,7 +185,7 @@ export function threads(r: Router, { world: w, me, self, guildOf, target, show }
     const parent = w.channel(me(c), c.req.param("channel")!, P.READ_MESSAGE_HISTORY | (private_ && !mine ? P.MANAGE_THREADS : 0n)), n = limitOf(c, 100, 50), before = c.req.query("before");
     const time = (t: Channel) => t.thread!.archive_timestamp;
     const all = [...w.channels.values()].filter((t) => t.parent_id === parent.id && t.thread?.archived && (t.type === 12) === private_ && (!mine || w.threadMembers.has(`${t.id}:${me(c)}`)))
-      .filter((t) => !before || (/^\d+$/.test(before) ? BigInt(t.id) < BigInt(before) : Date.parse(time(t)) < Date.parse(before)))
+      .filter((t) => !before || (/^\d+$/.test(before) ? BigInt(t.id) < BigInt(before) : Date.parse(time(t)) < readTime(before)))
       .sort((a, b) => (mine ? (BigInt(a.id) < BigInt(b.id) ? 1 : -1) : time(b).localeCompare(time(a))));
     return json({ ...wire.threadList(w, all.slice(0, n), me(c)), has_more: all.length > n });
   };

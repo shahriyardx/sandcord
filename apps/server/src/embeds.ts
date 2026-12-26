@@ -1,3 +1,4 @@
+import { readTime } from "./ids.ts";
 import { ApiError } from "./types.ts";
 
 export const invalidForm = (path: string, code: string, message: string) => {
@@ -38,8 +39,8 @@ export function checkEmbeds(input: unknown): any[] {
       r.color = e.color;
     }
     if (e.timestamp != null) {
-      if (Number.isNaN(Date.parse(String(e.timestamp)))) throw invalidForm(`${at}.timestamp`, "DATE_TIME_TYPE_PARSE", "Could not parse. Should be ISO8601.");
-      r.timestamp = new Date(e.timestamp).toISOString();
+      if (Number.isNaN(readTime(e.timestamp))) throw invalidForm(`${at}.timestamp`, "DATE_TIME_TYPE_PARSE", "Could not parse. Should be ISO8601.");
+      r.timestamp = new Date(readTime(e.timestamp)).toISOString();
     }
     if (isObject(e.footer)) r.footer = { text: text(e.footer.text, 2048, `${at}.footer.text`), icon_url: url(e.footer.icon_url, `${at}.footer.icon_url`) };
     if (isObject(e.author)) r.author = { name: text(e.author.name, 256, `${at}.author.name`, true), url: url(e.author.url, `${at}.author.url`), icon_url: url(e.author.icon_url, `${at}.author.icon_url`) };
