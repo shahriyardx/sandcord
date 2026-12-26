@@ -2,6 +2,7 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { flat } from "@fakecord/server/src/components.ts";
+import { vote } from "@fakecord/server/src/features/polls.ts";
 import { BOT, setup, TOKEN } from "@fakecord/server/test/helpers.ts";
 
 const dir = import.meta.dir;
@@ -72,6 +73,18 @@ for (const [name, cmd] of Object.entries(bots)) {
       await says("info bob");
       const fancy = await use({ type: 2, command_id: id("fancy") });
       expect(s.world.messages.get(fancy.message_id)!.components).toMatchObject([{ type: 17, accent_color: 255, components: [{ content: "fancy text" }] }]);
+
+      // Threads, webhooks, invites, emoji, stickers, forums, events, automod and polls.
+      s.world.createMessage(bob, s.channelId, { content: "!extras" });
+      const done = await until("extras", () => [...s.world.messages.values()].find((m) => m.author_id === BOT && m.content.startsWith("extras")));
+      expect(done.content).toBe("extras ok");
+      expect([...s.world.messages.values()].find((m) => m.content === "by hook 2")!.webhook_author!.username).toBe("Robo");
+      vote(s.world, bob, s.channelId, [...s.world.messages.values()].find((m) => m.poll)!.id, [1]);
+      expect(() => s.world.createMessage(bob, s.channelId, { content: "badword" })).toThrow("automatic moderation");
+      await Bun.sleep(300);
+      s.world.createMessage(bob, s.channelId, { content: "!heard" });
+      const heard = await until("heard", () => [...s.world.messages.values()].find((m) => m.content.startsWith("heard")));
+      expect(heard.content).toMatch(/^heard (10 of 10|8 of 8)/); // hikari knows no automod events.
 
       expect(s.gateway.disconnect(BOT, true)).toBe(1);
       await until("bot is offline", () => s.log.entries.some((e) => e.kind === "gateway" && e.text === "disconnected"));

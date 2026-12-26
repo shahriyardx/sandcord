@@ -1,11 +1,34 @@
 import { connect } from "fakecord";
 import {
-  ActionRowBuilder, ApplicationCommandType, ButtonBuilder, ButtonStyle, Client, ContainerBuilder, ContextMenuCommandBuilder, EmbedBuilder, Events, GatewayIntentBits as I,
+  ActionRowBuilder, ApplicationCommandType, ButtonBuilder, ButtonStyle, ChannelType, Client, ContainerBuilder, ContextMenuCommandBuilder, EmbedBuilder, Events, GatewayIntentBits as I,
   LabelBuilder, MessageFlags, ModalBuilder, SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } from "discord.js";
 connect();
 
-const client = new Client({ intents: [I.Guilds, I.GuildMembers, I.GuildMessages, I.MessageContent] });
+const client = new Client({ intents: Object.values(I).filter((x) => typeof x === "number") });
+const heard = new Set();
+for (const name of ["threadCreate", "threadMembersUpdate", "webhooksUpdate", "inviteCreate", "emojiCreate", "stickerCreate", "guildScheduledEventCreate", "autoModerationRuleCreate", "messagePollVoteAdd", "autoModerationActionExecution"]) client.on(name, () => heard.add(name));
+
+async function extras(message) {
+  const { guild, channel } = message, png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64");
+  const thread = await message.startThread({ name: "talk" });
+  await thread.send("in thread");
+  await thread.members.add(message.author.id);
+  await thread.setArchived(true);
+  const hook = await channel.createWebhook({ name: "hook" }), sent = await hook.send({ content: "by hook", username: "Robo" });
+  await hook.editMessage(sent.id, "by hook 2");
+  const invite = await channel.createInvite({ maxAge: 60, unique: true });
+  if ((await guild.invites.fetch()).get(invite.code).uses !== 0) throw new Error("invite");
+  const emoji = await guild.emojis.create({ attachment: png, name: "party" });
+  await message.react(emoji);
+  await guild.stickers.create({ file: { attachment: png, name: "w.png" }, name: "wave", tags: "x" });
+  const forum = await guild.channels.create({ name: "help", type: ChannelType.GuildForum, availableTags: [{ name: "bug" }] });
+  const post = await forum.threads.create({ name: "Broken", message: { content: "why" }, appliedTags: [forum.availableTags[0].id] });
+  if ((await post.fetchStarterMessage()).content !== "why") throw new Error("post");
+  await guild.scheduledEvents.create({ name: "Party", privacyLevel: 2, entityType: 3, scheduledStartTime: Date.now() + 3600_000, scheduledEndTime: Date.now() + 7200_000, entityMetadata: { location: "Park" } });
+  await guild.autoModerationRules.create({ name: "Words", eventType: 1, triggerType: 1, enabled: true, triggerMetadata: { keywordFilter: ["badword"] }, actions: [{ type: 1 }] });
+  await channel.send({ poll: { question: { text: "Best?" }, answers: [{ text: "A" }, { text: "B" }], duration: 1, allowMultiselect: false } });
+}
 
 client.on(Events.ClientReady, async () => {
   await client.application.commands.set([
@@ -42,6 +65,8 @@ client.on(Events.GuildMemberAdd, async (member) => {
   await member.roles.add(member.guild.roles.cache.find((r) => r.name === "Newbie"));
 });
 client.on(Events.MessageCreate, async (message) => {
+  if (message.content === "!extras") await message.channel.send(await extras(message).then(() => "extras ok", (e) => `extras failed: ${e.stack}`.slice(0, 1900)));
+  if (message.content === "!heard") await message.channel.send(`heard ${heard.size} of 10: ${[...heard]}`);
   if (message.content === "!ping") await message.reply("pong");
   if (message.content === "!card") {
     const picture = Buffer.from(await (await fetch(message.author.displayAvatarURL({ extension: "png" }))).arrayBuffer());

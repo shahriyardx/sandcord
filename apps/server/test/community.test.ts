@@ -436,3 +436,12 @@ test("the audit log shows no webhook token, and an invite cannot give a role abo
   await as("system", "PUT", `/guilds/${g}/members/${bob}/roles/${low.id}`);
   expect((await as(bob, "POST", `/channels/${ch}/invites`, { role_ids: [mod.id] })).body.code).toBe(50013);
 });
+
+test("onboarding cannot give a role above your own", async () => {
+  const mod = s.world.rolesOf(g).find((r) => r.name === "Moderator")!, low = s.world.rolesOf(g).find((r) => r.name === "Member")!;
+  await as("system", "PATCH", `/guilds/${g}/roles/${low.id}`, { permissions: String((1n << 28n) | (1n << 5n)) });
+  await as("system", "PUT", `/guilds/${g}/members/${bob}/roles/${low.id}`);
+  const set = (role: string) => as(bob, "PUT", `/guilds/${g}/onboarding`, { enabled: true, prompts: [{ id: "0", title: "Q", options: [{ title: "A", role_ids: [role] }] }] });
+  expect((await set(mod.id)).body.code).toBe(50013);
+  expect((await set(s.world.member(g, BOT)?.roles[0] ?? mod.id)).body.code).toBe(50013);
+});

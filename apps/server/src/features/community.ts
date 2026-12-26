@@ -5,7 +5,7 @@ import { P } from "../permissions.ts";
 import { type C, idOf, json, type Kit, limitOf, none, numberOf, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Guild, type ID, type JoinRequest, type Message } from "../types.ts";
 import * as wire from "../wire.ts";
-import { invalidForm, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
+import { type Actor, invalidForm, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
 import { createInvite } from "./invites.ts";
 
 type Fields = Record<string, any>;
@@ -36,7 +36,7 @@ export const incidents = (g: Guild) => ({ invites_disabled_until: extras(g).inci
 export const invitesPaused = (g: Guild) => !!extras(g).features?.includes("INVITES_DISABLED") || Date.parse(incidents(g).invites_disabled_until ?? "") > Date.now();
 
 // ---- Onboarding ----
-function onboardingFrom(w: World, g: Guild, b: Fields) {
+function onboardingFrom(w: World, g: Guild, b: Fields, actor: Actor = SYSTEM) {
   const old = extras(g).onboarding ?? { enabled: false, mode: 0, default_channel_ids: [], prompts: [] }, known = new Set(old.prompts.flatMap((p: any) => [p.id, ...p.options.map((o: any) => o.id)]));
   const idFor = (id: unknown) => (id && known.has(String(id)) ? String(id) : newId());
   return {
@@ -47,7 +47,7 @@ function onboardingFrom(w: World, g: Guild, b: Fields) {
       options: list(p.options, `prompts.${i}.options`, 50).map((o, j) => ({
         id: idFor(o.id), title: str(o.title, `prompts.${i}.options.${j}.title`, 1, 50), description: o.description ?? "",
         emoji: { id: o.emoji_id ?? o.emoji?.id ?? null, name: o.emoji_name ?? o.emoji?.name ?? null, animated: o.emoji_animated ?? o.emoji?.animated ?? false },
-        role_ids: list(o.role_ids, "role_ids", 50).map((id) => w.role(g.id, String(id)).id), channel_ids: list(o.channel_ids, "channel_ids", 50).map((id) => channelIn(w, g, id, "channel_ids")),
+        role_ids: list(o.role_ids, "role_ids", 50).map((id) => w.giveable(actor, g.id, String(id)).id), channel_ids: list(o.channel_ids, "channel_ids", 50).map((id) => channelIn(w, g, id, "channel_ids")),
       })),
     })),
   };
@@ -138,7 +138,7 @@ export function community(r: Router, { world: w, me, guildOf }: Kit): void {
   // ponytail: Discord wants 7 default channels before onboarding can be on. We do not, so that small test servers work.
   r.put("/guilds/:guild/onboarding", (c) => {
     const g = guildOf(c, P.MANAGE_GUILD | P.MANAGE_ROLES);
-    save(w, g, { onboarding: onboardingFrom(w, g, object(c.get("body"))) });
+    save(w, g, { onboarding: onboardingFrom(w, g, object(c.get("body")), me(c)) });
     w.writeAudit(g.id, me(c), extras(g).onboarding ? 167 : 166, null);
     return json(onboarding(w.guilds.get(g.id)!));
   });

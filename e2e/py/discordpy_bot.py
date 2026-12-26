@@ -1,8 +1,11 @@
 import fakecord
 fakecord.connect()
 
+import base64
+import datetime
 import io
 import os
+import traceback
 import discord
 
 client = discord.Client(intents=discord.Intents.all())
@@ -64,8 +67,51 @@ async def on_member_join(member):
     await member.add_roles(discord.utils.get(member.guild.roles, name="Newbie"))
 
 
+heard = set()
+for name in ["thread_create", "thread_member_join", "webhooks_update", "invite_create", "guild_emojis_update", "guild_stickers_update", "scheduled_event_create", "automod_rule_create", "poll_vote_add", "automod_action"]:
+    def listen(name):
+        async def handler(*_):
+            heard.add(name)
+        setattr(client, f"on_{name}", handler)
+    listen(name)
+
+PNG = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==")
+
+
+async def extras(message):
+    guild, channel, now = message.guild, message.channel, discord.utils.utcnow()
+    thread = await message.create_thread(name="talk")
+    await thread.send("in thread")
+    await thread.add_user(message.author)
+    await thread.edit(archived=True)
+    hook = await channel.create_webhook(name="hook")
+    sent = await hook.send("by hook", username="Robo", wait=True)
+    await sent.edit(content="by hook 2")
+    invite = await channel.create_invite(max_age=60, unique=True)
+    assert next(i for i in await guild.invites() if i.code == invite.code).uses == 0
+    emoji = await guild.create_custom_emoji(name="party", image=PNG)
+    await message.add_reaction(emoji)
+    await guild.create_sticker(name="wave", description="hello", emoji="x", file=discord.File(io.BytesIO(PNG), "w.png"))
+    forum = await guild.create_forum("help", available_tags=[discord.ForumTag(name="bug")])
+    post = await forum.create_thread(name="Broken", content="why", applied_tags=[forum.available_tags[0]])
+    assert post.message.content == "why"
+    await guild.create_scheduled_event(name="Party", start_time=now + datetime.timedelta(hours=1), end_time=now + datetime.timedelta(hours=2), entity_type=discord.EntityType.external, location="Park", privacy_level=discord.PrivacyLevel.guild_only)
+    await guild.create_automod_rule(name="Words", event_type=discord.AutoModRuleEventType.message_send, trigger=discord.AutoModTrigger(keyword_filter=["badword"]), actions=[discord.AutoModRuleAction()], enabled=True)
+    poll = discord.Poll("Best?", datetime.timedelta(hours=1))
+    poll.add_answer(text="A").add_answer(text="B")
+    await channel.send(poll=poll)
+
+
 @client.event
 async def on_message(message):
+    if message.content == "!extras":
+        try:
+            await extras(message)
+            await message.channel.send("extras ok")
+        except Exception:
+            await message.channel.send(f"extras failed: {traceback.format_exc()[-1800:]}")
+    if message.content == "!heard":
+        await message.channel.send(f"heard {len(heard)} of 10: {heard}")
     if message.content == "!ping":
         await message.reply("pong")
     if message.content == "!card":

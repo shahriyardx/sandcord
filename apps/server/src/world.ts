@@ -182,6 +182,13 @@ export class World {
     if (actor === SYSTEM || this.guilds.get(role.guild_id)!.owner_id === actor) return;
     if (!isAbove(this.topRole(this.member(role.guild_id, actor)!), role)) throw missingPermissions();
   }
+  /** Finds a role that the actor can give to other people. */
+  giveable(actor: Actor, guildId: ID, id: ID): Role {
+    const r = this.role(guildId, id);
+    if (r.bot_id || r.id === guildId) throw missingPermissions();
+    this.requireAboveRole(actor, r);
+    return r;
+  }
   requireAboveMember(actor: Actor, target: Member) {
     if (actor === SYSTEM) return;
     if (this.guilds.get(target.guild_id)!.owner_id === target.user_id) throw missingPermissions();

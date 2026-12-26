@@ -1,7 +1,10 @@
 import fakecord
 fakecord.connect()
 
+import base64
+import datetime
 import os
+import traceback
 import hikari
 
 bot = hikari.GatewayBot(token=os.environ["TOKEN"], intents=hikari.Intents.ALL, banner=None)
@@ -27,6 +30,54 @@ async def joined(event: hikari.MemberCreateEvent) -> None:
     message = await bot.rest.create_message(guild.system_channel_id, f"Welcome {event.member.username}!")
     await message.add_reaction("👋")
     await event.member.add_role(next(r for r in guild.get_roles().values() if r.name == "Newbie"))
+
+
+heard = set()
+EVENTS = {
+    "thread": hikari.GuildThreadCreateEvent, "members": hikari.ThreadMembersUpdateEvent, "hook": hikari.WebhookUpdateEvent, "invite": hikari.InviteCreateEvent, "emoji": hikari.EmojisUpdateEvent, "sticker": hikari.StickersUpdateEvent,
+    "event": hikari.ScheduledEventCreateEvent, "vote": hikari.PollVoteCreateEvent,
+}
+for name, kind in EVENTS.items():
+    def listen(name, kind):
+        async def handler(_):
+            heard.add(name)
+        bot.subscribe(kind, handler)
+    listen(name, kind)
+
+PNG = hikari.Bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="), "w.png")
+
+
+async def extras(event):
+    rest, guild, channel, now = bot.rest, event.guild_id, event.channel_id, datetime.datetime.now(datetime.timezone.utc)
+    thread = await rest.create_message_thread(channel, event.message_id, "talk")
+    await rest.create_message(thread, "in thread")
+    await rest.add_thread_member(thread, event.author)
+    await rest.edit_channel(thread, archived=True)
+    hook = await rest.create_webhook(channel, "hook")
+    sent = await hook.execute("by hook", username="Robo")
+    await hook.edit_message(sent, "by hook 2")
+    invite = await rest.create_invite(channel, max_age=60, unique=True)
+    assert next(i for i in await rest.fetch_guild_invites(guild) if i.code == invite.code).uses == 0
+    emoji = await rest.create_emoji(guild, "party", PNG)
+    await event.message.add_reaction(emoji)
+    await rest.create_sticker(guild, "wave", "x", PNG)
+    forum = await rest.create_guild_forum_channel(guild, "help", available_tags=[hikari.ForumTag(name="bug")])
+    await rest.create_forum_post(forum, "Broken", "why", tags=[forum.available_tags[0].id])
+    await rest.create_external_event(guild, "Party", "Park", now + datetime.timedelta(hours=1), now + datetime.timedelta(hours=2))
+    await rest.create_auto_mod_rule(guild, name="Words", event_type=hikari.AutoModEventType.MESSAGE_SEND, trigger=hikari.impl.AutoModKeywordTriggerBuilder(keyword_filter=["badword"]), actions=[hikari.impl.AutoModBlockMessageActionBuilder()], enabled=True)
+    await rest.create_message(channel, poll=hikari.impl.PollBuilder(question_text="Best?", duration=1, allow_multiselect=False, answers=[hikari.impl.PollAnswerBuilder(text="A"), hikari.impl.PollAnswerBuilder(text="B")]))
+
+
+@bot.listen()
+async def extra(event: hikari.GuildMessageCreateEvent) -> None:
+    if event.content == "!extras":
+        try:
+            await extras(event)
+            await bot.rest.create_message(event.channel_id, "extras ok")
+        except Exception:
+            await bot.rest.create_message(event.channel_id, f"extras failed: {traceback.format_exc()[-1800:]}")
+    if event.content == "!heard":
+        await bot.rest.create_message(event.channel_id, f"heard {len(heard)} of 8: {heard}")
 
 
 @bot.listen()
