@@ -39,3 +39,13 @@ test("one person gets a new random look, and bots hear about it", async () => {
     expect(seen).toContain("GUILD_MEMBER_UPDATE");
   } finally { await s.stop(); }
 });
+
+test("a person that you name yourself keeps the name and gets a picture", async () => {
+  const s = setup(), post = (path: string, body: object) => fetch(`${s.url}/fakecord/${path}`, { method: "POST", body: JSON.stringify(body) });
+  try {
+    expect((await post("user", { username: "sam" })).status).toBe(200);
+    expect((await post("join", { guild_id: s.guildId, username: "kim" })).status).toBe(200);
+    expect((await post("join-request", { guild_id: s.guildId, username: "lee" })).status).toBe(200);
+    for (const name of ["sam", "kim", "lee"]) expect([name, s.world.users.get(s.userId(name))!.avatar]).toEqual([name, expect.stringMatching(/^[0-9a-f]{32}$/)]);
+  } finally { await s.stop(); }
+});
