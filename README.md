@@ -5,6 +5,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Python-uvx-f2b456?style=flat-square&labelColor=1c1b20&logo=python&logoColor=white" alt="Python: uvx">
   <img src="https://img.shields.io/badge/Node-npx-f2b456?style=flat-square&labelColor=1c1b20&logo=nodedotjs&logoColor=white" alt="Node: npx">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f2b456?style=flat-square&labelColor=1c1b20" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Discord%20API-v10-f2b456?style=flat-square&labelColor=1c1b20" alt="Discord API v10">
 </p>
 
@@ -113,4 +114,4 @@ you how to set up the project and run the tests.
 
 ---
 
-<sub>sandcord is not made by Discord and has no connection to it.</sub>
+<sub>[MIT](LICENSE) licensed. sandcord is not made by Discord and has no connection to it.</sub>

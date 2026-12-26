@@ -1,6 +1,7 @@
 # Contributing
 
-Thank you for your help. Bug reports, ideas and pull requests are all welcome.
+Thank you for your help. Bug reports, ideas and pull requests are all welcome. Your
+code gets the same [MIT license](LICENSE) as the project.
 
 ## Report a bug
 
