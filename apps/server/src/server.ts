@@ -9,7 +9,9 @@ import { createRest, json, Limits } from "./rest.ts";
 import { openDb } from "./store.ts";
 import { World } from "./world.ts";
 
-export interface Options { port?: number; host?: string; dbPath?: string; password?: string }
+export interface Options { port?: number; host?: string; dbPath?: string; password?: string;
+  /** True in a container that shares its port with 127.0.0.1 only. The port rule of the container then does the work of `host`. */
+  container?: boolean }
 interface LiveData { kind: "live"; stop?: () => void }
 
 const same = (a: string, b: string) => {
@@ -19,8 +21,8 @@ const same = (a: string, b: string) => {
 const safeDecode = (s: string) => { try { return decodeURIComponent(s); } catch { return s; } };
 const isLoopback = (h: string) => ["localhost", "127.0.0.1", "[::1]", "::1"].includes(h);
 
-export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory:", password = "" }: Options = {}) {
-  if (!isLoopback(host) && !password)
+export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory:", password = "", container = false }: Options = {}) {
+  if (!isLoopback(host) && !password && !container)
     throw new Error("Set FAKECORD_PASSWORD before you open fakecord to other computers.");
 
   const db = openDb(dbPath);

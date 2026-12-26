@@ -1,0 +1,11 @@
+services:
+  fakecord:
+    build: .
+    ports:
+      - "127.0.0.1:4500:4500" # Keep 127.0.0.1. Without it, other computers can use fakecord with no password.
+    environment:
+      FAKECORD_CONTAINER: "1"
+    volumes:
+      - data:/data
+volumes:
+  data:

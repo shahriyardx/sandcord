@@ -56,6 +56,15 @@ test("other websites cannot use the bot API or the bot socket", async () => {
   expect((await get("/api/v10/users/@me", { authorization: `Bot ${TOKEN}`, host: "evil.example" })).status).toBe(403);
 });
 
+test("in a container the server can listen for the host computer, but still answers only for localhost", async () => {
+  const c = startServer({ port: 0, host: "0.0.0.0", container: true });
+  try {
+    const local = `http://127.0.0.1:${c.url.split(":").pop()}`;
+    expect((await fetch(`${local}/`)).status).toBe(200);
+    expect((await fetch(`${local}/`, { headers: { host: "192.168.1.9:4500" } })).status).toBe(403);
+  } finally { await c.stop(); }
+});
+
 test("an open address needs a password, for pages and for bots", async () => {
   expect(() => startServer({ port: 0, host: "0.0.0.0" })).toThrow("FAKECORD_PASSWORD");
   const open = startServer({ port: 0, host: "0.0.0.0", password: "p w/1" });

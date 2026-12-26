@@ -1,0 +1,16 @@
+FROM oven/bun:1.4.0-alpine AS build
+WORKDIR /app
+COPY . .
+RUN bun install --frozen-lockfile
+
+FROM oven/bun:1.4.0-alpine
+WORKDIR /app
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/apps/server ./apps/server
+COPY --from=build /app/apps/web/dist ./apps/web/dist
+RUN mkdir /data && chown bun /data
+ENV FAKECORD_HOST=0.0.0.0 FAKECORD_DATA=/data
+USER bun
+VOLUME /data
+EXPOSE 4500
+CMD ["bun", "apps/server/src/cli.ts"]

@@ -7,7 +7,21 @@ A fake Discord on your own computer. Test your bot with no alt account.
     bun install
     bun start
 
-Open http://localhost:4500/admin.
+| Page | What it is for |
+|---|---|
+| http://localhost:4500/ | The Discord window. Act as any member. |
+| http://localhost:4500/admin | Simulate events, see the live log, manage servers and people |
+| http://localhost:4500/developers | Your bots, tokens, intents, and the API log |
+
+There is no login. In the Discord window, right-click a member, a message, a
+channel or a server to see what you can do. Click your name at the bottom left
+to become another person. The shield next to it gives you all permissions.
+
+Other ways to start:
+
+- One file, with no Bun: `bun run compile` makes `dist/fakecord-…`. Run it.
+- Docker: `docker compose up`. Keep `127.0.0.1` in `compose.yaml`: without it,
+  other computers can use your fakecord with no password.
 
 ## Connect a bot
 
@@ -38,6 +52,14 @@ bot. Nothing stops such a bot from using real Discord if you set it wrong.
 - discord.js ignores a member join that happened while it was offline. Real
   Discord has the same effect.
 
+- A bot that uses an HTTP proxy or the `uvloop` package can get past the block
+  that keeps it away from real Discord. In Bun, code that calls `Bun.fetch` by
+  that name can too.
+
+## Work on fakecord
+
+`bun run dev` starts the server and the web page with live reload.
+
 ## Tests
 
     bun run setup
@@ -47,7 +69,8 @@ bot. Nothing stops such a bot from using real Discord if you set it wrong.
 
 | Folder | What it is |
 |---|---|
-| `apps/server` | The fake Discord server |
+| `apps/server` | The fake Discord server (Bun, Hono, SQLite) |
+| `apps/web` | The web pages (React, Vite) |
 | `packages/fakecord-js` | The `fakecord` helper for JavaScript bots |
 | `packages/fakecord-python` | The `fakecord` helper for Python bots |
 | `e2e` | Tests with real bots |
