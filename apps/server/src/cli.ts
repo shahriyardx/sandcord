@@ -53,12 +53,14 @@ if (name !== "start") {
 const temp = flags.temp ? mkdtempSync(join(tmpdir(), "sandcord-")) : undefined;
 if (temp) process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
 const data = temp ?? flags.data ?? env.SANDCORD_DATA ?? join(homedir(), ".sandcord"), given = flags.port ?? (temp ? undefined : env.SANDCORD_PORT) ?? (temp ? "0" : "4500"), port = Number(given);
+let goodbye: (() => Promise<void>) | undefined;
 // 1 = no password. Only for a container that shares its port with 127.0.0.1.
 const container = env.SANDCORD_CONTAINER === "1";
 if (!/^\d+$/.test(given) || port > 65535) stop(`--port must be a number from 0 to 65535, not "${given}".`);
 try {
   mkdirSync(data, { recursive: true });
-  const { url, log, world } = startServer({ port, host: flags.host ?? env.SANDCORD_HOST, dbPath: join(data, "sandcord.db"), password: flags.password ?? env.SANDCORD_PASSWORD, container });
+  const { url, log, world, gateway } = startServer({ port, host: flags.host ?? env.SANDCORD_HOST, dbPath: join(data, "sandcord.db"), password: flags.password ?? env.SANDCORD_PASSWORD, container });
+  goodbye = () => gateway.goodbye();
   const bot = url.replace("0.0.0.0", "127.0.0.1"), page = bot.replace("127.0.0.1", "localhost");
   const color = colors(process.stdout), home = homedir();
   console.log(screen({ version, page, bot, data: temp ? "temporary" : data.startsWith(home) ? data.replace(home, "~") : data }, { art: !!process.stdout.isTTY && process.env.TERM !== "dumb", color, width: process.stdout.columns || 80 }));
@@ -71,4 +73,8 @@ try {
   const { code, message } = e as Error & { code?: string };
   stop(code === "EADDRINUSE" ? `port ${port} is in use. Is sandcord running already? Or choose another one: sandcord start --port ${port + 1}` : message);
 }
-for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => process.exit(0));
+for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, () => {
+  // A bot that does not read must not keep the program open.
+  setTimeout(() => process.exit(0), 500);
+  void (goodbye?.() ?? Promise.resolve()).finally(() => process.exit(0));
+});

@@ -81,6 +81,8 @@ class Connection {
   close(code: number, reason: string): void {
     this.#queue = this.#queue.then(() => this.ws.close(code, reason));
   }
+  /** Ready when all queued payloads are out. */
+  sent(): Promise<void> { return this.#queue; }
   free(): void { this.#queue = this.#queue.then(() => { this.#stream?.destroy(); }); }
 }
 
@@ -142,6 +144,11 @@ export class Gateway {
       s.conn!.close(resumable ? 4000 : 4009, "sandcord: connection dropped from /admin");
     }
     return hit.length;
+  }
+
+  /** Before sandcord stops: tells all bots to connect again. Without this, libraries count a fault and wait longer each time. */
+  async goodbye(): Promise<void> {
+    await Promise.all([...this.#sessions.values()].map((s) => { s.conn?.send({ op: 7, d: null, s: null, t: null }); s.conn?.close(4000, "sandcord stops"); return s.conn?.sent(); }));
   }
 
   stop(): void { for (const s of this.#sessions.values()) if (s.expires) clearTimeout(s.expires); this.#sessions.clear(); }
