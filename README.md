@@ -22,7 +22,7 @@ works as always. You play everyone else: join as a new member, click its buttons
 its commands, get banned. No alt account, no test server, no internet.
 
 <p align="center">
-  <img src="assets/window.png" alt="The sandcord window. A bot has welcomed a new member, and a right-click menu shows what you can do with this person" width="92%">
+  <img src="assets/window.png" alt="The sandcord window. A bot has welcomed a new member, and a right-click menu shows what you can do with this person" width="100%">
 </p>
 
 ## Quick start
@@ -100,7 +100,7 @@ Everything also works as a command. So a script, a GitHub action or an AI agent 
 your bot, and a command fails if the bot does not answer.
 
 <p align="center">
-  <img src="assets/terminal.png" alt="Commands in a terminal: a member joins, a message gets the answer pong, a panel opens and a menu is used" width="86%">
+  <img src="assets/terminal.png" alt="Commands in a terminal: a member joins, a message gets the answer pong, a panel opens and a menu is used" width="100%">
 </p>
 
 The guide has [all commands](docs/guide.md#test-from-the-terminal) and a ready text for
