@@ -1,0 +1,235 @@
+import type { ServerWebSocket } from "bun";
+import zlib from "node:zlib";
+import { botIdFromToken, parseJson } from "./ids.ts";
+import type { Log } from "./log.ts";
+import { P } from "./permissions.ts";
+import type { App, ID, WorldEvent } from "./types.ts";
+import * as wire from "./wire.ts";
+import type { World } from "./world.ts";
+
+const I = {
+  GUILDS: 1 << 0, GUILD_MEMBERS: 1 << 1, GUILD_MODERATION: 1 << 2, GUILD_PRESENCES: 1 << 8, GUILD_MESSAGES: 1 << 9,
+  GUILD_MESSAGE_REACTIONS: 1 << 10, GUILD_MESSAGE_TYPING: 1 << 11, MESSAGE_CONTENT: 1 << 15,
+};
+const PRIVILEGED = I.GUILD_MEMBERS | I.GUILD_PRESENCES | I.MESSAGE_CONTENT;
+const intentName = (bit: number) => Object.entries(I).find(([, v]) => v === bit)![0];
+
+function intentFor(t: string): number {
+  if (t.startsWith("MESSAGE_REACTION")) return I.GUILD_MESSAGE_REACTIONS;
+  if (t.startsWith("MESSAGE_")) return I.GUILD_MESSAGES;
+  if (t.startsWith("GUILD_MEMBER_")) return I.GUILD_MEMBERS;
+  if (t.startsWith("GUILD_BAN_")) return I.GUILD_MODERATION;
+  if (t === "TYPING_START") return I.GUILD_MESSAGE_TYPING;
+  return I.GUILDS;
+}
+
+export interface GatewayData { kind: "gateway"; compress: string | null; url: string; conn?: Connection }
+type Socket = ServerWebSocket<GatewayData>;
+
+/** One WebSocket. It sends payloads in order and compresses them if the bot asks. */
+class Connection {
+  session: Session | null = null;
+  payloadCompression = false;
+  #stream: zlib.Deflate | zlib.ZstdCompress | null = null;
+  #chunks: Buffer[] = [];
+  #queue: Promise<void> = Promise.resolve();
+  constructor(public ws: Socket, private compress: string | null) {
+    if (compress === "zlib-stream") this.#stream = zlib.createDeflate();
+    if (compress === "zstd-stream") this.#stream = zlib.createZstdCompress();
+    this.#stream?.on("data", (c: Buffer) => this.#chunks.push(c));
+  }
+  send(payload: unknown): void {
+    const json = JSON.stringify(payload);
+    this.#queue = this.#queue.then(() => this.#write(json));
+  }
+  #write(json: string): Promise<void> | void {
+    const stream = this.#stream;
+    if (!stream) {
+      this.ws.send(this.payloadCompression && json.length > 1024 ? zlib.deflateSync(json) : json);
+      return;
+    }
+    return new Promise((done) => {
+      stream.write(json);
+      stream.flush(this.compress === "zstd-stream" ? zlib.constants.ZSTD_e_flush : zlib.constants.Z_SYNC_FLUSH, () => {
+        this.ws.send(Buffer.concat(this.#chunks));
+        this.#chunks = [];
+        done();
+      });
+    });
+  }
+  /** Closes after all queued payloads are out. */
+  close(code: number, reason: string): void {
+    this.#queue = this.#queue.then(() => this.ws.close(code, reason));
+  }
+  free(): void { this.#queue = this.#queue.then(() => { this.#stream?.destroy(); }); }
+}
+
+/** One logged-in bot shard. It lives on for two minutes after a lost connection, so the bot can resume. */
+class Session {
+  id = crypto.randomUUID().replaceAll("-", "");
+  seq = 0;
+  conn: Connection | null = null;
+  expires: ReturnType<typeof setTimeout> | null = null;
+  #sent: { s: number; payload: unknown }[] = [];
+  constructor(public app: App, public intents: number, public shard: [number, number]) {}
+  dispatch(t: string, d: unknown): void {
+    const payload = { op: 0, t, s: ++this.seq, d };
+    this.#sent.push({ s: this.seq, payload });
+    if (this.#sent.length > 1000) this.#sent.shift();
+    this.conn?.send(payload);
+  }
+  /** Sends what the bot missed. Returns false if that is no longer stored. */
+  replay(after: number): boolean {
+    if (after > this.seq || (this.#sent[0] && after < this.#sent[0].s - 1)) return false;
+    for (const x of this.#sent) if (x.s > after) this.conn!.send(x.payload);
+    return true;
+  }
+}
+
+export class Gateway {
+  #sessions = new Map<string, Session>();
+  constructor(private world: World, private log: Log) {
+    world.onEvent((e) => { for (const s of this.#sessions.values()) this.#route(s, e); });
+  }
+
+  /** Bots that are online now. */
+  online(): ID[] { return [...new Set([...this.#sessions.values()].filter((s) => s.conn).map((s) => s.app.id))]; }
+
+  /** Drops the bot's connection. With `resumable`, the bot can continue its session. */
+  disconnect(appId: ID, resumable: boolean): number {
+    const hit = [...this.#sessions.values()].filter((s) => s.app.id === appId && s.conn);
+    for (const s of hit) {
+      if (resumable) s.conn!.send({ op: 7, d: null, s: null, t: null });
+      else { this.#sessions.delete(s.id); s.conn!.send({ op: 9, d: false, s: null, t: null }); }
+      s.conn!.close(resumable ? 4000 : 4009, "fakecord: connection dropped from /admin");
+    }
+    return hit.length;
+  }
+
+  stop(): void { for (const s of this.#sessions.values()) if (s.expires) clearTimeout(s.expires); this.#sessions.clear(); }
+
+  #onShard(s: Session, guildId: ID) { return Number((BigInt(guildId) >> 22n) % BigInt(s.shard[1])) === s.shard[0]; }
+
+  #route(s: Session, e: WorldEvent): void {
+    const { app, intents } = s;
+    if (e.only_app ? e.only_app !== app.id : !this.world.member(e.guild_id, app.id)) return;
+    if (!this.#onShard(s, e.guild_id)) return;
+    const skip = (why: string) => this.log.add({ kind: "event", app_id: app.id, t: e.t, d: e.d, skipped: why });
+
+    const aboutSelf = e.d.user?.id === app.id;
+    if (aboutSelf && (e.t === "GUILD_MEMBER_ADD" || e.t === "GUILD_MEMBER_REMOVE")) return; // GUILD_CREATE and GUILD_DELETE cover it.
+    const need = intentFor(e.t);
+    if (!(intents & need) && !(aboutSelf && e.t === "GUILD_MEMBER_UPDATE")) return skip(`missing intent ${intentName(need)}`);
+    if (e.channel_id) {
+      const c = this.world.channels.get(e.channel_id);
+      if (c && !(this.world.permissions(app.id, e.guild_id, c) & P.VIEW_CHANNEL)) return skip("bot cannot see this channel");
+    }
+    let d = e.d;
+    if (e.t === "GUILD_CREATE") {
+      const g = this.world.guilds.get(e.guild_id);
+      if (!g) return;
+      d = wire.guildCreate(this.world, g, app.id, !!(intents & I.GUILD_MEMBERS));
+    } else if (e.t === "MESSAGE_CREATE" || e.t === "MESSAGE_UPDATE") {
+      d = wire.redact(d, app.id, !!(intents & I.MESSAGE_CONTENT));
+    }
+    this.log.add({ kind: "event", app_id: app.id, t: e.t, d });
+    s.dispatch(e.t, d);
+  }
+
+  // ---- WebSocket handlers ----
+  open(ws: Socket): void {
+    const conn = new Connection(ws, ws.data.compress);
+    ws.data.conn = conn;
+    conn.send({ op: 10, d: { heartbeat_interval: 41250, _trace: [] }, s: null, t: null });
+  }
+
+  close(ws: Socket): void {
+    const conn = ws.data.conn!;
+    const s = conn.session;
+    conn.free();
+    if (!s || s.conn !== conn) return;
+    s.conn = null;
+    this.log.add({ kind: "gateway", app_id: s.app.id, text: "disconnected" });
+    s.expires = setTimeout(() => this.#sessions.delete(s.id), 120_000);
+    s.expires.unref();
+  }
+
+  message(ws: Socket, raw: string | Buffer): void {
+    const conn = ws.data.conn!;
+    let p: any;
+    try { p = parseJson(raw.toString()); } catch { return conn.close(4002, "Decode error."); }
+    if (typeof p !== "object" || p === null) return conn.close(4002, "Decode error.");
+    if (p.op === 1) return conn.send({ op: 11, d: null, s: null, t: null });
+    if (p.op === 2) return conn.session ? conn.close(4005, "Already authenticated.") : this.#identify(conn, p.d ?? {});
+    if (p.op === 6) return this.#resume(conn, p.d ?? {});
+    if (!conn.session) return conn.close(4003, "Not authenticated.");
+    if (p.op === 8) return this.#requestMembers(conn.session, p.d ?? {});
+    if (p.op === 3 || p.op === 4 || p.op === 31) return; // Presence, voice and soundboard come in later plans.
+    conn.close(4001, "Unknown opcode.");
+  }
+
+  #identify(conn: Connection, d: any): void {
+    const id = botIdFromToken(String(d.token ?? "").replace(/^Bot /, ""));
+    if (!id) return conn.close(4004, "Authentication failed.");
+    if (typeof d.intents !== "number") return conn.close(4013, "Invalid intent(s).");
+    const [n, total] = Array.isArray(d.shard) ? d.shard : [0, 1];
+    if (!Number.isInteger(n) || !Number.isInteger(total) || n < 0 || n >= total) return conn.close(4010, "Invalid shard.");
+
+    let app: App;
+    try { app = this.world.ensureApp(id); } catch { return conn.close(4004, "Authentication failed."); }
+    const refused = d.intents & PRIVILEGED & ~app.privileged_intents;
+    if (refused) {
+      this.log.add({ kind: "gateway", app_id: id, text: "refused: a privileged intent is off in /developers" });
+      return conn.close(4014, "Disallowed intent(s).");
+    }
+    conn.payloadCompression = d.compress === true;
+    const s = new Session(app, d.intents, [n, total]);
+    s.conn = conn; conn.session = s;
+    this.#sessions.set(s.id, s);
+    const guilds = this.world.guildsOf(id).filter((g) => this.#onShard(s, g.id));
+    s.dispatch("READY", {
+      v: 10, user: wire.selfUser(this.world.users.get(id)!), guilds: guilds.map((g) => ({ id: g.id, unavailable: true })),
+      session_id: s.id, resume_gateway_url: conn.ws.data.url, shard: [n, total], application: { id, flags: 0 },
+      private_channels: [], relationships: [], presences: [], _trace: [],
+    });
+    this.log.add({ kind: "gateway", app_id: id, text: "connected" });
+    for (const g of guilds) this.#route(s, { t: "GUILD_CREATE", guild_id: g.id, only_app: id, d: { id: g.id } });
+  }
+
+  #resume(conn: Connection, d: any): void {
+    const s = this.#sessions.get(String(d.session_id));
+    const id = botIdFromToken(String(d.token ?? "").replace(/^Bot /, ""));
+    if (!s || s.app.id !== id) return conn.send({ op: 9, d: false, s: null, t: null });
+    s.conn?.close(4000, "Resumed on another connection.");
+    if (s.expires) clearTimeout(s.expires);
+    s.expires = null;
+    s.conn = conn; conn.session = s;
+    if (!s.replay(Number(d.seq))) {
+      this.#sessions.delete(s.id);
+      s.conn = conn.session = null;
+      return conn.send({ op: 9, d: false, s: null, t: null });
+    }
+    this.log.add({ kind: "gateway", app_id: id, text: "resumed" });
+    s.dispatch("RESUMED", { _trace: [] });
+  }
+
+  #requestMembers(s: Session, d: any): void {
+    const guildId = String(Array.isArray(d.guild_id) ? d.guild_id[0] : d.guild_id);
+    if (!this.world.member(guildId, s.app.id)) return;
+    if (d.query === "" && !d.limit && !(s.intents & I.GUILD_MEMBERS)) return s.conn?.close(4014, "Disallowed intent(s).");
+    const ids: string[] | null = d.user_ids ? [d.user_ids].flat().map(String) : null;
+    let found = this.world.membersOf(guildId);
+    if (ids) found = found.filter((m) => ids.includes(m.user_id));
+    else if (d.query) {
+      const q = String(d.query).toLowerCase();
+      found = found.filter((m) => (m.nick ?? "").toLowerCase().startsWith(q) || this.world.users.get(m.user_id)!.username.toLowerCase().startsWith(q));
+    }
+    if (d.limit) found = found.slice(0, Number(d.limit));
+    const count = Math.max(1, Math.ceil(found.length / 1000));
+    for (let i = 0; i < count; i++) s.dispatch("GUILD_MEMBERS_CHUNK", {
+      guild_id: guildId, members: found.slice(i * 1000, i * 1000 + 1000).map((m) => wire.member(this.world, m)),
+      chunk_index: i, chunk_count: count, ...(d.presences ? { presences: [] } : {}), ...(d.nonce ? { nonce: d.nonce } : {}),
+      ...(ids ? { not_found: ids.filter((x) => !this.world.member(guildId, x)) } : {}),
+    });
+  }
+}
