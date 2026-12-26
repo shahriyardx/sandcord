@@ -1,4 +1,4 @@
-import { X } from "lucide-react";
+import { Check, X } from "lucide-react";
 import { Dialog as DialogPrimitive } from "radix-ui";
 import { type FormEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { toast as note } from "sonner";
@@ -42,7 +42,7 @@ const Rows = ({ items }: { items: MenuItem[] }) => <>{items.map((it, i) => {
   const text = <>{it.icon && <span className="grid w-5 shrink-0 place-items-center text-[color:var(--soft)] in-data-[variant=destructive]:text-destructive">{it.icon}</span>}{it.color !== undefined && <i className="dot" style={{ background: it.color ? hex(it.color) : "#99aab5" }} />}<span className="flex-1">{it.label}</span>{it.hint && <small className="text-muted-foreground">{it.hint}</small>}</>;
   if (it.children) return <DropdownMenuSub key={i}><DropdownMenuSubTrigger className={cn(row, it.danger && "text-destructive")}>{text}</DropdownMenuSubTrigger><DropdownMenuPortal><DropdownMenuSubContent className="max-h-(--radix-dropdown-menu-content-available-height) min-w-48 overflow-y-auto p-1.5"><Rows items={it.children} /></DropdownMenuSubContent></DropdownMenuPortal></DropdownMenuSub>;
   const run = () => void Promise.resolve(it.onClick?.()).catch(() => {});
-  if (it.checked !== undefined) return <DropdownMenuCheckboxItem key={i} checked={it.checked} onSelect={run} className={cn(row, "pr-9")}>{text}</DropdownMenuCheckboxItem>;
+  if (it.checked !== undefined) return <DropdownMenuCheckboxItem key={i} checked={it.checked} onSelect={run} className={cn(row, "pr-2 [&>[data-slot$=indicator]]:hidden")}>{text}<i className={cn("ml-3 grid size-5 shrink-0 place-items-center rounded-[5px] border border-white/30", it.checked && "border-primary bg-primary text-white")}>{it.checked && <Check className="size-3.5 text-current" strokeWidth={3} />}</i></DropdownMenuCheckboxItem>;
   return <DropdownMenuItem key={i} variant={it.danger ? "destructive" : "default"} onSelect={run} className={row}>{text}</DropdownMenuItem>;
 })}</>;
 /** The menu opens at a point, so its "button" is an invisible dot at that point. */

@@ -31,30 +31,30 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
   return [
     { label: "Profile", onClick: () => showProfile(user) },
     ...(!user.bot && !self ? [{ label: `Act as ${name}`, onClick: () => become(user.id) }] : []),
-    ...(!user.bot ? [{ label: "New random look", onClick: () => control("look", { user_id: user.id }) }] : []),
+    ...(!user.bot ? [{ label: "New Random Look", onClick: () => control("look", { user_id: user.id }) }] : []),
     ...(!self ? [{ label: "Message", onClick: () => openDm(user.id) }] : []), "-",
     ...appItems(2, user.id),
-    ...(m && (self ? may(P.CHANGE_NICKNAME) : may(P.MANAGE_NICKNAMES) && above) ? [{ label: "Change nickname", onClick: () => ask("Change nickname", [{ name: "nick", label: "Nickname", value: m.nick ?? "", max: 32, placeholder: user.username }], "Save", (v) => as("PATCH", self && !s.power ? `/guilds/${guild!.id}/members/@me` : path, { nick: v.nick || null })) }] : []),
+    ...(m && (self ? may(P.CHANGE_NICKNAME) : may(P.MANAGE_NICKNAMES) && above) ? [{ label: "Change Nickname", onClick: () => ask("Change nickname", [{ name: "nick", label: "Nickname", value: m.nick ?? "", max: 32, placeholder: user.username }], "Save", (v) => as("PATCH", self && !s.power ? `/guilds/${guild!.id}/members/@me` : path, { nick: v.nick || null })) }] : []),
     ...(may(P.MANAGE_ROLES) ? [{
       label: "Roles", children: rolesICanGive(guild!).map((r): MenuItem => {
         const on = m!.roles.includes(r.id);
         return { label: r.name, color: r.color, checked: on, onClick: () => as(on ? "DELETE" : "PUT", `${path}/roles/${r.id}`) };
-      }).concat([{ label: "Make a new role…", onClick: () => ask("New role", [{ name: "name", label: "Role name", required: true, max: 100 }, { name: "color", label: "Color", type: "color", value: "#99aab5" }], "Create", async (v) => {
+      }).concat([{ label: "Make a New Role…", onClick: () => ask("New role", [{ name: "name", label: "Role name", required: true, max: 100 }, { name: "color", label: "Color", type: "color", value: "#99aab5" }], "Create", async (v) => {
         const r = await as("POST", `/guilds/${guild!.id}/roles`, { name: v.name, color: parseInt(v.color.slice(1), 16) });
         await as("PUT", `${path}/roles/${r.id}`);
       }) }]),
     }] : []), "-",
     ...(guild ? speakerMenu(guild, voice) : []),
     ...(voice ? [
-      ...(may(P.MUTE_MEMBERS) ? [{ label: "Server mute", checked: voice.mute, onClick: () => edit({ mute: !voice.mute }) }] : []),
-      ...(may(P.DEAFEN_MEMBERS) ? [{ label: "Server deafen", checked: voice.deaf, onClick: () => edit({ deaf: !voice.deaf }) }] : []),
+      ...(may(P.MUTE_MEMBERS) ? [{ label: "Server Mute", checked: voice.mute, onClick: () => edit({ mute: !voice.mute }) }] : []),
+      ...(may(P.DEAFEN_MEMBERS) ? [{ label: "Server Deafen", checked: voice.deaf, onClick: () => edit({ deaf: !voice.deaf }) }] : []),
       ...(may(P.MOVE_MEMBERS) ? [{ label: "Move to", children: guild!.channels.filter((c) => isVoice(c) && c.id !== voice.channel_id).map((c) => ({ label: c.name, onClick: () => edit({ channel_id: c.id }) })) }, { label: "Disconnect", danger: true, onClick: () => edit({ channel_id: null }) }] : []),
-    ] : m && !user.bot && !self ? [{ label: "Put in voice channel", children: guild!.channels.filter(isVoice).map((c) => ({ label: c.name, onClick: () => control("voice", { user_id: user.id, guild_id: guild!.id, channel_id: c.id }) })) }] : []), "-",
-    ...(!self && above && may(P.MODERATE_MEMBERS) ? [muted ? { label: "Remove timeout", danger: true, onClick: () => timeout(0) } : { label: "Timeout", danger: true, children: ([["60 seconds", 1], ["5 minutes", 5], ["10 minutes", 10], ["1 hour", 60], ["1 day", 1440], ["1 week", 10080]] as const).map(([label, n]) => ({ label, onClick: () => timeout(n) })) }] : []),
+    ] : m && !user.bot && !self ? [{ label: "Put in Voice Channel", children: guild!.channels.filter(isVoice).map((c) => ({ label: c.name, onClick: () => control("voice", { user_id: user.id, guild_id: guild!.id, channel_id: c.id }) })) }] : []), "-",
+    ...(!self && above && may(P.MODERATE_MEMBERS) ? [muted ? { label: "Remove Timeout", danger: true, onClick: () => timeout(0) } : { label: "Timeout", danger: true, children: ([["60 seconds", 1], ["5 minutes", 5], ["10 minutes", 10], ["1 hour", 60], ["1 day", 1440], ["1 week", 10080]] as const).map(([label, n]) => ({ label, onClick: () => timeout(n) })) }] : []),
     ...(!self && above && may(P.KICK_MEMBERS) ? [{ label: `Kick ${name}`, danger: true, onClick: () => ask(`Kick ${name}`, [reasonField], "Kick", (v) => as("DELETE", path, undefined, { reason: v.reason }), true, "They can join again.") }] : []),
     ...(!self && above && may(P.BAN_MEMBERS) ? [{ label: `Ban ${name}`, danger: true, onClick: () => ask(`Ban ${name}`, [reasonField, { name: "s", label: "Delete messages", type: "select", value: "0", options: [["0", "Do not delete"], ["3600", "Last hour"], ["86400", "Last 24 hours"], ["604800", "Last 7 days"]] }], "Ban", (v) => as("PUT", `/guilds/${guild!.id}/bans/${user.id}`, { delete_message_seconds: Number(v.s) }, { reason: v.reason }), true) }] : []),
-    ...(m && guild!.owner_id !== user.id && !user.bot ? [{ label: self ? "Leave server" : `Make ${name} leave`, danger: true, onClick: () => leave(guild!, user) }] : []), "-",
-    { label: "Copy user ID", icon: <IdCard size={18} />, onClick: () => copy(user.id) },
+    ...(m && guild!.owner_id !== user.id && !user.bot ? [{ label: self ? "Leave Server" : `Make ${name} Leave`, danger: true, onClick: () => leave(guild!, user) }] : []), "-",
+    { label: "Copy User ID", icon: <IdCard size={18} />, onClick: () => copy(user.id) },
   ];
 }
 export const leave = (guild: Guild, user: User) => confirm(`${nameOf(user, guild)} leaves ${guild.name}`, "Bots get the same event as for a real leave.", "Leave", () => control("leave", { guild_id: guild.id, user_id: user.id }));

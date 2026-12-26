@@ -114,20 +114,20 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
   const react = (emoji: string, on = true) => as(on ? "PUT" : "DELETE", `${path}/reactions/${encodeURIComponent(emoji)}/@me`, undefined, { self: true }).catch(() => {});
   const remove = () => confirm("Delete message", "Do you want to delete this message?", "Delete", () => as("DELETE", path, undefined, { self: mine }));
   const canDelete = mine || (guild && may(P.MANAGE_MESSAGES)), system = !NORMAL.includes(m.type), secret = !!(m.flags & 64), top = first || ALONE.includes(m.type);
-  const menu = (e: React.MouseEvent) => still || openMenu(e, secret ? [{ label: "Copy text", icon: <Copy size={18} />, onClick: () => copy(m.content) }, { label: "Dismiss message", onClick: () => dismiss(m) }, { label: "Copy message ID", icon: <IdCard size={18} />, onClick: () => copy(m.id) }] : [
+  const menu = (e: React.MouseEvent) => still || openMenu(e, secret ? [{ label: "Copy Text", icon: <Copy size={18} />, onClick: () => copy(m.content) }, { label: "Dismiss Message", onClick: () => dismiss(m) }, { label: "Copy Message ID", icon: <IdCard size={18} />, onClick: () => copy(m.id) }] : [
     ...(may(P.ADD_REACTIONS) ? [{ label: "", quick: ["👍", "❤️", "😂", "🔥"].map((x) => ({ label: x, onClick: () => react(x) })) }] : []),
     ...(system ? [] : [{ label: "Reply", icon: <Reply size={18} />, onClick: () => set({ reply: m }) }, ...(m.poll ? [] : [{ label: "Forward…", icon: <ForwardIcon size={18} />, onClick: () => forward(m) }])]),
-    ...(!system && !m.thread && (channel.type === 0 || channel.type === 5) && may(P.CREATE_PUBLIC_THREADS) ? [{ label: "Create thread", icon: <MessagesSquare size={18} />, onClick: () => newThread(channel, m) }] : []),
+    ...(!system && !m.thread && (channel.type === 0 || channel.type === 5) && may(P.CREATE_PUBLIC_THREADS) ? [{ label: "Create Thread", icon: <MessagesSquare size={18} />, onClick: () => newThread(channel, m) }] : []),
     ...(channel.type === 5 && !system && !(m.flags & 3) && (mine || may(P.MANAGE_MESSAGES)) ? [{ label: "Publish", icon: <Megaphone size={18} />, onClick: () => as("POST", `${path}/crosspost`) }] : []),
-    ...(mine && m.poll && !m.poll.results.is_finalized ? [{ label: "End poll now", icon: <BarChart3 size={18} />, onClick: () => as("POST", `/channels/${channel.id}/polls/${m.id}/expire`, undefined, { self: true }) }] : []),
-    ...(mine && !system && !m.message_snapshots && !m.poll ? [{ label: "Edit message", icon: <Pencil size={18} />, onClick: () => set({ editing: m.id }) }] : []),
-    ...(may(P.PIN_MESSAGES) || may(P.MANAGE_MESSAGES) ? [{ label: m.pinned ? "Unpin message" : "Pin message", icon: <Pin size={18} />, onClick: () => as(m.pinned ? "DELETE" : "PUT", `/channels/${channel.id}/messages/pins/${m.id}`) }] : []),
-    { label: "Copy text", icon: <Copy size={18} />, onClick: () => copy(m.content) }, "-", ...appItems(3, m.id),
-    ...(guild && m.reactions.length && may(P.MANAGE_MESSAGES) ? [{ label: "Remove all reactions", icon: <Smile size={18} />, danger: true, onClick: () => as("DELETE", `${path}/reactions`) }] : []),
-    ...(canDelete ? [{ label: "Delete message", icon: <Trash2 size={18} />, danger: true, onClick: remove }] : []), "-",
-    { label: "Copy message ID", icon: <IdCard size={18} />, onClick: () => copy(m.id) },
+    ...(mine && m.poll && !m.poll.results.is_finalized ? [{ label: "End Poll Now", icon: <BarChart3 size={18} />, onClick: () => as("POST", `/channels/${channel.id}/polls/${m.id}/expire`, undefined, { self: true }) }] : []),
+    ...(mine && !system && !m.message_snapshots && !m.poll ? [{ label: "Edit Message", icon: <Pencil size={18} />, onClick: () => set({ editing: m.id }) }] : []),
+    ...(may(P.PIN_MESSAGES) || may(P.MANAGE_MESSAGES) ? [{ label: m.pinned ? "Unpin Message" : "Pin Message", icon: <Pin size={18} />, onClick: () => as(m.pinned ? "DELETE" : "PUT", `/channels/${channel.id}/messages/pins/${m.id}`) }] : []),
+    { label: "Copy Text", icon: <Copy size={18} />, onClick: () => copy(m.content) }, "-", ...appItems(3, m.id),
+    ...(guild && m.reactions.length && may(P.MANAGE_MESSAGES) ? [{ label: "Remove All Reactions", icon: <Smile size={18} />, danger: true, onClick: () => as("DELETE", `${path}/reactions`) }] : []),
+    ...(canDelete ? [{ label: "Delete Message", icon: <Trash2 size={18} />, danger: true, onClick: remove }] : []), "-",
+    { label: "Copy Message ID", icon: <IdCard size={18} />, onClick: () => copy(m.id) },
   ]);
-  const person = { onClick: (e: React.MouseEvent) => m.webhook_id && !s.server?.users.some((u) => u.id === m.author.id) ? undefined : showProfile(m.author, e), onContextMenu: (e: React.MouseEvent) => openMenu(e, m.webhook_id ? [{ label: "Copy webhook ID", onClick: () => copy(m.webhook_id) }] : memberMenu(m.author, guild)) };
+  const person = { onClick: (e: React.MouseEvent) => m.webhook_id && !s.server?.users.some((u) => u.id === m.author.id) ? undefined : showProfile(m.author, e), onContextMenu: (e: React.MouseEvent) => openMenu(e, m.webhook_id ? [{ label: "Copy Webhook ID", onClick: () => copy(m.webhook_id) }] : memberMenu(m.author, guild)) };
   const who = <button className="name" {...person}>{nameOf(m.author, guild)}</button>, place = (id?: string) => { const c = [...(guild?.channels ?? []), ...(guild?.threads ?? [])].find((x) => x.id === id); return <button className="name" onClick={() => c && void openChannel(c.id)}>{c?.name ?? "a channel"}</button>; };
   if (m.type === 21) return m.referenced_message ? <Row m={m.referenced_message} first guild={guild} channel={channel} still /> : <article className="message system"><MessageSquare size={18} /><p>The first message of this thread was deleted.</p></article>;
   if (m.type === 24) { const f = Object.fromEntries((m.embeds[0]?.fields ?? []).map((x: any) => [x.name, x.value])); return (
@@ -185,7 +185,7 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
 function Reactions({ m, react, path, clean }: { m: Message; react: (emoji: string, on?: boolean) => unknown; path?: string; clean?: boolean }) {
   if (!m.reactions.length) return null;
   return <div className="reactions">{m.reactions.map((r) => { const key = emojiKey(r.emoji), at = `${path}/reactions/${encodeURIComponent(key)}`; return (
-    <button key={key} className={r.me ? "me" : ""} aria-pressed={r.me} onClick={() => react(key, !r.me)} onContextMenu={(e) => path && openMenu(e, [{ label: "See who reacted", onClick: () => showPeople("Reactions", () => as("GET", `${at}?limit=100`)) }, ...(clean ? [{ label: "Remove this reaction", danger: true, onClick: () => as("DELETE", at) }] : [])])}><EmojiImg e={r.emoji} /> <b>{r.count}</b></button>); })}</div>;
+    <button key={key} className={r.me ? "me" : ""} aria-pressed={r.me} onClick={() => react(key, !r.me)} onContextMenu={(e) => path && openMenu(e, [{ label: "See Who Reacted", onClick: () => showPeople("Reactions", () => as("GET", `${at}?limit=100`)) }, ...(clean ? [{ label: "Remove This Reaction", danger: true, onClick: () => as("DELETE", at) }] : [])])}><EmojiImg e={r.emoji} /> <b>{r.count}</b></button>); })}</div>;
 }
 
 function Editor({ m, path }: { m: Message; path: string }) {
@@ -313,7 +313,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
       {s.reply && <div className="replybar">Replying to <b>{nameOf(s.reply.author, guild)}</b><span className="space" /><button className={ping ? "plain on" : "plain"} aria-pressed={ping} onClick={() => setPing(!ping)}>@ {ping ? "ON" : "OFF"}</button><button className="icon" aria-label="Stop the reply" onClick={() => set({ reply: null })}><X size={16} /></button></div>}
       {files.length > 0 && <div className="uploads">{files.map((f, i) => <figure key={i}>{f.type.startsWith("image/") ? <img src={URL.createObjectURL(f)} alt="" /> : <FileIcon size={48} />}<figcaption>{f.name}</figcaption><button className="icon red" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((x) => x !== f))}><Trash2 size={16} /></button></figure>)}</div>}
       <div className="write">
-        <button className="icon" aria-label="More" title="More" onClick={(e) => openMenu(e, [{ label: "Upload a file", onClick: () => file.current?.click() }, { label: "Create poll", onClick: () => newPoll(channel) }, ...(channel.type === 0 || channel.type === 5 ? [{ label: "Create thread", icon: <MessagesSquare size={18} />, onClick: () => newThread(channel) }] : [])])}><Plus size={22} /></button>
+        <button className="icon" aria-label="More" title="More" onClick={(e) => openMenu(e, [{ label: "Upload a File", onClick: () => file.current?.click() }, { label: "Create Poll", onClick: () => newPoll(channel) }, ...(channel.type === 0 || channel.type === 5 ? [{ label: "Create Thread", icon: <MessagesSquare size={18} />, onClick: () => newThread(channel) }] : [])])}><Plus size={22} /></button>
         <input ref={file} type="file" tabIndex={-1} multiple aria-label="Add a file" onChange={(e) => { add(e.target.files ?? []); e.target.value = ""; }} />
         <textarea ref={area} rows={1} maxLength={2000} aria-label="Message" placeholder={`Message ${channel.type === 1 ? "@" : isThread(channel) ? "" : "#"}${titleOf(channel)}`} value={text} onKeyDown={keys}
           onChange={(e) => { change(e.target.value); setCaret(e.target.selectionStart); }} onSelect={(e) => setCaret(e.currentTarget.selectionStart)} onPaste={(e) => { if (e.clipboardData.files.length) { e.preventDefault(); add(e.clipboardData.files); } }} />

@@ -40,22 +40,26 @@ export interface State {
   server: Server | null; view: View | null; me: string | null; guildId: string; channelId: string | null; messages: Message[]; hasMore: boolean;
   commands: Command[]; typing: Record<string, number>; unread: Record<string, number>; reply: Message | null; editing: string | null; power: boolean; connected: boolean; showMembers: boolean;
   /** The people that make sound now. */ speaking: Record<string, true>; /** What we send to the voice channel. */ talking: "microphone" | "tone" | null;
+  /** Muted channels and categories, as "person:channel". Only this page knows them: a bot does not see it on real Discord either. */ muted: Record<string, true>; hideMuted: boolean;
   /** The voice channel that is open in the middle. */ room: string | null;
   menu: { x: number; y: number; items: MenuItem[] } | null; /** `question` is a small window above `modal`. */ modal: React.ReactNode; question: React.ReactNode;
 }
 export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string; icon?: ReactNode; /** Some emoji in one line, above the rest. */ quick?: { label: string; onClick: () => unknown }[] };
 
 const saved = (key: string) => { try { return localStorage.getItem(`fakecord.${key}`); } catch { return null; } };
+const keep = (key: string, value: string) => { try { localStorage.setItem(`fakecord.${key}`, value); } catch { /* private window */ } };
 let state: State = {
   server: null, view: null, me: saved("me"), guildId: saved("guild") ?? "", channelId: saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, reply: null, editing: null,
-  power: false, connected: false, showMembers: !(globalThis.innerWidth <= 1000), speaking: {}, talking: null, room: null, menu: null, modal: null, question: null,
+  power: false, connected: false, showMembers: !(globalThis.innerWidth <= 1000), speaking: {}, talking: null, muted: Object.fromEntries((saved("muted") ?? "").split(" ").filter(Boolean).map((k) => [k, true as const])), hideMuted: saved("hideMuted") === "true", room: null, menu: null, modal: null, question: null,
 };
 const listeners = new Set<() => void>();
 export const get = () => state;
 export function set(patch: Partial<State>): void {
   state = { ...state, ...patch };
   for (const [key, field] of [["me", "me"], ["guild", "guildId"], ["channel", "channelId"]] as const)
-    if (field in patch) try { localStorage.setItem(`fakecord.${key}`, String(state[field] ?? "")); } catch { /* private window */ }
+    if (field in patch) keep(key, String(state[field] ?? ""));
+  if ("muted" in patch) keep("muted", Object.keys(state.muted).join(" "));
+  if ("hideMuted" in patch) keep("hideMuted", String(state.hideMuted));
   for (const fn of listeners) fn();
 }
 export const useStore = () => useSyncExternalStore((fn) => { listeners.add(fn); return () => listeners.delete(fn); }, get);
@@ -78,6 +82,12 @@ export const colorOf = (userId: string, g?: Guild): string | undefined => {
 };
 export const hex = (n: number) => `#${n.toString(16).padStart(6, "0")}`;
 export const can = (permissions: string | undefined, bit: bigint) => state.power || (BigInt(permissions ?? 0) & bit) === bit;
+/** Muted by itself or with its category. */
+export const isMuted = (s: State, c: Pick<Channel, "id" | "parent_id">): boolean => `${s.me}:${c.id}` in s.muted || !!c.parent_id && `${s.me}:${c.parent_id}` in s.muted;
+export function mute(id: string, on: boolean): void {
+  const { [`${state.me}:${id}`]: _, ...rest } = state.muted, { [id]: __, ...unread } = state.unread;
+  set({ muted: on ? { ...rest, [`${state.me}:${id}`]: true } : rest, ...(on ? { unread } : {}) });
+}
 export const isThread = (c: Channel) => c.type >= 10 && c.type <= 12;
 export const isForum = (c: Channel) => c.type === 15 || c.type === 16;
 export const isText = (c: Channel) => c.type === 0 || c.type === 5 || c.type === 1 || isThread(c);

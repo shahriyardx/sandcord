@@ -159,15 +159,15 @@ export function stageMenu(g: Guild, c: Channel): MenuItem[] {
   if (c.type !== 13 || !can(c.permissions, MODERATOR)) return [];
   const s = g.stage_instances.find((x) => x.channel_id === c.id), path = `/stage-instances/${c.id}`;
   return s
-    ? [{ label: "Change stage topic", onClick: () => ask("Stage topic", topic(s.topic), "Save", (v) => as("PATCH", path, v)) }, { label: "End stage", danger: true, onClick: () => as("DELETE", path) }]
-    : [{ label: "Start stage…", onClick: () => ask("Start a stage", [...topic(), { name: "send_start_notification", label: "Tell @everyone", type: "checkbox" }], "Start", (v) => as("POST", "/stage-instances", { ...v, channel_id: c.id })) }];
+    ? [{ label: "Change Stage Topic", onClick: () => ask("Stage topic", topic(s.topic), "Save", (v) => as("PATCH", path, v)) }, { label: "End Stage", danger: true, onClick: () => as("DELETE", path) }]
+    : [{ label: "Start Stage…", onClick: () => ask("Start a stage", [...topic(), { name: "send_start_notification", label: "Tell @everyone", type: "checkbox" }], "Start", (v) => as("POST", "/stage-instances", { ...v, channel_id: c.id })) }];
 }
 /** What a moderator can do with a person on a stage. */
 export function speakerMenu(g: Guild, v: Voice | undefined): MenuItem[] {
   const c = g.channels.find((x) => x.id === v?.channel_id);
   if (!v || c?.type !== 13 || !can(c.permissions, P.MUTE_MEMBERS)) return [];
   const edit = (suppress: boolean) => as("PATCH", `/guilds/${g.id}/voice-states/${v.user_id}`, { channel_id: c.id, suppress });
-  return [v.suppress ? { label: "Invite to speak", onClick: () => edit(false) } : { label: "Move to audience", onClick: () => edit(true) }];
+  return [v.suppress ? { label: "Invite to Speak", onClick: () => edit(false) } : { label: "Move to Audience", onClick: () => edit(true) }];
 }
 function StageButton({ g, v, c }: { g: Guild; v: Voice; c: Channel }) {
   const me = (body: object) => as("PATCH", `/guilds/${g.id}/voice-states/@me`, { channel_id: c.id, ...body }, { self: true }).catch(() => {});
@@ -182,7 +182,7 @@ function StageButton({ g, v, c }: { g: Guild; v: Voice; c: Channel }) {
 export function VoicePanel({ g, v, talking }: { g: Guild; v: Voice; talking: Talk | null }) {
   const c = g.channels.find((x) => x.id === v.channel_id), [time, setTime] = useState(0);
   useEffect(() => { const start = Date.now(), t = setInterval(() => setTime(Math.floor((Date.now() - start) / 1000)), 1000); return () => clearInterval(t); }, [v.channel_id, v.user_id]);
-  const pick = (e: React.MouseEvent) => openMenu(e, [{ label: "Microphone", checked: talking === "microphone", onClick: () => startTalk("microphone") }, { label: "Test tone (no microphone needed)", checked: talking === "tone", onClick: () => startTalk("tone") }]);
+  const pick = (e: React.MouseEvent) => openMenu(e, [{ label: "Microphone", checked: talking === "microphone", onClick: () => startTalk("microphone") }, { label: "Test Tone (no Microphone Needed)", checked: talking === "tone", onClick: () => startTalk("tone") }]);
   return (
     <div className="voice">
       <p><b>Voice connected</b><small>{c?.name ?? "Voice"} / {g.name} • {Math.floor(time / 60)}:{String(time % 60).padStart(2, "0")}</small></p>

@@ -58,6 +58,7 @@ img { display: block; }
 .channel { display: flex; align-items: center; gap: 2px; border-radius: var(--round); color: var(--dim); padding-right: 6px; min-height: 32px; }
 .channel .tag { margin-left: -2px; } .channel > button:first-child { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 4px 8px; font-weight: 500; align-self: stretch; } .channel svg { flex: none; } .channel small { margin-left: auto; font-size: 11px; }
 .channel:hover { background: var(--hover); color: var(--text); } li.on > .channel:not(.thread) { background: var(--on); color: var(--bright); } li.fresh > .channel:not(.thread) { color: var(--bright); font-weight: 600; }
+.list li.muted:not(.on) > .channel { opacity: .45; } .list li.muted:not(.on) > .channel:hover { opacity: .8; }
 .list li.fresh::before { content: ""; position: absolute; left: -8px; top: 13px; width: 4px; height: 8px; border-radius: 0 4px 4px 0; background: #fff; }
 .gear { display: none; padding: 2px; } .channel:hover .gear, .channel:focus-within .gear, li.on > .channel:not(.thread) .gear { display: grid; }
 .thread { margin: 2px 0 2px 30px; font-size: 14px; min-height: 30px; position: relative; } .thread::before { content: ""; position: absolute; left: -13px; top: -16px; bottom: 50%; width: 11px; border: solid var(--edge); border-width: 0 0 2px 2px; border-radius: 0 0 0 6px; pointer-events: none; } .thread.here { background: var(--on); color: var(--bright); } .thread.new { color: var(--bright); }

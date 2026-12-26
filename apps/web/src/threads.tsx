@@ -30,15 +30,15 @@ export function newThread(channel: Channel, m?: Message): void {
 export function threadMenu(g: Guild, t: Channel): MenuItem[] {
   const s = get(), parent = g.channels.find((c) => c.id === t.parent_id), manage = can(t.permissions, P.MANAGE_THREADS), own = manage || t.owner_id === s.me, data = t.thread_metadata!, edit = (b: object) => as("PATCH", `/channels/${t.id}`, b), forum = !!parent && isForum(parent), tags = parent?.available_tags ?? [];
   return [
-    t.member ? { label: "Leave thread", onClick: () => as("DELETE", `/channels/${t.id}/thread-members/@me`, undefined, { self: true }) } : { label: "Join thread", onClick: () => as("PUT", `/channels/${t.id}/thread-members/@me`, undefined, { self: true }) },
-    { label: "Add a person…", onClick: () => ask("Add a person", [{ name: "id", label: "Who", type: "select", value: g.members[0]?.user.id, options: g.members.map((m): [string, string] => [m.user.id, nameOf(m.user, g)]) }], "Add", (v) => as("PUT", `/channels/${t.id}/thread-members/${v.id}`)) }, "-",
-    ...(own ? [{ label: "Edit thread…", onClick: () => ask("Edit thread", [{ name: "name", label: "Name", value: t.name, required: true, max: 100 }, { name: "auto_archive_duration", label: "Hide after no messages for", type: "select", value: String(data.auto_archive_duration), options: HOW_LONG },
+    t.member ? { label: "Leave Thread", onClick: () => as("DELETE", `/channels/${t.id}/thread-members/@me`, undefined, { self: true }) } : { label: "Join Thread", onClick: () => as("PUT", `/channels/${t.id}/thread-members/@me`, undefined, { self: true }) },
+    { label: "Add a Person…", onClick: () => ask("Add a person", [{ name: "id", label: "Who", type: "select", value: g.members[0]?.user.id, options: g.members.map((m): [string, string] => [m.user.id, nameOf(m.user, g)]) }], "Add", (v) => as("PUT", `/channels/${t.id}/thread-members/${v.id}`)) }, "-",
+    ...(own ? [{ label: "Edit Thread…", onClick: () => ask("Edit thread", [{ name: "name", label: "Name", value: t.name, required: true, max: 100 }, { name: "auto_archive_duration", label: "Hide after no messages for", type: "select", value: String(data.auto_archive_duration), options: HOW_LONG },
       ...(manage ? [{ name: "rate_limit_per_user", label: "Slow mode, in seconds", type: "number" as const, min: 0, max: 21600, value: t.rate_limit_per_user ?? 0 }] : [])], "Save", ({ auto_archive_duration, ...v }) => edit({ ...v, auto_archive_duration: Number(auto_archive_duration) })) }] : []),
     ...(own && forum && tags.length ? [{ label: "Tags", children: tags.map((x): MenuItem => { const on = !!t.applied_tags?.includes(x.id); return { label: `${x.emoji_name ?? ""} ${x.name}`.trim(), checked: on, onClick: () => edit({ applied_tags: on ? t.applied_tags!.filter((id) => id !== x.id) : [...(t.applied_tags ?? []), x.id] }) }; }) }] : []),
-    ...(manage && forum ? [{ label: (t.flags ?? 0) & 2 ? "Unpin post" : "Pin post", onClick: () => edit({ flags: (t.flags ?? 0) ^ 2 }) }] : []),
-    ...(own ? [{ label: data.archived ? "Open again" : "Close thread", onClick: () => edit({ archived: !data.archived }) }] : []),
-    ...(manage ? [{ label: data.locked ? "Unlock thread" : "Lock thread", onClick: () => edit({ locked: !data.locked, ...(data.locked ? {} : { archived: true }) }) }, { label: "Delete thread", danger: true, onClick: () => confirm(`Delete ${t.name}`, "This deletes the thread and its messages. You cannot undo it.", "Delete", async () => { await as("DELETE", `/channels/${t.id}`); if (get().channelId === t.id) await openChannel(t.parent_id); }) }] : []), "-",
-    { label: "Copy thread ID", onClick: () => copy(t.id) },
+    ...(manage && forum ? [{ label: (t.flags ?? 0) & 2 ? "Unpin Post" : "Pin Post", onClick: () => edit({ flags: (t.flags ?? 0) ^ 2 }) }] : []),
+    ...(own ? [{ label: data.archived ? "Open Again" : "Close Thread", onClick: () => edit({ archived: !data.archived }) }] : []),
+    ...(manage ? [{ label: data.locked ? "Unlock Thread" : "Lock Thread", onClick: () => edit({ locked: !data.locked, ...(data.locked ? {} : { archived: true }) }) }, { label: "Delete Thread", danger: true, onClick: () => confirm(`Delete ${t.name}`, "This deletes the thread and its messages. You cannot undo it.", "Delete", async () => { await as("DELETE", `/channels/${t.id}`); if (get().channelId === t.id) await openChannel(t.parent_id); }) }] : []), "-",
+    { label: "Copy Thread ID", onClick: () => copy(t.id) },
   ];
 }
 
