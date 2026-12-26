@@ -103,8 +103,7 @@ your bot, and a command fails if the bot does not answer.
   <img src="assets/terminal.png" alt="Commands in a terminal: a member joins, a message gets the answer pong, a panel opens and a menu is used" width="86%">
 </p>
 
-The guide has [all commands](docs/guide.md#test-from-the-terminal), an
-[automatic test](docs/guide.md#test-from-the-terminal), and a text for
+The guide has [all commands](docs/guide.md#test-from-the-terminal) and a ready text for
 [AI agents](docs/guide.md#for-an-ai-agent).
 
 ## Work on sandcord
@@ -118,7 +117,7 @@ bun run setup    # one time, before the tests
 bun run test
 ```
 
-| | |
+| Folder | What it is |
 |---|---|
 | [`apps/server`](apps/server) | The sandbox: Bun, Hono, SQLite |
 | [`apps/web`](apps/web) | The pages: React, Vite, Tailwind, shadcn/ui |
