@@ -1,0 +1,11 @@
+{
+  "name": "@fakecord/e2e",
+  "private": true,
+  "type": "module",
+  "scripts": { "check": "tsc --noEmit" },
+  "dependencies": {
+    "@fakecord/server": "workspace:*",
+    "discord.js": "14.29.0",
+    "fakecord": "workspace:*"
+  }
+}

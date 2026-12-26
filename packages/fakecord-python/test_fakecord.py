@@ -1,4 +1,4 @@
-"""Run: python -m unittest discover -s helpers/python"""
+"""Run: python -m unittest discover -s packages/fakecord-python"""
 
 import os
 import pathlib

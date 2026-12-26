@@ -8,4 +8,4 @@ dependencies = ["discord.py==2.7.1", "hikari==2.7.0", "fakecord"]
 package = false
 
 [tool.uv.sources]
-fakecord = { path = "../../../helpers/python", editable = true }
+fakecord = { path = "../../packages/fakecord-python", editable = true }

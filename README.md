@@ -38,5 +38,14 @@ bot. Nothing stops such a bot from using real Discord if you set it wrong.
 
 ## Tests
 
-    bun run bots:install
-    bun test
+    bun run setup
+    bun run test
+
+## Folders
+
+| Folder | What it is |
+|---|---|
+| `apps/server` | The fake Discord server |
+| `packages/fakecord-js` | The `fakecord` helper for JavaScript bots |
+| `packages/fakecord-python` | The `fakecord` helper for Python bots |
+| `e2e` | Tests with real bots |

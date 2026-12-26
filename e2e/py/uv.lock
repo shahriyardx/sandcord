@@ -249,7 +249,7 @@ wheels = [
 [[package]]
 name = "fakecord"
 version = "0.1.0"
-source = { editable = "../../../helpers/python" }
+source = { editable = "../../packages/fakecord-python" }
 
 [[package]]
 name = "fakecord-test-bots"
@@ -264,7 +264,7 @@ dependencies = [
 [package.metadata]
 requires-dist = [
     { name = "discord-py", specifier = "==2.7.1" },
-    { name = "fakecord", editable = "../../../helpers/python" },
+    { name = "fakecord", editable = "../../packages/fakecord-python" },
     { name = "hikari", specifier = "==2.7.0" },
 ]
 

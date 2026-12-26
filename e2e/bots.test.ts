@@ -1,9 +1,9 @@
-// Real bots against the real server. Run "bun run bots:install" one time first.
+// Real bots against the real server. Run "bun run setup" one time first.
 import { expect, test } from "bun:test";
 import { join } from "node:path";
-import { BOT, setup, TOKEN } from "./helpers.ts";
+import { BOT, setup, TOKEN } from "@fakecord/server/test/helpers.ts";
 
-const dir = join(import.meta.dir, "bots");
+const dir = import.meta.dir;
 const python = join(dir, "py/.venv/bin/python");
 const bots: Record<string, string[]> = {
   "discord.js": ["node", join(dir, "js/bot.mjs")],
