@@ -1,0 +1,8 @@
+{
+  "name": "fakecord-test-bots",
+  "private": true,
+  "dependencies": {
+    "discord.js": "14.29.0",
+    "fakecord": "file:../../../helpers/js"
+  }
+}

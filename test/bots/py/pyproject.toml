@@ -1,0 +1,11 @@
+[project]
+name = "fakecord-test-bots"
+version = "0.0.0"
+requires-python = ">=3.11,<3.15"
+dependencies = ["discord.py==2.7.1", "hikari==2.7.0", "fakecord"]
+
+[tool.uv]
+package = false
+
+[tool.uv.sources]
+fakecord = { path = "../../../helpers/python", editable = true }
