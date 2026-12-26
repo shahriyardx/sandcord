@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, become, control, openDm } from "./api.ts";
+import { appItems } from "./interact.tsx";
 import { time } from "./markdown.tsx";
 import { can, colorOf, get, type Guild, guildOf, hex, type Member, type MenuItem, nameOf, type Role, set, toast, topRole, type User, useStore } from "./store.ts";
 import { ask, Avatar, confirm, Dialog, openMenu, openModal, Tag } from "./ui.tsx";
@@ -21,6 +22,7 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
     { label: "Profile", onClick: () => showProfile(user) },
     ...(!user.bot && !self ? [{ label: `Act as ${name}`, onClick: () => become(user.id) }] : []),
     ...(!self ? [{ label: "Message", onClick: () => openDm(user.id) }] : []), "-",
+    ...appItems(2, user.id),
     ...(m && (self ? may(P.CHANGE_NICKNAME) : may(P.MANAGE_NICKNAMES) && above) ? [{ label: "Change nickname", onClick: () => ask("Change nickname", [{ name: "nick", label: "Nickname", value: m.nick ?? "", max: 32, placeholder: user.username }], "Save", (v) => as("PATCH", self && !s.power ? `/guilds/${guild!.id}/members/@me` : path, { nick: v.nick || null })) }] : []),
     ...(may(P.MANAGE_ROLES) ? [{
       label: "Roles", children: guild!.roles.filter((r) => r.id !== guild!.id && !r.managed && (s.power || guild!.owner_id === s.me || r.position < top(s.me!))).sort((a, b) => b.position - a.position).map((r): MenuItem => {

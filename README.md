@@ -52,6 +52,9 @@ bot. Nothing stops such a bot from using real Discord if you set it wrong.
 - discord.js ignores a member join that happened while it was offline. Real
   Discord has the same effect.
 
+- A bot can set a web address for its interactions, as on real Discord. fakecord
+  then sends requests to that address, also inside your own network. So give the
+  password only to people that you trust.
 - A bot that uses an HTTP proxy or the `uvloop` package can get past the block
   that keeps it away from real Discord. In Bun, code that calls `Bun.fetch` by
   that name can too.

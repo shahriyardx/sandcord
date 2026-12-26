@@ -23,7 +23,8 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     const online = gateway.online();
     return json({
       users: [...world.users.values()],
-      bots: [...world.apps.values()].map((a) => ({ id: a.id, online: online.includes(a.id), privileged_intents: a.privileged_intents, commands: a.commands.length })),
+      bots: [...world.apps.values()].map((a) => ({ id: a.id, online: online.includes(a.id), privileged_intents: a.privileged_intents, commands: a.commands.map((x) => ({ id: x.id, guild_id: x.guild_id, name: x.body.name, type: x.body.type ?? 1, description: x.body.description ?? "" })),
+        public_key: world.appKey(a).public_key, interactions_endpoint_url: a.interactions_endpoint_url ?? null })),
       rate_limits: limits.on,
       guilds: [...world.guilds.values()].map((g) => ({
         ...wire.guild(world, g), channels: world.channelsOf(g.id).map((c) => wire.channel(world, c)), members: world.membersOf(g.id).map((m) => wire.member(world, m)),
@@ -96,6 +97,13 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     const a = world.apps.get(id(b, "app_id"));
     if (!a) throw new ApiError(404, 10002, "Unknown Application");
     world.apps.set(a.id, { ...a, privileged_intents: Number(b.privileged_intents) & ((1 << 1) | (1 << 8) | (1 << 15)) });
+  });
+  /** With an address, the bot gets its commands as web requests, as real Discord sends them. */
+  post("/app/endpoint", async (b) => {
+    const a = world.apps.get(id(b, "app_id"));
+    if (!a) throw new ApiError(404, 10002, "Unknown Application");
+    a.interactions_endpoint_url = await interactions.checkUrl(a, b.url || null);
+    world.apps.set(a.id, a);
   });
   post("/rate-limits", (b) => { limits.on = b.on === true; });
   post("/disconnect", (b) => ({ dropped: gateway.disconnect(id(b, "app_id"), b.resumable !== false) }));

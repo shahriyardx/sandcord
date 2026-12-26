@@ -34,6 +34,13 @@ export const control = async (path: string, body: object = {}) => {
   await refresh();
   return r;
 };
+/** Uses a command, a button, a menu or a form. It ends when the bot has answered. */
+export const interact = (body: object): Promise<any> => call("/fakecord/interaction", { method: "POST", body: JSON.stringify(body), headers: { "content-type": "application/json" } });
+export async function loadCommands(): Promise<void> {
+  const { me, channelId } = get();
+  const commands = me && channelId ? await call(`/fakecord/commands/${channelId}?user=${me}`).catch(() => []) : [];
+  if (get().me === me && get().channelId === channelId) set({ commands });
+}
 export const read = (path: string) => call(`/fakecord/${path}`);
 
 // ---- Keeping the page up to date ----
@@ -49,6 +56,7 @@ export async function refresh(): Promise<void> {
   const c = channelOf(get());
   if (!c || !isText(c)) await openChannel(firstChannel());
   else if (!s.view) await openChannel(c.id);
+  else await loadCommands();
 }
 function firstChannel(): string | null {
   const s = get(), g = s.view?.guilds.find((x) => x.id === s.guildId);
@@ -65,7 +73,8 @@ export async function openGuild(id: string): Promise<void> {
 const PAGE = 50;
 export async function openChannel(id: string | null): Promise<void> {
   const { [id ?? ""]: _, ...unread } = get().unread;
-  set({ channelId: id, messages: [], hasMore: false, typing: {}, reply: null, editing: null, unread });
+  set({ channelId: id, messages: [], hasMore: false, commands: [], typing: {}, reply: null, editing: null, unread });
+  void loadCommands();
   if (!id) return;
   const list: Message[] = await as("GET", `/channels/${id}/messages?limit=${PAGE}`, undefined, { self: true });
   if (get().channelId === id) set({ messages: list.reverse(), hasMore: list.length === PAGE });
@@ -111,8 +120,13 @@ export function connectLive(): void {
   ws.onmessage = (raw) => {
     const e = JSON.parse(raw.data);
     for (const fn of live) fn(e);
-    if (e.type === "log") { if (e.kind === "gateway") refreshSoon(); return; }
+    if (e.type === "log") {
+      if (e.kind === "gateway") refreshSoon();
+      if (e.kind === "rest" && e.method !== "GET" && /\/commands(\/|$)/.test(e.path)) void loadCommands();
+      return;
+    }
     const s = get(), here = e.channel_id === s.channelId;
+    if (e.only_user && e.only_user !== s.me) return;
     if (e.t === "MESSAGE_CREATE") {
       const { [e.d.author.id]: _, ...typing } = s.typing;
       if (here && !s.messages.some((m) => m.id === e.d.id)) set({ messages: [...s.messages, { ...e.d, nonce: undefined }], typing });

@@ -5,6 +5,7 @@ import { invalidForm } from "./embeds.ts";
 import type { Gateway } from "./gateway.ts";
 import { newId, parseJson } from "./ids.ts";
 import type { Log } from "./log.ts";
+import { P } from "./permissions.ts";
 import { ApiError, type App, type Channel, type Command, type ID, type InteractionInfo, type Message, type Upload } from "./types.ts";
 import * as wire from "./wire.ts";
 import type { NewMessage, World } from "./world.ts";
@@ -46,7 +47,7 @@ export class Interactions {
     const w = this.world, user = w.requireUser(String(b.user_id)), type = Number(b.type);
     const parent = type === 5 ? [...this.#byToken.values()].find((x) => x.id === b.parent_id && x.user_id === user.id && x.modal) : undefined;
     if (type === 5 && !parent) throw new ApiError(404, 10062, "Unknown interaction");
-    const c = w.channel(user.id, parent?.channel_id ?? String(b.channel_id)), found = new Resolved(w, c);
+    const c = w.channel(user.id, parent?.channel_id ?? String(b.channel_id)), found = new Resolved(w, c, user.id);
     const info: InteractionInfo = { id: newId(), type, user_id: user.id };
     let appId: ID, data: Any, message: Message | undefined;
 
@@ -232,7 +233,7 @@ export class Interactions {
 /** Collects the full objects behind the ids that a person chose. */
 class Resolved {
   #all: Record<string, Any> = {};
-  constructor(private w: World, private c: Channel) {}
+  constructor(private w: World, private c: Channel, private who: ID) {}
   json() { return Object.keys(this.#all).length ? { resolved: this.#all } : {}; }
   #put(kind: string, id: ID, v: unknown) { (this.#all[kind] ??= {})[id] = v; }
   #wrong(what: string) { return invalidForm(what, "BASE_TYPE_REQUIRED", `Unknown ${what}.`); }
@@ -248,13 +249,17 @@ class Resolved {
     if (!r || r.guild_id !== this.c.guild_id) throw this.#wrong("role");
     this.#put("roles", id, wire.role(r));
   }
-  channel(id: ID, user: ID | null = null) {
+  channel(id: ID) {
     const c = this.w.channels.get(id);
-    if (!c || c.guild_id !== this.c.guild_id) throw this.#wrong("channel");
-    this.#put("channels", id, { ...wire.channel(this.w, c), permissions: this.w.permissions(user, c.guild_id, c).toString() });
+    const perms = c && c.guild_id === this.c.guild_id ? this.w.permissions(this.who, c.guild_id, c) : 0n;
+    if (!c || !(perms & P.VIEW_CHANNEL)) throw this.#wrong("channel");
+    this.#put("channels", id, { ...wire.channel(this.w, c), permissions: perms.toString() });
     return c;
   }
-  message(id: ID) { this.#put("messages", id, wire.message(this.w, this.w.message(this.c.id, id))); }
+  message(id: ID) {
+    this.w.channel(this.who, this.c.id, P.READ_MESSAGE_HISTORY);
+    this.#put("messages", id, wire.message(this.w, this.w.message(this.c.id, id)));
+  }
   file(f: unknown, at: string): ID {
     const a = this.w.storeFiles(this.c.id, [upload(f, at)])[0]!;
     this.#put("attachments", a.id, wire.attachment(this.w, this.c.id, a));

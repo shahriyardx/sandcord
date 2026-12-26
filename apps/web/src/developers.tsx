@@ -30,7 +30,7 @@ const showToken = (token: string) => openModal(
     <footer><button className="button" onClick={() => copy(token)}><Copy size={16} /> Copy</button></footer></Dialog>);
 
 function Bot({ bot, server }: { bot: Server["bots"][number]; server: Server }) {
-  const u = server.users.find((x) => x.id === bot.id)!, [name, setName] = useState(u.username), away = server.guilds.filter((g) => !g.members.some((m) => m.user.id === bot.id)), here = server.guilds.filter((g) => !away.includes(g));
+  const u = server.users.find((x) => x.id === bot.id)!, [name, setName] = useState(u.username), [url, setUrl] = useState(bot.interactions_endpoint_url ?? ""), away = server.guilds.filter((g) => !g.members.some((m) => m.user.id === bot.id)), here = server.guilds.filter((g) => !away.includes(g));
   const intent = (bit: number, label: string, hint: string) => <label className="check"><input type="checkbox" checked={!!(bot.privileged_intents & bit)} onChange={() => control("app/intents", { app_id: bot.id, privileged_intents: bot.privileged_intents ^ bit })} /><span>{label}<small>{hint}</small></span></label>;
   return (
     <div className="cards">
@@ -50,6 +50,14 @@ function Bot({ bot, server }: { bot: Server["bots"][number]; server: Server }) {
       <Card title="Servers">
         {here.map((g) => <div key={g.id} className="person"><span><b>{g.name}</b></span><button className="button gray" onClick={() => confirm(`Remove ${u.username}`, `The bot leaves ${g.name}.`, "Remove", () => control("leave", { guild_id: g.id, user_id: bot.id }))}>Remove</button></div>)}
         {away.map((g) => <div key={g.id} className="person"><span><b>{g.name}</b></span><button className="button" onClick={() => control("join", { guild_id: g.id, user_id: bot.id })}>Add</button></div>)}
+      </Card>
+      <Card title={`Commands (${bot.commands.length})`}>
+        {bot.commands.length ? <ul className="plainlist">{bot.commands.map((c) => <li key={c.id}><b>{c.type === 1 ? "/" : ""}{c.name}</b> <small>{c.type === 1 ? c.description : c.type === 2 ? "on a person" : c.type === 3 ? "on a message" : "activity"}{c.guild_id && ` • only in ${server.guilds.find((g) => g.id === c.guild_id)?.name}`}</small></li>)}</ul> : <p>This bot has no commands yet. It must send them to Discord first.</p>}
+      </Card>
+      <Card title="Commands by web address">
+        <p>Only for bots that are a web server and do not stay connected. Leave it empty for all other bots.</p>
+        <Input field={{ name: "url", label: "Interactions endpoint URL", placeholder: "http://localhost:3000/interactions" }} value={url} onChange={setUrl} />
+        <div className="row"><button className="button" disabled={url === (bot.interactions_endpoint_url ?? "")} onClick={() => control("app/endpoint", { app_id: bot.id, url }).catch(() => {})}>Save</button><button className="button gray" onClick={() => copy(bot.public_key)}>Copy public key</button></div>
       </Card>
       <Card title="What this bot does"><LiveLog kinds={["rest", "event", "gateway"]} bot={bot.id} /></Card>
     </div>

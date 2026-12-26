@@ -66,7 +66,7 @@ export const openModal = (modal: ReactNode) => set({ modal, menu: null });
 export const closeModal = () => set({ modal: null });
 export function Dialog({ children, className = "", label }: { children: ReactNode; className?: string; label: string }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current!.showModal(); }, []);
+  useEffect(() => { ref.current!.showModal(); ref.current!.querySelector<HTMLElement>(".fields :is(input, textarea, select, button)")?.focus(); }, []);
   return (
     <dialog ref={ref} className={className} aria-label={label} onClose={closeModal} onMouseDown={(e) => { if (e.target === ref.current && !className.includes("full")) closeModal(); }}>
       {children}

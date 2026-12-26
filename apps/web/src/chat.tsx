@@ -1,8 +1,9 @@
-import { AtSign, Bell, CornerUpLeft, File as FileIcon, Hash, Megaphone, Pencil, Pin, Plus, Reply, Smile, Trash2, UserPlus, Users, Volume2, X } from "lucide-react";
+import { AtSign, Bell, CornerUpLeft, Eye, File as FileIcon, Hash, Megaphone, Pencil, Pin, Plus, Reply, Smile, Trash2, UserPlus, Users, Volume2, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, loadOlder } from "./api.ts";
 import { EMOJI, withEmoji } from "./emoji.ts";
+import { appItems, CommandBar, Components, dismiss, type Slash, slashes } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy, memberMenu, showProfile } from "./members.tsx";
 import { can, type Channel, channelOf, colorOf, get, type Guild, guildOf, hex, type Message, nameOf, set, useStore } from "./store.ts";
@@ -39,7 +40,13 @@ export function Chat() {
 }
 
 function Messages({ channel, guild }: { channel: Channel; guild?: Guild }) {
-  const { messages, hasMore } = useStore(), box = useRef<HTMLDivElement>(null), stick = useRef(true), height = useRef(0), loading = useRef(false);
+  const { messages, hasMore } = useStore(), box = useRef<HTMLDivElement>(null), stick = useRef(true), height = useRef(0), loading = useRef(false), last = useRef(0);
+  // Pictures and the command bar change the height later. The list stays at its end then.
+  useEffect(() => {
+    const el = box.current!, watch = new ResizeObserver(() => { if (stick.current) el.scrollTop = el.scrollHeight; });
+    watch.observe(el); watch.observe(el.querySelector("ol")!);
+    return () => watch.disconnect();
+  }, []);
   useLayoutEffect(() => {
     const el = box.current!;
     if (stick.current) el.scrollTop = el.scrollHeight;
@@ -48,11 +55,14 @@ function Messages({ channel, guild }: { channel: Channel; guild?: Guild }) {
   }, [messages]);
   const scroll = () => {
     const el = box.current!;
-    stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    // Only a person who scrolls up leaves the end.
+    const atEnd = el.scrollHeight - el.scrollTop - el.clientHeight < 60;
+    if (atEnd || el.scrollTop < last.current) stick.current = atEnd;
+    last.current = el.scrollTop;
     if (el.scrollTop < 100 && hasMore && !loading.current) { loading.current = true; height.current = el.scrollHeight; void loadOlder(); }
   };
   return (
-    <div className="messages" ref={box} onScroll={scroll} onLoadCapture={() => { if (stick.current) box.current!.scrollTop = box.current!.scrollHeight; }}>
+    <div className="messages" ref={box} onScroll={scroll}>
       {!hasMore && (
         <div className="start"><span><ChannelIcon type={channel.type} size={40} /></span>
           <h2>{channel.type === 1 ? titleOf(channel) : `Welcome to #${channel.name}!`}</h2>
@@ -61,14 +71,16 @@ function Messages({ channel, guild }: { channel: Channel; guild?: Guild }) {
       <ol>
         {messages.map((m, i) => {
           const before = messages[i - 1], day = new Date(m.timestamp).toDateString(), newDay = !before || new Date(before.timestamp).toDateString() !== day;
-          const first = newDay || before.author.id !== m.author.id || Date.parse(m.timestamp) - Date.parse(before.timestamp) > 420_000 || m.type !== 0 || (before.type !== 0 && before.type !== 19);
-          return <li key={m.id}>{newDay && <div className="day"><span>{time(Date.parse(m.timestamp), "D")}</span></div>}<Row m={m} first={first} guild={guild} channel={channel} /></li>;
+          const first = newDay || before.author.id !== m.author.id || Date.parse(m.timestamp) - Date.parse(before.timestamp) > 420_000 || m.type !== 0 || !NORMAL.includes(before.type) || m.flags & 64 || before.flags & 64;
+          return <li key={m.id}>{newDay && <div className="day"><span>{time(Date.parse(m.timestamp), "D")}</span></div>}<Row m={m} first={!!first} guild={guild} channel={channel} /></li>;
         })}
       </ol>
     </div>
   );
 }
 
+/** Normal, reply, slash command, command on a person or message. All other types are notices. */
+const NORMAL = [0, 19, 20, 23], ALONE = [19, 20, 23];
 const JOINED = ["%s joined the party.", "%s is here.", "Welcome, %s. We hope you brought pizza.", "A wild %s appeared.", "%s just landed.", "%s just slid into the server.", "Glad you're here, %s."];
 const when = (iso: string) => { const d = new Date(iso), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86400_000); return days === 0 ? time(+d, "t") : days === 1 ? `Yesterday at ${time(+d, "t")}` : `${time(+d, "d")}, ${time(+d, "t")}`; };
 
@@ -79,13 +91,13 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
   const pinged = m.mention_everyone || m.mentions.some((u) => u.id === s.me) || m.mention_roles.some((r) => myRoles.includes(r));
   const react = (emoji: string, on = true) => as(on ? "PUT" : "DELETE", `${path}/reactions/${encodeURIComponent(emoji)}/@me`, undefined, { self: true }).catch(() => {});
   const remove = () => confirm("Delete message", "Do you want to delete this message?", "Delete", () => as("DELETE", path, undefined, { self: mine }));
-  const canDelete = mine || (guild && may(P.MANAGE_MESSAGES)), system = m.type !== 0 && m.type !== 19;
-  const menu = (e: React.MouseEvent) => still || openMenu(e, [
+  const canDelete = mine || (guild && may(P.MANAGE_MESSAGES)), system = !NORMAL.includes(m.type), secret = !!(m.flags & 64), top = first || ALONE.includes(m.type);
+  const menu = (e: React.MouseEvent) => still || openMenu(e, secret ? [{ label: "Copy text", onClick: () => copy(m.content) }, { label: "Dismiss message", onClick: () => dismiss(m) }, { label: "Copy message ID", onClick: () => copy(m.id) }] : [
     { label: "Add reaction", children: ["👍", "❤️", "😂", "🎉", "👀", "🔥"].map((x) => ({ label: x, onClick: () => react(x) })) }, "-",
     ...(system ? [] : [{ label: "Reply", onClick: () => set({ reply: m }) }]),
     ...(mine && !system ? [{ label: "Edit message", onClick: () => set({ editing: m.id }) }] : []),
     ...(may(P.PIN_MESSAGES) || may(P.MANAGE_MESSAGES) ? [{ label: m.pinned ? "Unpin message" : "Pin message", onClick: () => as(m.pinned ? "DELETE" : "PUT", `/channels/${channel.id}/messages/pins/${m.id}`) }] : []),
-    { label: "Copy text", onClick: () => copy(m.content) }, "-",
+    { label: "Copy text", onClick: () => copy(m.content) }, "-", ...appItems(3, m.id),
     ...(guild && m.reactions.length && may(P.MANAGE_MESSAGES) ? [{ label: "Remove all reactions", danger: true, onClick: () => as("DELETE", `${path}/reactions`) }] : []),
     ...(canDelete ? [{ label: "Delete message", danger: true, onClick: remove }] : []), "-",
     { label: "Copy message ID", onClick: () => copy(m.id) },
@@ -100,19 +112,23 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
     </article>
   );
   return (
-    <article className={`message${first || m.type === 19 ? " first" : ""}${pinged ? " pinged" : ""}${s.reply?.id === m.id ? " replying" : ""}`} onContextMenu={menu}>
+    <article className={`message${top ? " first" : ""}${secret ? " secret" : ""}${pinged ? " pinged" : ""}${s.reply?.id === m.id ? " replying" : ""}`} onContextMenu={menu}>
       {m.type === 19 && <div className="reply">{m.referenced_message
-        ? <><Avatar user={m.referenced_message.author} size={16} /><b style={{ color: colorOf(m.referenced_message.author.id, guild) }}>{nameOf(m.referenced_message.author, guild)}</b><span>{m.referenced_message.content || <em>Open the message to see it</em>}</span></>
+        ? <><Avatar user={m.referenced_message.author} size={16} /><b style={{ color: colorOf(m.referenced_message.author.id, guild) }}>{nameOf(m.referenced_message.author, guild)}</b><span>{m.referenced_message.content ? <Markdown text={m.referenced_message.content.split("\n")[0]!.replace(/^[#>-]+ /, "")} small /> : <em>Open the message to see it</em>}</span></>
         : <><CornerUpLeft size={12} /><em>The first message was deleted</em></>}</div>}
-      {first || m.type === 19
+      {(m.type === 20 || m.type === 23) && m.interaction_metadata && <div className="reply"><Avatar user={m.interaction_metadata.user} size={16} /><b style={{ color: colorOf(m.interaction_metadata.user.id, guild) }}>{nameOf(m.interaction_metadata.user, guild)}</b><span>used <span className="mention">{m.type === 20 ? "/" : ""}{m.interaction_metadata.name}</span></span></div>}
+      {top
         ? <><button className="face" aria-label={`Profile of ${m.author.username}`} {...person}><Avatar user={m.author} size={40} /></button>
           <h3><button className="name" style={{ color: colorOf(m.author.id, guild) }} {...person}>{nameOf(m.author, guild)}</button><Tag user={m.author} /><time title={time(Date.parse(m.timestamp), "F")}>{when(m.timestamp)}</time></h3></>
         : <time className="clock">{time(Date.parse(m.timestamp), "t")}</time>}
       {s.editing === m.id && !still ? <Editor m={m} path={path} /> : m.content && <div className="content"><Markdown text={m.content} />{m.edited_timestamp && <small className="edited" title={time(Date.parse(m.edited_timestamp), "F")}> (edited)</small>}</div>}
-      {m.attachments.filter((a) => !JSON.stringify(m.embeds).includes(a.url)).map((a) => <Attachment key={a.id} a={a} />)}
+      {!!(m.flags & 128) && <p className="thinking"><i /><i /><i /> {nameOf(m.author, guild)} is thinking…</p>}
+      {!(m.flags & 32768) && m.attachments.filter((a) => !JSON.stringify(m.embeds).includes(a.url)).map((a) => <Attachment key={a.id} a={a} />)}
       {!(m.flags & 4) && m.embeds.map((e, i) => <Embed key={i} e={e} />)}
+      {m.components.length > 0 && <Components m={m} />}
+      {secret && <p className="only"><Eye size={14} /> Only you can see this • <button onClick={() => dismiss(m)}>Dismiss message</button></p>}
       <Reactions m={m} react={react} />
-      {!still && (
+      {!still && !secret && (
         <div className="tools">
           {may(P.ADD_REACTIONS) && <button className="icon" aria-label="Add reaction" title="Add reaction" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(); setPicking(picking ? null : { x: r.right, y: r.top }); }}><Smile size={18} /></button>}
           {mine && <button className="icon" aria-label="Edit" title="Edit" onClick={() => set({ editing: m.id })}><Pencil size={18} /></button>}
@@ -189,7 +205,7 @@ export function EmojiPicker({ at, pick, close }: { at: { x: number; y: number };
 }
 
 // ---- Writing ----
-interface Hint { text: string; label: ReactNode; note?: string }
+interface Hint { text: string; label: ReactNode; note?: string; slash?: Slash }
 function hints(word: string, guild?: Guild): Hint[] {
   const q = word.slice(1).toLowerCase(), has = (n: string | null | undefined) => !!n?.toLowerCase().includes(q);
   if (word[0] === "@" && guild) return [
@@ -205,7 +221,10 @@ function hints(word: string, guild?: Guild): Hint[] {
 function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   const s = useStore(), [text, setText] = useState(""), [files, setFiles] = useState<File[]>([]), [ping, setPing] = useState(true), [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null), typed = useRef(0), [caret, setCaret] = useState(0), [pick, setPick] = useState(0);
-  const word = /(?:^|\s)([@#:][^\s@#:]*)$/.exec(text.slice(0, caret))?.[1], list = word ? hints(word, guild) : [];
+  const [slash, setSlash] = useState<Slash | null>(null);
+  const isCommand = text.startsWith("/") && !text.includes("\n"), word = isCommand ? text : /(?:^|\s)([@#:][^\s@#:]*)$/.exec(text.slice(0, caret))?.[1];
+  const list: Hint[] = !word ? [] : !isCommand ? hints(word, guild)
+    : slashes(s.commands).filter((x) => `/${x.name}`.startsWith(word.trimEnd().toLowerCase())).slice(0, 25).map((x) => ({ text: `/${x.name}${x.command.id}`, label: <><Avatar user={x.command.bot} size={24} /><b>/{x.name}</b> {x.description}</>, note: x.command.bot.username, slash: x }));
   useEffect(() => setPick(0), [word]);
   useEffect(() => { if (s.reply) area.current?.focus(); }, [s.reply]);
   useLayoutEffect(() => { const a = area.current; if (a) { a.style.height = "auto"; a.style.height = `${Math.min(a.scrollHeight, innerHeight / 2)}px`; } }, [text]);
@@ -213,7 +232,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
   if (guild && !(BigInt(channel.permissions) & P.SEND_MESSAGES)) return <div className="composer off">{timedOut ? `You are in timeout. It ends ${time(Date.parse(muted!), "R")}.` : "You do not have permission to send messages in this channel."}</div>;
 
   const insert = (value: string, from: number, to: number) => { setText(text.slice(0, from) + value + text.slice(to)); setTimeout(() => { area.current?.focus(); area.current?.setSelectionRange(from + value.length, from + value.length); setCaret(from + value.length); }); };
-  const take = (h: Hint) => insert(`${h.text} `, caret - word!.length, caret);
+  const take = (h: Hint) => h.slash ? (setSlash(h.slash), setText("")) : insert(`${h.text} `, caret - word!.length, caret);
   const send = async () => {
     if (!text.trim() && !files.length) return;
     const before = { text, files, reply: get().reply };
@@ -237,6 +256,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
     if (v && Date.now() - typed.current > 8000) { typed.current = Date.now(); void as("POST", `/channels/${channel.id}/typing`, undefined, { self: true, quiet: true }).catch(() => {}); }
   };
   const add = (more: Iterable<File>) => setFiles([...files, ...more].slice(0, 10));
+  if (slash) return <div className="composer"><CommandBar slash={slash} close={() => { setSlash(null); setTimeout(() => area.current?.focus()); }} /><Typing guild={guild} /></div>;
   return (
     <div className="composer" onDragOver={(e) => e.preventDefault()} onDrop={(e) => { e.preventDefault(); add(e.dataTransfer.files); }}>
       {list.length > 0 && <ul className="hints" role="listbox">{list.map((h, i) => <li key={h.text} role="option" aria-selected={i === pick} onMouseEnter={() => setPick(i)} onMouseDown={(e) => { e.preventDefault(); take(h); }}>{h.label}{h.note && <small>{h.note}</small>}</li>)}</ul>}

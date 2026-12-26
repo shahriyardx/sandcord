@@ -21,20 +21,21 @@ export interface Message {
   [more: string]: any;
 }
 export interface Server {
-  users: User[]; bots: { id: string; online: boolean; privileged_intents: number; commands: number }[]; rate_limits: boolean;
+  users: User[]; bots: { id: string; online: boolean; privileged_intents: number; commands: { id: string; guild_id: string | null; name: string; type: number; description: string }[]; public_key: string; interactions_endpoint_url: string | null }[]; rate_limits: boolean;
   guilds: (Omit<Guild, "voice_states" | "permissions">)[];
 }
 
+export interface Command { id: string; application_id: string; name: string; type: number; description: string; options?: any[]; bot: User; default_member_permissions: string | null; guild_id?: string }
 export interface State {
   server: Server | null; view: View | null; me: string | null; guildId: string; channelId: string | null; messages: Message[]; hasMore: boolean;
-  typing: Record<string, number>; unread: Record<string, number>; reply: Message | null; editing: string | null; power: boolean; connected: boolean; showMembers: boolean;
+  commands: Command[]; typing: Record<string, number>; unread: Record<string, number>; reply: Message | null; editing: string | null; power: boolean; connected: boolean; showMembers: boolean;
   menu: { x: number; y: number; items: MenuItem[] } | null; modal: React.ReactNode; toasts: { id: number; text: string; bad: boolean }[];
 }
 export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string };
 
 const saved = (key: string) => { try { return localStorage.getItem(`fakecord.${key}`); } catch { return null; } };
 let state: State = {
-  server: null, view: null, me: saved("me"), guildId: saved("guild") ?? "", channelId: saved("channel"), messages: [], hasMore: false, typing: {}, unread: {}, reply: null, editing: null,
+  server: null, view: null, me: saved("me"), guildId: saved("guild") ?? "", channelId: saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, reply: null, editing: null,
   power: false, connected: false, showMembers: true, menu: null, modal: null, toasts: [],
 };
 const listeners = new Set<() => void>();

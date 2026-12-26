@@ -256,3 +256,14 @@ test("a bot that uses a web address gets signed requests", async () => {
   expect((await s.api("PATCH", "/applications/@me", { interactions_endpoint_url: "http://127.0.0.1:1/" })).status).toBe(400);
   await web.stop(true);
 });
+
+test("a person cannot use a command to reach a channel or a message that they cannot see", async () => {
+  const c = await make({ name: "in", options: [{ type: 7, name: "where", description: "x" }] }), m = await make({ name: "Report", type: 3, description: undefined });
+  const hidden = s.world.createChannel(s.guildId, "hidden", { overwrites: [{ id: s.guildId, type: 0, allow: "0", deny: "1024" }] });
+  expect((await run(c, { user_id: bob, options: [{ name: "where", value: hidden.id }] })).status).toBe(400);
+  void run(c, { user_id: bob, options: [{ name: "where", value: s.channelId }] });
+  expect(BigInt((await next()).data.resolved.channels[s.channelId].permissions) & 8n).toBe(0n);
+  const old = s.world.createMessage(alice, s.channelId, { content: "old" });
+  s.world.setOverwrite(null, s.channelId, s.guildId, { type: 0, allow: "0", deny: "65536" });
+  expect((await run(m, { user_id: bob, target_id: old.id })).status).toBe(403);
+});

@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, Check, Plus, Slash, Trash2, X } from "lucide-react";
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, onLive } from "./api.ts";
 import { time } from "./markdown.tsx";
@@ -61,6 +61,7 @@ export function GuildSettings({ id }: { id: string }) {
     })} /></>]);
   if (may(P.MANAGE_ROLES)) tabs.push(["Roles", () => <Roles g={g} />]);
   tabs.push(["Members", () => <Members g={g} />]);
+  if (may(P.MANAGE_GUILD) && may(P.MANAGE_ROLES)) tabs.push(["Apps", () => <Apps g={g} />]);
   if (may(P.BAN_MEMBERS)) tabs.push(["Bans", () => <Bans g={g} />]);
   if (may(P.VIEW_AUDIT_LOG)) tabs.push(["Audit log", () => <Audit g={g} />]);
   return <Full title={g.name} tabs={tabs} />;
@@ -103,7 +104,36 @@ function Bans({ g }: { g: Guild }) {
   return list.length ? <div className="people">{list.map((b) => <div key={b.user.id} className="person"><Avatar user={b.user} /><span><b>{b.user.username}</b><small>{b.reason ?? "No reason"}</small></span><button className="button gray" onClick={() => as("DELETE", `/guilds/${g.id}/bans/${b.user.id}`).then(load)}>Remove ban</button></div>)}</div> : <p>Nobody is banned.</p>;
 }
 
-const ACTIONS: Record<number, string> = { 1: "changed the server", 10: "created a channel", 11: "changed a channel", 12: "deleted a channel", 13: "added channel permissions for", 14: "changed channel permissions for", 15: "removed channel permissions for", 20: "kicked", 21: "removed inactive members", 22: "banned", 23: "removed the ban of", 24: "changed", 25: "changed the roles of", 26: "moved a member in voice", 27: "disconnected a member from voice", 28: "added the bot", 30: "created the role", 31: "changed the role", 32: "deleted the role", 72: "deleted a message of", 73: "deleted many messages", 74: "pinned a message of", 75: "unpinned a message of" };
+/** Who can use which command of each bot. */
+function Apps({ g }: { g: Guild }) {
+  const s = useStore(), bots = s.server!.bots.filter((b) => g.members.some((m) => m.user.id === b.id)), [pick, setPick] = useState(""), [rules, setRules] = useState<{ id: string; type: number; permission: boolean }[] | null>(null);
+  const [app, id] = (pick || (bots[0] ? `${bots[0].id}:${bots[0].id}` : ":")).split(":") as [string, string], path = `/applications/${app}/guilds/${g.id}/commands/${id}/permissions`;
+  const all = (BigInt(g.id) - 1n).toString();
+  useEffect(() => { setRules(null); if (app) as("GET", path, undefined, { quiet: true }).then((r) => setRules(r.permissions), () => setRules([])); }, [path]);
+  if (!bots.length) return <p>No bot is in this server.</p>;
+  const save = (next: NonNullable<typeof rules>) => as("PUT", path, { permissions: next }).then(() => setRules(next), () => {});
+  const name = (r: { id: string; type: number }) => r.type === 1 ? `@${r.id === g.id ? "everyone" : g.roles.find((x) => x.id === r.id)?.name ?? r.id}` : r.type === 2 ? g.members.find((m) => m.user.id === r.id)?.user.username ?? r.id : r.id === all ? "All channels" : `#${g.channels.find((c) => c.id === r.id)?.name ?? r.id}`;
+  const free = (type: number, x: string) => !rules?.some((r) => r.type === type && r.id === x);
+  return (
+    <div className="split">
+      <div className="side">{bots.map((b) => <Fragment key={b.id}><button className={id === b.id ? "on" : ""} onClick={() => setPick(`${b.id}:${b.id}`)}><b>{s.server!.users.find((u) => u.id === b.id)?.username}</b><small>all</small></button>
+        {b.commands.filter((c) => !c.guild_id || c.guild_id === g.id).map((c) => <button key={c.id} className={id === c.id ? "on" : ""} onClick={() => setPick(`${b.id}:${c.id}`)}>{c.type === 1 ? "/" : ""}{c.name}</button>)}</Fragment>)}</div>
+      <div>
+        <p>{app === id ? "These rules are for all commands of this bot." : "These rules are for this command only. They replace the rules for all commands."} Administrators can always use all commands.</p>
+        <select aria-label="Add a role, a member or a channel" value="" onChange={(e) => { const [type, x] = e.target.value.split(":"); void save([...rules!, { id: x!, type: Number(type), permission: false }]); }}>
+          <option value="">Add a rule for…</option>
+          <optgroup label="Roles">{g.roles.filter((r) => free(1, r.id)).map((r) => <option key={r.id} value={`1:${r.id}`}>{r.name}</option>)}</optgroup>
+          <optgroup label="Members">{g.members.filter((m) => !m.user.bot && free(2, m.user.id)).slice(0, 200).map((m) => <option key={m.user.id} value={`2:${m.user.id}`}>{m.user.username}</option>)}</optgroup>
+          <optgroup label="Channels">{free(3, all) && <option value={`3:${all}`}>All channels</option>}{g.channels.filter((c) => c.type !== 4 && free(3, c.id)).map((c) => <option key={c.id} value={`3:${c.id}`}>{c.name}</option>)}</optgroup></select>
+        {rules?.map((r) => <div key={`${r.type}${r.id}`} className="tri"><span>{name(r)}</span><span role="radiogroup" aria-label={name(r)}>
+          <button role="radio" aria-checked={!r.permission} aria-label="Deny" className={r.permission ? "" : "no"} onClick={() => save(rules.map((x) => (x === r ? { ...r, permission: false } : x)))}><X size={16} /></button><button role="radio" aria-checked={r.permission} aria-label="Allow" className={r.permission ? "yes" : ""} onClick={() => save(rules.map((x) => (x === r ? { ...r, permission: true } : x)))}><Check size={16} /></button><button aria-label="Remove the rule" onClick={() => save(rules.filter((x) => x !== r))}><Trash2 size={14} /></button></span></div>)}
+        {rules && !rules.length && <p>No rules. The bot decides who can use its commands.</p>}
+      </div>
+    </div>
+  );
+}
+
+const ACTIONS: Record<number, string> = { 1: "changed the server", 10: "created a channel", 11: "changed a channel", 12: "deleted a channel", 13: "added channel permissions for", 14: "changed channel permissions for", 15: "removed channel permissions for", 20: "kicked", 21: "removed inactive members", 22: "banned", 23: "removed the ban of", 24: "changed", 25: "changed the roles of", 26: "moved a member in voice", 27: "disconnected a member from voice", 28: "added the bot", 30: "created the role", 31: "changed the role", 32: "deleted the role", 72: "deleted a message of", 73: "deleted many messages", 74: "pinned a message of", 75: "unpinned a message of", 121: "changed who can use commands" };
 function Audit({ g }: { g: Guild }) {
   const [log, setLog] = useState<any>(null);
   useEffect(() => { const load = () => as("GET", `/guilds/${g.id}/audit-logs?limit=100`).then(setLog, () => {}); void load(); return onLive((e) => { if (e.t === "GUILD_AUDIT_LOG_ENTRY_CREATE") void load(); }); }, [g.id]);
