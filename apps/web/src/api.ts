@@ -122,12 +122,14 @@ export function useLoad<T = any>(path: string | null, on?: RegExp, fallback: T |
     as("GET", path, undefined, { quiet: true }).then((v) => here && setValue(v), () => here && setValue(fallback));
     return () => { here = false; };
   }, [path, n, power, me]);
-  useEffect(() => (on ? onLive((e) => { if (e.t && on.test(e.t)) again(); }) : undefined), []);
+  useEffect(() => (on ? onLive((e) => { if (e.type === "event" && on.test(e.t)) again(); }) : undefined), []);
   return [value, again];
 }
 
+let line: WebSocket | null = null;
+export const sendLive = (message: object) => { if (line?.readyState === WebSocket.OPEN) line.send(JSON.stringify(message)); };
 export function connectLive(): void {
-  const ws = new WebSocket(`${location.origin.replace(/^http/, "ws")}/fakecord/live`);
+  const ws = line = new WebSocket(`${location.origin.replace(/^http/, "ws")}/fakecord/live`);
   ws.onopen = () => {
     const back = get().view !== null;
     set({ connected: true });
@@ -137,6 +139,7 @@ export function connectLive(): void {
   ws.onmessage = (raw) => {
     const e = JSON.parse(raw.data);
     for (const fn of live) fn(e);
+    if (e.type === "sound") return;
     if (e.type === "log") {
       if (e.kind === "gateway") refreshSoon();
       if (e.kind === "rest" && e.method !== "GET" && /\/commands(\/|$)/.test(e.path)) void loadCommands();
@@ -161,6 +164,6 @@ export function connectLive(): void {
     else if (e.t === "MESSAGE_DELETE_BULK") { if (here) set({ messages: s.messages.filter((m) => !e.d.ids.includes(m.id)) }); }
     else if (e.t === "TYPING_START") {
       if (here && e.d.user_id !== s.me) set({ typing: { ...s.typing, [e.d.user_id]: Date.now() + 9000 } });
-    } else if (e.t !== "GUILD_AUDIT_LOG_ENTRY_CREATE" && e.t !== "CHANNEL_PINS_UPDATE") refreshSoon();
+    } else if (e.t !== "GUILD_AUDIT_LOG_ENTRY_CREATE" && e.t !== "CHANNEL_PINS_UPDATE" && e.t !== "VOICE_CHANNEL_EFFECT_SEND") refreshSoon();
   };
 }

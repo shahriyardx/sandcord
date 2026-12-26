@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, ChevronRight, Compass, Headphones, HeadphoneOff, Mic, MicOff, PhoneOff, Plus, Settings, Shield, ShieldCheck, UserRound, UserRoundCog, Wrench } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronRight, Compass, Headphones, HeadphoneOff, Mic, MicOff, Plus, Settings, Shield, ShieldCheck, UserRound, UserRoundCog, Wrench } from "lucide-react";
 import { useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, openGuild, useLoad } from "./api.ts";
@@ -8,6 +8,7 @@ import { copy, leave, memberMenu, MemberList, showProfile } from "./members.tsx"
 import { ChannelSettings, GuildSettings } from "./settings.tsx";
 import { can, type Channel, get, type Guild, guildOf, isForum, isText, type MenuItem, nameOf, set, useStore } from "./store.ts";
 import { threadMenu, threadsOf } from "./threads.tsx";
+import { Audience, HandUp, isVoice, stageMenu, VoicePanel } from "./voice.tsx";
 import { ask, Avatar, confirm, Dialog, GuildIcon, openMenu, openModal, Tag } from "./ui.tsx";
 
 export function Discord() {
@@ -96,13 +97,13 @@ function channelMenu(g: Guild, c: Channel): MenuItem[] {
   const may = can(c.permissions, P.MANAGE_CHANNELS);
   return [
     ...(c.type !== 4 && can(c.permissions, P.CREATE_INSTANT_INVITE) ? [{ label: "Invite people…", onClick: () => newInvite(c, g) }] : []),
+    ...stageMenu(g, c),
     ...(c.type === 5 ? [{ label: "Follow…", onClick: () => { const to = get().view!.guilds.flatMap((x) => x.channels.filter((y) => y.type === 0 && can(y.permissions, P.MANAGE_WEBHOOKS)).map((y): [string, string] => [y.id, `${x.name} / #${y.name}`])); ask(`Follow #${c.name}`, [{ name: "to", label: "Show its news in", type: "select", value: to[0]?.[0], options: to }], "Follow", (v) => as("POST", `/channels/${c.id}/followers`, { webhook_channel_id: v.to }), false, "Each message that someone publishes goes there."); } }] : []),
     ...(may ? [{ label: c.type === 4 ? "Edit category" : "Edit channel", onClick: () => openModal(<ChannelSettings id={c.id} />) }, ...(c.type === 4 ? [{ label: "Create channel", onClick: () => newChannel(g, c.id) }] : [])] : []),
     ...(may ? [{ label: "Move up", onClick: () => move(g, c, -1) }, { label: "Move down", onClick: () => move(g, c, 1) }, "-" as const, { label: c.type === 4 ? "Delete category" : "Delete channel", danger: true, onClick: () => confirm(`Delete ${c.name}`, "You cannot undo this.", "Delete", () => as("DELETE", `/channels/${c.id}`)) }] : []), "-",
     { label: "Copy channel ID", onClick: () => copy(c.id) },
   ];
 }
-const isVoice = (c: Channel) => c.type === 2 || c.type === 13;
 const order = (a: Channel, b: Channel) => Number(isVoice(a)) - Number(isVoice(b)) || a.position - b.position || a.id.localeCompare(b.id);
 async function move(g: Guild, c: Channel, by: number) {
   const list = g.channels.filter((x) => (c.type === 4 ? x.type === 4 : x.type !== 4 && x.parent_id === c.parent_id)).sort(order), i = list.findIndex((x) => x.id === c.id);
@@ -123,9 +124,11 @@ function Channels({ guild: g }: { guild: Guild }) {
           {manage && <button className="icon gear" aria-label={`Edit ${c.name}`} onClick={() => openModal(<ChannelSettings id={c.id} />)}><Settings size={16} /></button>}
         </div>
         {threadsOf(g, c.id).filter((t) => t.id === s.channelId || (t.member && !t.thread_metadata!.archived)).map((t) => <div key={t.id} className={`channel thread${t.id === s.channelId ? " here" : ""}${t.id in s.unread ? " new" : ""}`} onContextMenu={(e) => openMenu(e, threadMenu(g, t))}><button onClick={() => void openChannel(t.id)}><span>{t.name}</span></button>{(s.unread[t.id] ?? 0) > 0 && <b className="badge">{s.unread[t.id]}</b>}</div>)}
+        {g.stage_instances.filter((x) => x.channel_id === c.id).map((x) => <p key="stage" className="stage"><b>Live</b> {x.topic}</p>)}
         {inside.length > 0 && <ul className="inside">{inside.map((v) => {
           const u = g.members.find((m) => m.user.id === v.user_id)?.user;
-          return u && <li key={u.id}><button onClick={(e) => showProfile(u, e)} onContextMenu={(e) => openMenu(e, memberMenu(u, g))}><Avatar user={u} size={24} /><span>{nameOf(u, g)}</span>
+          return u && <li key={u.id}><button onClick={(e) => showProfile(u, e)} onContextMenu={(e) => openMenu(e, memberMenu(u, g))}><span className={s.speaking[u.id] ? "ring on" : "ring"}><Avatar user={u} size={24} /></span><span>{nameOf(u, g)}</span>
+            {v.request_to_speak ? <HandUp /> : v.suppress && <Audience />}
             {(v.mute || v.self_mute) && <MicOff size={14} color={v.mute ? "#f23f43" : undefined} />}{(v.deaf || v.self_deaf) && <HeadphoneOff size={14} color={v.deaf ? "#f23f43" : undefined} />}</button></li>;
         })}</ul>}
       </li>
@@ -174,7 +177,7 @@ function UserPanel() {
   const status = (x: string): MenuItem => ({ label: { online: "Online", idle: "Idle", dnd: "Do not disturb", offline: "Invisible" }[x]!, checked: s.view!.presence.status === x, onClick: () => control("presence", { user_id: me.id, status: x }) });
   return (
     <div className="you">
-      {v && <div className="voice"><p><b>Voice connected</b><small>{g!.channels.find((c) => c.id === v.channel_id)?.name ?? "Voice"} / {g!.name}</small></p><button className="icon" aria-label="Leave voice" title="Leave voice" onClick={() => voice({ channel_id: null })}><PhoneOff size={20} /></button></div>}
+      {v && <VoicePanel g={g!} v={v} talking={s.talking} />}
       <div className="panel">
         <button className="who" title="Switch person" onClick={() => openModal(<Switcher />)} onContextMenu={(e) => openMenu(e, [status("online"), status("idle"), status("dnd"), status("offline"), "-", { label: "Set activity…", onClick: () => ask("Activity", [{ name: "type", label: "Type", type: "select", value: "0", options: [["0", "Playing"], ["2", "Listening to"], ["3", "Watching"], ["5", "Competing in"]] }, { name: "name", label: "Name", placeholder: "Leave empty to clear" }], "Save", (x) => control("presence", { user_id: me.id, activities: x.name ? [{ type: Number(x.type), name: x.name }] : [] })) }, { label: "Edit profile…", onClick: editMe }])}>
           <Avatar user={me} status={s.view!.presence.status} /><span><b>{nameOf(me)}</b><small>Click to switch person</small></span></button>

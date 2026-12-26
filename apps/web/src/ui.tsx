@@ -75,7 +75,7 @@ export function Dialog({ children, className = "", label }: { children: ReactNod
   );
 }
 
-export interface Field { name: string; label: string; type?: "text" | "number" | "textarea" | "select" | "checkbox" | "color" | "datetime-local" | "file" | "multi"; value?: any; options?: [string, string][]; required?: boolean; placeholder?: string; max?: number; min?: number; hint?: string }
+export interface Field { name: string; label: string; type?: "text" | "number" | "textarea" | "select" | "checkbox" | "color" | "datetime-local" | "file" | "multi"; value?: any; options?: [string, string][]; required?: boolean; placeholder?: string; max?: number; min?: number; hint?: string; /** For files */ accept?: string }
 /** Asks some questions in a small window. `done` gets the answers. The window stays open if `done` fails. */
 export function ask(title: string, fields: Field[], button: string, done: (values: Record<string, any>) => unknown, danger = false, text?: ReactNode): void {
   set({ question: <Ask key={Math.random()} {...{ title, fields, button, done, danger, text }} />, menu: null });
@@ -108,7 +108,7 @@ export function Input({ field: f, value, onChange, autoFocus }: { field: Field; 
       {f.type === "textarea" ? <textarea {...common} rows={4} maxLength={f.max} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
         : f.type === "select" ? <select {...common} value={value ?? ""} onChange={(e) => onChange(e.target.value)}>{f.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
         : f.type === "multi" ? <select multiple size={Math.min(6, Math.max(2, f.options!.length))} value={value || []} onChange={(e) => onChange([...e.target.selectedOptions].map((o) => o.value))}>{f.options!.map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select>
-        : f.type === "file" ? <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; const r = new FileReader(); r.onload = () => onChange(r.result); r.readAsDataURL(file); }} />
+        : f.type === "file" ? <input type="file" accept={f.accept ?? "image/png,image/jpeg,image/gif,image/webp"} onChange={(e) => { const file = e.target.files?.[0]; if (!file) return; const r = new FileReader(); r.onload = () => onChange(r.result); r.readAsDataURL(file); }} />
         : <input {...common} type={f.type ?? "text"} min={f.min} max={f.type === "number" ? f.max : undefined} maxLength={f.type === "number" ? undefined : f.max} value={value ?? ""} onChange={(e) => onChange(f.type === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} />}
       {f.hint && <small>{f.hint}</small>}
     </label>

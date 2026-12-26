@@ -56,7 +56,7 @@ export class VoiceServer {
   onSound: (s: Sound) => void = () => {};
 
   constructor(private world: World, private gateway: Gateway, private log: Log, hostname: string, port: number) {
-    const socket = { data: (_: unknown, b: Buffer, from: number, host: string) => this.#packet(b, host, from) };
+    const socket = { data: (_: unknown, b: Buffer, from: number, host: string) => this.#packet(b, host, from), error: () => {} }; // An error only says that a bot has closed its line.
     // The same number as the web port is easy to open in a container. If another program has it, any port is good.
     this.#open = Bun.udpSocket({ hostname, port, socket }).catch(() => Bun.udpSocket({ hostname, socket })).then((u) => { this.#udp = u; });
     world.onEvent((e) => { if (e.t === "VOICE_STATE_UPDATE") this.#moved(e.d.user_id, e.guild_id!); });
@@ -112,7 +112,7 @@ export class VoiceServer {
     const l = ws.data.link, d = p?.d;
     if (p?.op === 3) return void ws.send(JSON.stringify({ op: 6, d: d && typeof d === "object" ? { t: d.t } : d }));
     if (p?.op === 0) return l ? ws.close(4005, "Already authenticated.") : this.#identify(ws, d ?? {});
-    if (p?.op === 7) return this.#resume(ws, d ?? {});
+    if (p?.op === 7) return l ? ws.close(4005, "Already authenticated.") : this.#resume(ws, d ?? {});
     if (!l) return ws.close(4003, "Not authenticated.");
     if (p.op === 1) return this.#select(ws, l, d ?? {});
     if (p.op === 5) {
@@ -158,18 +158,21 @@ export class VoiceServer {
   #packet(b: Buffer, host: string, port: number): void {
     if (b.length === 74 && b.readUInt16BE(0) === 1) {
       const l = [...this.#links.values()].find((x) => x.ssrc === b.readUInt32BE(4));
-      if (!l) return;
+      if (!l || l.key) return; // The number is easy to guess. Once the bot has its key, its address does not change.
       const answer = Buffer.alloc(74);
       answer.writeUInt16BE(2, 0); answer.writeUInt16BE(70, 2); answer.writeUInt32BE(l.ssrc, 4); answer.write(host, 8); answer.writeUInt16BE(port, 72);
       l.to = { host, port };
       this.#udp.send(answer, port, host);
       return;
     }
-    if (b.length === 8) return void this.#udp.send(b, port, host); // Some libraries send this to keep the line open.
+    if (b.length === 8) { // Some libraries send this to keep the line open.
+      if ([...this.#links.values()].some((x) => x.to?.port === port && x.to.host === host)) this.#udp.send(b, port, host);
+      return;
+    }
     if (b.length < 12 || b[0]! >> 6 !== 2 || (b[1]! & 0x7f) !== 0x78) return;
     const ssrc = b.readUInt32BE(8), l = [...this.#links.values()].find((x) => x.ssrc === ssrc), sound = l?.key && open(l.mode!, l.key, b);
     if (!l || !sound) return;
-    l.to = { host, port };
+    l.to ??= { host, port };
     const why = this.#silent(l);
     if (why !== l.warned) { l.warned = why; if (why) this.log.add({ kind: "gateway", app_id: l.user, text: `voice: nobody hears the bot. ${why}` }); }
     if (!why) this.#pass(l.user, l.guild, l.channel, sound, l.ssrc);

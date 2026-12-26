@@ -6,7 +6,7 @@ import { as, control, useLoad } from "./api.ts";
 import { EmojiImg, emojiText, inviteLink, newInvite, parseEmoji, StickerImg } from "./extras.tsx";
 import { time } from "./markdown.tsx";
 import { copy } from "./members.tsx";
-import { type Channel, get, type Guild, isText, nameOf, toast } from "./store.ts";
+import { type Channel, get, type Guild, isText, nameOf, type Sound, toast } from "./store.ts";
 import { ask, Avatar, avatarUrl, confirm, type Field } from "./ui.tsx";
 
 const quiet = (p: Promise<unknown>) => { p.catch(() => {}); };
@@ -38,6 +38,19 @@ export function Stickers({ g }: { g: Guild }) {
     })}><Plus size={16} /> Add sticker</button>
     <div className="people">{g.stickers.map((x) => <Item key={x.id} icon={<StickerImg s={x} size={64} />} title={x.name} note={x.description}><Button onClick={() => copy(x.id)}>Copy ID</Button><Button onClick={() => ask("Edit sticker", [{ name: "name", label: "Name", value: x.name, required: true, max: 30 }, { name: "tags", label: "Emoji that fits", value: x.tags, required: true }, { name: "description", label: "Description", value: x.description ?? "", max: 100 }], "Save", (v) => as("PATCH", `${base}/${x.id}`, v))}>Edit</Button><Button red onClick={() => quiet(as("DELETE", `${base}/${x.id}`))}>Delete</Button></Item>)}</div>
     {!g.stickers.length && <p>This server has no stickers of its own. All people can use the pack “fakecord basics”.</p>}</>;
+}
+
+export function Sounds({ g }: { g: Guild }) {
+  const base = `/guilds/${g.id}/soundboard-sounds`;
+  const fields = (x?: Sound): Field[] => [{ name: "name", label: "Name", required: true, max: 32, value: x?.name }, { name: "volume", label: "Volume, 0 to 100", type: "number", min: 0, max: 100, value: Math.round((x?.volume ?? 1) * 100) }, { name: "emoji", label: "Emoji", value: x?.emoji_id ? `:${g.emojis.find((e) => e.id === x.emoji_id)?.name}:` : x?.emoji_name ?? "" }];
+  const body = ({ volume, emoji, ...v }: Record<string, any>) => { const e = parseEmoji(emoji); return { ...v, volume: volume === "" ? 1 : volume / 100, emoji_id: e?.id ?? null, emoji_name: e && !e.id ? e.name : null }; };
+  return <>
+    <p>MP3 or Ogg, 512 KB or less. A server can have 8 sounds.</p>
+    <button className="button" onClick={() => ask("Add sound", [{ name: "sound", label: "File", type: "file", accept: "audio/mpeg,audio/ogg,.mp3,.ogg" }, ...fields()], "Add", (v) => as("POST", base, body(v)))}><Plus size={16} /> Add sound</button>
+    <div className="people">{g.soundboard_sounds.map((x) => <Item key={x.sound_id} icon={x.emoji_id || x.emoji_name ? <EmojiImg e={{ id: x.emoji_id, name: x.emoji_name ?? "" }} size={24} /> : undefined} title={x.name} note={`volume ${Math.round(x.volume * 100)}`}>
+      <Button onClick={() => { const a = new Audio(`/cdn/soundboard-sounds/${x.sound_id}`); a.volume = x.volume; a.play().catch((e) => toast(e.message, true)); }}>Listen</Button><Button onClick={() => copy(x.sound_id)}>Copy ID</Button>
+      <Button onClick={() => ask("Edit sound", fields(x), "Save", (v) => as("PATCH", `${base}/${x.sound_id}`, body(v)))}>Edit</Button><Button red onClick={() => quiet(as("DELETE", `${base}/${x.sound_id}`))}>Delete</Button></Item>)}</div>
+    {!g.soundboard_sounds.length && <p>This server has no sounds of its own. All people can use the fakecord sounds.</p>}</>;
 }
 
 // ---- Webhooks and bots ----
@@ -165,8 +178,8 @@ export function ForumTags({ c }: { c: Channel }) {
 /** All tabs that this person can open, in Discord's order. */
 export function moreTabs(g: Guild, may: (p: bigint) => boolean): [string, () => ReactNode][] {
   const all: [bigint, string, (p: { g: Guild }) => ReactNode][] = [
-    [P.CREATE_GUILD_EXPRESSIONS, "Emoji", Emojis], [P.CREATE_GUILD_EXPRESSIONS, "Stickers", Stickers], [P.MANAGE_GUILD, "Integrations", Integrations], [P.MANAGE_GUILD, "Invites", Invites], [P.MANAGE_GUILD, "AutoMod", Automod],
+    [P.CREATE_GUILD_EXPRESSIONS, "Emoji", Emojis], [P.CREATE_GUILD_EXPRESSIONS, "Stickers", Stickers], [P.CREATE_GUILD_EXPRESSIONS, "Soundboard", Sounds], [P.MANAGE_GUILD, "Integrations", Integrations], [P.MANAGE_GUILD, "Invites", Invites], [P.MANAGE_GUILD, "AutoMod", Automod],
     [P.MANAGE_GUILD, "Community", Community], [P.MANAGE_GUILD | P.MANAGE_ROLES, "Onboarding", Onboarding], [P.MANAGE_GUILD, "Template", Templates], [P.KICK_MEMBERS, "Requests to join", Requests],
   ];
-  return all.filter(([p, name]) => may(p) || (/Emoji|Stickers/.test(name) && may(P.MANAGE_GUILD_EXPRESSIONS))).map(([, name, Tab]) => [name, () => <Tab g={g} />]);
+  return all.filter(([p, name]) => may(p) || (/Emoji|Stickers|Soundboard/.test(name) && may(P.MANAGE_GUILD_EXPRESSIONS))).map(([, name, Tab]) => [name, () => <Tab g={g} />]);
 }

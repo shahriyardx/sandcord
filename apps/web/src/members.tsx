@@ -4,6 +4,7 @@ import { as, become, control, openDm } from "./api.ts";
 import { appItems } from "./interact.tsx";
 import { time } from "./markdown.tsx";
 import { can, colorOf, get, type Guild, guildOf, hex, type Member, type MenuItem, nameOf, type Role, set, toast, topRole, type User, useStore } from "./store.ts";
+import { isVoice, speakerMenu } from "./voice.tsx";
 import { ask, Avatar, confirm, Dialog, openMenu, openModal, Tag } from "./ui.tsx";
 
 export const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("The browser did not allow the copy.", true));
@@ -33,11 +34,12 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
         await as("PUT", `${path}/roles/${r.id}`);
       }) }]),
     }] : []), "-",
+    ...(guild ? speakerMenu(guild, voice) : []),
     ...(voice ? [
       ...(may(P.MUTE_MEMBERS) ? [{ label: "Server mute", checked: voice.mute, onClick: () => edit({ mute: !voice.mute }) }] : []),
       ...(may(P.DEAFEN_MEMBERS) ? [{ label: "Server deafen", checked: voice.deaf, onClick: () => edit({ deaf: !voice.deaf }) }] : []),
-      ...(may(P.MOVE_MEMBERS) ? [{ label: "Move to", children: guild!.channels.filter((c) => c.type === 2 && c.id !== voice.channel_id).map((c) => ({ label: c.name, onClick: () => edit({ channel_id: c.id }) })) }, { label: "Disconnect", danger: true, onClick: () => edit({ channel_id: null }) }] : []),
-    ] : m && !user.bot && !self ? [{ label: "Put in voice channel", children: guild!.channels.filter((c) => c.type === 2).map((c) => ({ label: c.name, onClick: () => control("voice", { user_id: user.id, guild_id: guild!.id, channel_id: c.id }) })) }] : []), "-",
+      ...(may(P.MOVE_MEMBERS) ? [{ label: "Move to", children: guild!.channels.filter((c) => isVoice(c) && c.id !== voice.channel_id).map((c) => ({ label: c.name, onClick: () => edit({ channel_id: c.id }) })) }, { label: "Disconnect", danger: true, onClick: () => edit({ channel_id: null }) }] : []),
+    ] : m && !user.bot && !self ? [{ label: "Put in voice channel", children: guild!.channels.filter(isVoice).map((c) => ({ label: c.name, onClick: () => control("voice", { user_id: user.id, guild_id: guild!.id, channel_id: c.id }) })) }] : []), "-",
     ...(!self && above && may(P.MODERATE_MEMBERS) ? [muted ? { label: "Remove timeout", danger: true, onClick: () => timeout(0) } : { label: "Timeout", danger: true, children: ([["60 seconds", 1], ["5 minutes", 5], ["10 minutes", 10], ["1 hour", 60], ["1 day", 1440], ["1 week", 10080]] as const).map(([label, n]) => ({ label, onClick: () => timeout(n) })) }] : []),
     ...(!self && above && may(P.KICK_MEMBERS) ? [{ label: `Kick ${name}`, danger: true, onClick: () => ask(`Kick ${name}`, [reasonField], "Kick", (v) => as("DELETE", path, undefined, { reason: v.reason }), true, "They can join again.") }] : []),
     ...(!self && above && may(P.BAN_MEMBERS) ? [{ label: `Ban ${name}`, danger: true, onClick: () => ask(`Ban ${name}`, [reasonField, { name: "s", label: "Delete messages", type: "select", value: "0", options: [["0", "Do not delete"], ["3600", "Last hour"], ["86400", "Last 24 hours"], ["604800", "Last 7 days"]] }], "Ban", (v) => as("PUT", `/guilds/${guild!.id}/bans/${user.id}`, { delete_message_seconds: Number(v.s) }, { reason: v.reason }), true) }] : []),

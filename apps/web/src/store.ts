@@ -15,10 +15,11 @@ export interface Channel {
   // Forums
   available_tags?: Tag[]; default_sort_order?: number | null; default_auto_archive_duration?: number; default_thread_rate_limit_per_user?: number;
 }
-export interface Voice { user_id: string; channel_id: string; self_mute: boolean; self_deaf: boolean; mute: boolean; deaf: boolean; self_video: boolean; self_stream: boolean }
+export interface Voice { user_id: string; channel_id: string; self_mute: boolean; self_deaf: boolean; mute: boolean; deaf: boolean; self_video: boolean; self_stream: boolean; suppress: boolean; request_to_speak: string | null }
+export interface Sound { sound_id: string; name: string; volume: number; emoji_id: string | null; emoji_name: string | null; guild_id?: string }
 export interface Guild {
   id: string; name: string; icon: string | null; owner_id: string; permissions: string; description: string | null; system_channel_id: string | null; system_channel_flags: number;
-  verification_level: number; afk_channel_id: string | null; roles: Role[]; channels: Channel[]; threads: Channel[]; members: Member[]; voice_states: Voice[]; emojis: Emoji[]; stickers: Sticker[]; features: string[];
+  verification_level: number; afk_channel_id: string | null; roles: Role[]; channels: Channel[]; threads: Channel[]; members: Member[]; voice_states: Voice[]; emojis: Emoji[]; stickers: Sticker[]; features: string[]; stage_instances: { channel_id: string; topic: string }[]; soundboard_sounds: Sound[];
   rules_channel_id: string | null; public_updates_channel_id: string | null; explicit_content_filter: number; vanity_url_code: string | null;
 }
 export interface View { me: User; presence: { status: string; activities: any[] }; guilds: Guild[]; dms: Channel[] }
@@ -30,13 +31,14 @@ export interface Message {
 }
 export interface Server {
   users: User[]; bots: { id: string; online: boolean; privileged_intents: number; commands: { id: string; guild_id: string | null; name: string; type: number; description: string }[]; public_key: string; interactions_endpoint_url: string | null }[]; rate_limits: boolean;
-  guilds: (Omit<Guild, "voice_states" | "permissions" | "threads">)[];
+  guilds: (Omit<Guild, "stage_instances" | "soundboard_sounds" | "voice_states" | "permissions" | "threads">)[];
 }
 
 export interface Command { id: string; application_id: string; name: string; type: number; description: string; options?: any[]; bot: User; default_member_permissions: string | null; guild_id?: string }
 export interface State {
   server: Server | null; view: View | null; me: string | null; guildId: string; channelId: string | null; messages: Message[]; hasMore: boolean;
   commands: Command[]; typing: Record<string, number>; unread: Record<string, number>; reply: Message | null; editing: string | null; power: boolean; connected: boolean; showMembers: boolean;
+  /** The people that make sound now. */ speaking: Record<string, true>; /** What we send to the voice channel. */ talking: "microphone" | "tone" | null;
   menu: { x: number; y: number; items: MenuItem[] } | null; /** `question` is a small window above `modal`. */ modal: React.ReactNode; question: React.ReactNode; toasts: { id: number; text: string; bad: boolean }[];
 }
 export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string };
@@ -44,7 +46,7 @@ export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolea
 const saved = (key: string) => { try { return localStorage.getItem(`fakecord.${key}`); } catch { return null; } };
 let state: State = {
   server: null, view: null, me: saved("me"), guildId: saved("guild") ?? "", channelId: saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, reply: null, editing: null,
-  power: false, connected: false, showMembers: true, menu: null, modal: null, question: null, toasts: [],
+  power: false, connected: false, showMembers: true, speaking: {}, talking: null, menu: null, modal: null, question: null, toasts: [],
 };
 const listeners = new Set<() => void>();
 export const get = () => state;

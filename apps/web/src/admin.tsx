@@ -47,7 +47,7 @@ function Simulate({ server }: { server: Server }) {
           <input type="number" aria-label="How many" min={2} max={200} value={many} onChange={(e) => setMany(Number(e.target.value))} style={{ width: 80 }} /><button className="button gray" onClick={() => say(Math.min(200, many)).catch(() => {})}>Send many (spam test)</button></div>
       </Card>
       <Card title="Voice">
-        <div className="row">{g.channels.filter((c) => c.type === 2).map((c) => <button key={c.id} className="button gray" onClick={run("voice", { channel_id: c.id })}>Join {c.name}</button>)}<button className="button gray" onClick={run("voice", { channel_id: null })}>Leave voice</button></div>
+        <div className="row">{g.channels.filter((c) => c.type === 2 || c.type === 13).map((c) => <button key={c.id} className="button gray" onClick={run("voice", { channel_id: c.id })}>Join {c.name}</button>)}<button className="button gray" onClick={run("voice", { channel_id: null })}>Leave voice</button></div>
       </Card>
       <Card title="Clock">
         <p>Polls, invites, threads and events end by the clock. Let the clock jump, so you do not wait. The time shown on messages stays the same.</p>

@@ -49,11 +49,22 @@ Members, roles, channels, permissions, messages, commands, buttons, menus and
 forms. Threads, forums, polls, emoji, stickers, forwards, webhooks, invites,
 templates, events, AutoMod, onboarding and requests to join.
 
+Voice with real sound: a bot joins, plays and records. You hear it on the page.
+Click the microphone next to "Voice connected" to talk, or send a test tone.
+The soundboard and stage channels work too.
+
 Polls, invites, threads and events end by the clock. On the admin page you can
 let the clock jump, so you do not have to wait.
 
 ## Limits
 
+- Voice has no end-to-end encryption (DAVE). A voice library that does not know
+  DAVE is refused, because real Discord refuses it since March 2026.
+- Voice works with `@discordjs/voice` and discord.py, through the two helper
+  lines. Other voice programs, such as Lavalink, want an encrypted address
+  (`wss`), and fakecord has none.
+- Voice uses UDP on the same port number as the web page. If that port is not
+  free, it takes another one.
 - AutoMod: the ready word lists have a few test words only. "Spam" means the same
   text five times in ten seconds. Real Discord keeps its own rules secret.
 

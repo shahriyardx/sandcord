@@ -1,4 +1,4 @@
-import { AtSign, BarChart3, Bell, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Trash2, UserPlus, Users, Volume2, X } from "lucide-react";
+import { AtSign, BarChart3, Bell, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Trash2, UserPlus, Users, Volume2, X } from "lucide-react";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, loadOlder, openChannel } from "./api.ts";
@@ -137,10 +137,11 @@ function Row({ m, first, guild, channel, still = false }: { m: Message; first: b
     <article className="message system" onContextMenu={menu}><BarChart3 size={18} /><p>The poll of {who} <b>{f.poll_question_text}</b> has closed. {f.victor_answer_text ? <>Winner: <b>{f.victor_answer_text}</b> ({f.victor_answer_votes} of {f.total_votes} votes).</> : "There is no winner."} <time>{when(m.timestamp)}</time></p></article>); }
   if (system) return (
     <article className="message system" onContextMenu={menu}>
-      {m.type === 7 ? <UserPlus size={18} color="#23a55a" /> : m.type === 18 ? <MessagesSquare size={18} /> : m.type === 6 ? <Pin size={18} /> : <Bell size={18} />}
+      {m.type === 7 ? <UserPlus size={18} color="#23a55a" /> : m.type === 18 ? <MessagesSquare size={18} /> : [27, 28, 29, 31].includes(m.type) ? <Radio size={18} color="#23a55a" /> : m.type === 6 ? <Pin size={18} /> : <Bell size={18} />}
       <p>{m.type === 7 ? (() => { const [a, b] = JOINED[Number(BigInt(m.id) >> 22n) % JOINED.length]!.split("%s"); return <>{a}<button className="name" {...person}>{nameOf(m.author, guild)}</button>{b}</>; })()
         : m.type === 6 ? <>{who} pinned a message to this channel.</> : m.type === 18 ? <>{who} started a thread: {guild?.threads.some((t) => t.id === m.message_reference?.channel_id) ? place(m.message_reference?.channel_id) : <b>{m.content}</b>}</>
-        : m.type === 12 ? <>{who} added <b>{m.content}</b> to this channel. Its news will show here.</> : m.content} <time>{when(m.timestamp)}</time></p>
+        : m.type === 12 ? <>{who} added <b>{m.content}</b> to this channel. Its news will show here.</>
+        : m.type === 27 ? <>{who} started the stage <b>{m.content}</b>.</> : m.type === 28 ? <>{who} ended the stage <b>{m.content}</b>.</> : m.type === 29 ? <>{who} is now a speaker.</> : m.type === 31 ? <>{who} changed the stage topic: <b>{m.content}</b></> : m.content} <time>{when(m.timestamp)}</time></p>
       <Reactions m={m} react={react} />
     </article>
   );

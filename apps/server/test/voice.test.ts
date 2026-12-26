@@ -228,11 +228,27 @@ for (const mode of ["aead_aes256_gcm_rtpsize", "aead_xchacha20_poly1305_rtpsize"
   v.talk("still here");
   expect((await heard())?.data).toBe(Buffer.from("still here").toString("base64"));
 
+  // Another program cannot take the sound of the bot, and the server does not answer strangers.
+  const stolen: Buffer[] = [], thief = await Bun.udpSocket({ connect: { hostname: v.ready.ip, port: v.ready.port }, socket: { data(_, b) { stolen.push(Buffer.from(b)); } } });
+  const ask = Buffer.alloc(74); ask.writeUInt16BE(1, 0); ask.writeUInt16BE(70, 2); ask.writeUInt32BE(v.ready.ssrc, 4);
+  thief.send(ask); thief.send(Buffer.alloc(8));
+  await Bun.sleep(40);
+  page.send(JSON.stringify({ type: "say", user_id: bob, guild_id: g, data: Buffer.from("secret").toString("base64") }));
+  expect(open(mode, v.key, await v.packet())!.toString()).toBe("secret");
+  expect(stolen).toEqual([]);
+  v.udp.send(Buffer.alloc(8, 5));
+  expect((await v.packet()).length).toBe(8);
+  thief.close();
+
+  // A bot that stops in the middle of a sound does not hurt the server.
+  v.udp.close();
+  for (let i = 0; i < 3; i++) { page.send(JSON.stringify({ type: "say", user_id: bob, guild_id: g, data: "aGk=" })); await Bun.sleep(20); }
+
   // A person throws the bot out: Discord closes with 4014.
   await as("system", "PATCH", `/guilds/${g}/members/${BOT}`, { channel_id: null });
   expect(await v.closed).toBe(4014);
   await put(bob, null);
-  v.udp.close(); page.close(); bot.ws.close();
+  page.close(); bot.ws.close();
 });
 
 test("voice: resume, move, wrong token and a library with no DAVE", async () => {
@@ -255,11 +271,17 @@ test("voice: resume, move, wrong token and a library with no DAVE", async () => 
   for (let i = 0; i < 50 && !again.got.some((p) => p.op === 9); i++) await Bun.sleep(20);
   expect(again.got.some((p) => p.op === 9)).toBe(true);
 
+  // One connection has one login.
+  again.ws.send(JSON.stringify({ op: 7, d: { ...mine, seq_ack: 0 } }));
+  expect(await again.closed).toBe(4005);
+  const third = await connect(7, { ...mine, seq_ack: 0 });
+  for (let i = 0; i < 50 && !third.got.some((p) => p.op === 9); i++) await Bun.sleep(20);
+
   // Someone moves the bot. The old connection ends and the bot gets a new address.
   const other = s.world.createChannel(g, "Other", { type: 2 }).id;
   bot.got.length = 0;
   await as("system", "PATCH", `/guilds/${g}/members/${BOT}`, { channel_id: other });
-  expect(await again.closed).toBe(4014);
+  expect(await third.closed).toBe(4014);
   expect((await bot.event("VOICE_SERVER_UPDATE")).d.token).not.toBe(v.server.token);
 
   bot.send(4, { guild_id: g, channel_id: null });
@@ -275,4 +297,12 @@ test("without the permission to speak a member is silent", async () => {
   await put(alice, quiet);
   expect(s.world.voice.get(`${g}:${alice}`)?.suppress).toBe(true);
   await put(alice, null);
+});
+
+test("the view for our pages has the stages and sounds of a server", async () => {
+  await as(you, "POST", "/stage-instances", { channel_id: stage, topic: "Hi" });
+  const look = async () => (await (await fetch(`${s.url}/fakecord/view/${you}`)).json() as any).guilds.find((x: any) => x.id === g);
+  expect(await look()).toMatchObject({ stage_instances: [{ channel_id: stage, topic: "Hi" }], soundboard_sounds: expect.any(Array) });
+  await as(you, "DELETE", `/stage-instances/${stage}`);
+  expect((await look()).stage_instances).toEqual([]);
 });
