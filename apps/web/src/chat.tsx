@@ -7,7 +7,7 @@ import { allEmoji, emojiKey, EmojiImg, forward, Forwarded, INVITE, InviteCard, n
 import { appItems, CommandBar, Components, dismiss, type Slash, slashes } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy, memberMenu, MemberList, showProfile } from "./members.tsx";
-import { can, type Channel, channelOf, colorOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore, isMuted, type MenuItem, muteItem, readItem } from "./store.ts";
+import { can, type Channel, channelOf, colorOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore, isMuted, type MenuItem, muteItem, readItem, fresh } from "./store.ts";
 import { Forum, newThread, showThreads, ThreadChip, threadMenu } from "./threads.tsx";
 import { Avatar, confirm, mediaUrl, openMenu, Tag, GuildIcon } from "./ui.tsx";
 
@@ -107,8 +107,8 @@ const NORMAL = [0, 19, 20, 23], ALONE = [19, 20, 23];
 const JOINED = ["%s joined the party.", "%s is here.", "Welcome, %s. We hope you brought pizza.", "A wild %s appeared.", "%s just landed.", "%s just slid into the server.", "Glad you're here, %s."];
 const when = (iso: string) => { const d = new Date(iso), days = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(iso).setHours(0, 0, 0, 0)) / 86400_000); return days === 0 ? time(+d, "t") : days === 1 ? `Yesterday at ${time(+d, "t")}` : `${time(+d, "d")}, ${time(+d, "t")}`; };
 
-function Row({ m, first, guild, channel, still = false }: { m: Message; first: boolean; guild?: Guild; channel: Channel; still?: boolean }) {
-  const s = useStore(), mine = m.author.id === s.me, [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
+function Row({ m: loaded, first, guild, channel, still = false }: { m: Message; first: boolean; guild?: Guild; channel: Channel; still?: boolean }) {
+  const s = useStore(), m = fresh(loaded, s.server?.users), mine = m.author.id === s.me, [picking, setPicking] = useState<{ x: number; y: number } | null>(null);
   const path = `/channels/${channel.id}/messages/${m.id}`, may = (p: bigint) => !guild || can(channel.permissions, p);
   const myRoles = guild?.members.find((x) => x.user.id === s.me)?.roles ?? [];
   const pinged = m.mention_everyone || m.mentions.some((u) => u.id === s.me) || m.mention_roles.some((r) => myRoles.includes(r));

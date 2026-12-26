@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from "bun:test";
 import { refresh } from "../src/api.ts";
-import { get, set } from "../src/store.ts";
+import { fresh, get, set } from "../src/store.ts";
 
 const real = globalThis.fetch, user = (id: string) => ({ id, username: id, bot: false });
 let users: any[] = [], hold: Promise<void> | null = null;
@@ -29,4 +29,11 @@ test("a slow answer for the last person does not undo a switch", async () => {
   set({ me: "b", view: null }); // The switch.
   go(); await slow;
   expect(get().me).toBe("b");
+});
+test("messages show the new name and picture of a person, but a webhook keeps its own", () => {
+  const people = [{ ...user("b"), username: "new", avatar: "pic" }] as any[], old = { ...user("b"), username: "old", avatar: null };
+  const m = { id: "1", author: old, mentions: [old], referenced_message: { id: "0", author: old, mentions: [] }, interaction_metadata: { user: old } } as any, now = fresh(m, people);
+  expect([now.author.avatar, now.mentions[0]!.username, now.referenced_message!.author.username, now.interaction_metadata!.user.username]).toEqual(["pic", "new", "new", "new"]);
+  expect(fresh({ ...m, webhook_id: "9" }, people).author.username).toBe("old");
+  expect(fresh({ ...m, author: user("gone") }, people).author.username).toBe("gone"); // A person that does not exist any more.
 });
