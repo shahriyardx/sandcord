@@ -41,6 +41,12 @@ export function webhook(w: World, h: Webhook, viewer: Actor, withUser = true) {
 }
 
 /** Writes a message as a webhook. */
+/** A webhook that no app owns can send components only if it asks for them, and never a button that sends an interaction. */
+function plainParts(b: Fields, allowed: boolean): Fields {
+  if (!allowed) { const { components: _, ...rest } = b; return rest; }
+  if (JSON.stringify(b.components ?? []).includes('"custom_id"')) throw invalidForm("components", "WEBHOOK_INTERACTIVE_COMPONENTS", "A webhook that no app owns cannot send interactive components.");
+  return b;
+}
 export function execute(w: World, h: Webhook, b: Fields, uploads: any[], threadId?: ID): Message {
   const home = w.channels.get(h.channel_id)!, forum = home.type === 15 || home.type === 16;
   const extra: Partial<Message> = { webhook_id: h.id, ...(h.app_id ? { application_id: h.app_id } : {}), webhook_author: { username: h.name, avatar: h.avatar } };
@@ -170,7 +176,7 @@ export function webhooks(r: Router, { world: w, me, self, guildOf, show, interac
   r.post(hook, (c) => {
     const b = object(c.get("body"));
     if (isAnswer(c)) return view(c, interactions.followUp(c.req.param("hook"), c.req.param("token"), b, c.get("uploads")));
-    const m = execute(w, find(c), b, c.get("uploads"), idOf(c, "thread_id"));
+    const h = find(c), m = execute(w, h, h.app_id ? b : plainParts(b, yes(c, "with_components")), c.get("uploads"), idOf(c, "thread_id"));
     return yes(c, "wait") ? json(show(c, m)) : none();
   });
   r.post(`${hook}/slack`, (c) => { execute(w, find(c), slack(object(c.get("body"))), [], idOf(c, "thread_id")); return new Response("ok"); });
@@ -187,7 +193,7 @@ export function webhooks(r: Router, { world: w, me, self, guildOf, show, interac
     return m;
   };
   r.get(`${hook}/messages/:message`, (c) => view(c, sent(c)));
-  r.patch(`${hook}/messages/:message`, (c) => view(c, w.rewrite(sent(c), object(c.get("body")), c.get("uploads"))));
+  r.patch(`${hook}/messages/:message`, (c) => { const m = sent(c), b = object(c.get("body")), h = w.webhooks.get(c.req.param("hook")); return view(c, w.rewrite(m, h && !h.app_id ? plainParts(b, yes(c, "with_components")) : b, c.get("uploads"))); });
   r.delete(`${hook}/messages/:message`, (c) => { w.removeMessage(sent(c)); return none(); });
 
   r.post("/channels/:channel/followers", (c) => {

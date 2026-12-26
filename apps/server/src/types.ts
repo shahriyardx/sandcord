@@ -41,6 +41,8 @@ export interface App { id: ID; privileged_intents: number; commands: Command[]; 
   /** Who can use which command. The key is "server:command", or "server:bot" for all commands of the bot. */
   command_permissions?: Record<string, CommandPermission[]>;
   interactions_endpoint_url?: string | null;
+  /** What the app says about itself, in Discord's own format. */
+  about?: { tags?: string[]; custom_install_url?: string | null; install_params?: { scopes: string[]; permissions: string } | null };
   /** Status 1 is off, 2 is on. */
   event_webhooks_url?: string | null; event_webhooks_status?: 1 | 2; event_webhooks_types?: string[];
   redirect_uris?: string[]; role_metadata?: RoleMetadata[]; role_connections_verification_url?: string | null;
@@ -172,7 +174,7 @@ export interface VoiceState {
 }
 export interface SoundboardSound { id: ID; guild_id: ID; user_id: ID; name: string; volume: number; emoji_id: ID | null; emoji_name: string | null }
 export interface Stage { id: ID; guild_id: ID; channel_id: ID; topic: string; privacy_level: number; guild_scheduled_event_id: ID | null; quiet_since: number | null }
-export interface Presence { status: "online" | "idle" | "dnd" | "offline"; activities: any[] }
+export interface Presence { status: "online" | "idle" | "dnd" | "offline"; activities: any[]; /** Where the person is: desktop, mobile or web. */ device?: string }
 export interface AuditEntry {
   id: ID; guild_id: ID; action_type: number; user_id: ID | null; target_id: ID | null;
   changes?: { key: string; old_value?: unknown; new_value?: unknown }[]; options?: Record<string, string>; reason?: string;

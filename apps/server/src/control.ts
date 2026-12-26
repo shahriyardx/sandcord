@@ -32,7 +32,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   app.get("/state", () => {
     const online = gateway.online();
     return json({
-      users: [...world.users.values()],
+      users: [...world.users.values()].map((u) => ({ ...u, primary_guild: u.tag ?? null })),
       bots: [...world.apps.values()].map((a) => ({ id: a.id, online: online.includes(a.id), privileged_intents: a.privileged_intents, commands: a.commands.map((x) => ({ id: x.id, guild_id: x.guild_id, name: x.body.name, type: x.body.type ?? 1, description: x.body.description ?? "" })),
         public_key: world.appKey(a).public_key, interactions_endpoint_url: a.interactions_endpoint_url ?? null, event_webhooks_url: a.event_webhooks_url ?? null, event_webhooks_types: a.event_webhooks_types ?? [], redirect_uris: a.redirect_uris ?? [], role_metadata: a.role_metadata ?? [], role_connections_verification_url: a.role_connections_verification_url ?? null })),
       rate_limits: limits.on,

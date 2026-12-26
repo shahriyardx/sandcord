@@ -131,17 +131,19 @@ export const presence = (w: World, guildId: ID, userId: ID) => {
   const p = w.presence(userId);
   return {
     user: { id: userId }, guild_id: guildId, status: p.status, activities: p.activities,
-    client_status: p.status === "offline" ? {} : { [w.users.get(userId)!.bot ? "web" : "desktop"]: p.status },
+    client_status: p.status === "offline" ? {} : { [p.device ?? (w.users.get(userId)!.bot ? "web" : "desktop")]: p.status },
   };
 };
 
 /** The large GUILD_CREATE object. Without the members intent a bot sees only itself. */
-export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean, presences: boolean) => {
-  const members = w.membersOf(g.id);
+export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean, presences: boolean, threshold = 50) => {
+  const members = w.membersOf(g.id), large = members.length > threshold;
+  // Without both intents a bot gets itself and the people in voice. In a large server the offline people stay out. It can ask for the others.
+  const first = members.filter((m) => m.user_id === appId || w.voice.has(`${g.id}:${m.user_id}`) || allMembers && presences && (!large || w.presence(m.user_id).status !== "offline"));
   return {
-    ...guild(w, g), joined_at: w.member(g.id, appId)!.joined_at, large: members.length > 250, unavailable: false,
+    ...guild(w, g), joined_at: w.member(g.id, appId)!.joined_at, large, unavailable: false,
     member_count: members.length,
-    members: members.filter((m) => allMembers || m.user_id === appId).map((m) => member(w, m)),
+    members: first.map((m) => member(w, m)),
     channels: w.channelsOf(g.id).map((c) => channelFor(w, c, appId)),
     threads: w.threadsOf(g.id).filter((t) => !t.thread!.archived && w.permissions(appId, g.id, t) & P.VIEW_CHANNEL).map((t) => channel(w, t, appId)),
     presences: presences ? members.filter((m) => w.presence(m.user_id).status !== "offline").map((m) => presence(w, g.id, m.user_id)) : [],
@@ -257,7 +259,7 @@ export const application = (w: World, a: App) => {
     bot_public: true, bot_require_code_grant: false, verify_key: w.appKey(a).public_key, flags: 0, flags_new: "0", eligible_oauth2_scopes: ["bot", "applications.commands"], owner: user(owner), team: null, bot: user(u),
     max_participants: null, redirect_uris: a.redirect_uris ?? [], interactions_endpoint_url: a.interactions_endpoint_url ?? null, event_webhooks_url: a.event_webhooks_url ?? null, event_webhooks_status: a.event_webhooks_status ?? 1, event_webhooks_types: a.event_webhooks_types ?? [], role_connections_verification_url: a.role_connections_verification_url ?? null,
     approximate_guild_count: w.guildsOf(a.id).length, approximate_user_install_count: 0, approximate_user_authorization_count: 0,
-    explicit_content_filter: 0, integration_types_config: { "0": {} },
+    explicit_content_filter: 0, integration_types_config: { "0": {} }, ...a.about,
   };
 };
 

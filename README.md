@@ -141,6 +141,11 @@ press "Make this a linked role". A member gets it when the data fits.
 - To open sandcord to other computers, set `SANDCORD_HOST` and `SANDCORD_PASSWORD`.
   The web page then asks for the user name `sandcord` and the password. Bots put
   the password in the address: `SANDCORD_URL=http://host:4500/PASSWORD`.
+- There are no group chats, calls, friends, super reactions, avatar decorations
+  or paid role subscriptions.
+- The verification level, the inactive channel and the content filter are values
+  that a bot can read. They stop or move nobody.
+- Discord does not publish its rate limits. Ours are close, not exact.
 - sandcord does not encrypt its traffic. Use it on a network that you trust.
 - discord.js ignores a member join that happened while it was offline. Real
   Discord has the same effect.

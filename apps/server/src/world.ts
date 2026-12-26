@@ -282,11 +282,11 @@ export class World {
   presence(id: ID): Presence {
     return this.presences.get(id) ?? { status: this.users.get(id)?.bot ? "offline" : "online", activities: [] };
   }
-  setPresence(id: ID, p: { status?: unknown; activities?: unknown }): void {
+  setPresence(id: ID, p: { status?: unknown; activities?: unknown; device?: unknown }): void {
     this.requireUser(id);
     const old = this.presence(id), status = p.status === "invisible" ? "offline" : p.status ?? old.status;
     if (!["online", "idle", "dnd", "offline"].includes(status as string)) throw invalidForm("status", "BASE_TYPE_CHOICES", "Must be online, idle, dnd or offline.");
-    this.presences.set(id, { status: status as Presence["status"], activities: Array.isArray(p.activities) ? p.activities : old.activities });
+    this.presences.set(id, { status: status as Presence["status"], activities: Array.isArray(p.activities) ? p.activities.map((a: Fields) => ({ ...a, created_at: a?.created_at ?? Date.now() })) : old.activities, ...(typeof p.device === "string" && ["desktop", "mobile", "web"].includes(p.device) ? { device: p.device } : old.device ? { device: old.device } : {}) });
     for (const g of this.guildsOf(id)) this.emit({ t: "PRESENCE_UPDATE", guild_id: g.id, d: wire.presence(this, g.id, id) });
   }
 

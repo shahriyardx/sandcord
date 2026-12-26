@@ -157,3 +157,46 @@ test("webhook events: a signed ping, then the events that the app chose", async 
   expect((await s.api("PATCH", "/applications/@me", { event_webhooks_url: "http://localhost:1/" })).status).toBe(400);
   site.stop(true);
 });
+
+test("the first member list: everybody only with both intents, and only who is online in a large server", async () => {
+  const MEMBERS = 1 << 1, PRESENCES = 1 << 8, first = async (intents: number, more = {}) => { const c = await new Client(s.url).login(1 | intents, more); const d = (await c.event("GUILD_CREATE")).d; c.ws.close(); await c.closed; return d; };
+  const all = s.world.membersOf(s.guildId).length;
+  expect((await first(MEMBERS)).members.map((m: any) => m.user.id)).toEqual([BOT]);
+  expect((await first(MEMBERS | PRESENCES)).members.length).toBe(all);
+  s.world.populate(s.guildId, 60);
+  for (const m of s.world.membersOf(s.guildId).slice(-60)) s.world.presences.set(m.user_id, { status: "offline", activities: [] });
+  const big = await first(MEMBERS | PRESENCES), more = await first(MEMBERS | PRESENCES, { large_threshold: 250 });
+  expect([big.large, big.members.length, big.member_count]).toEqual([true, all, all + 60]);
+  expect([more.large, more.members.length]).toEqual([false, all + 60]);
+});
+test("the same nonce gives the same message, if the bot wants that", async () => {
+  const send = (b: object) => s.api("POST", `/channels/${s.channelId}/messages`, { content: "x", nonce: "n", ...b });
+  const a = (await send({ enforce_nonce: true })).body.id;
+  expect((await send({ enforce_nonce: true })).body.id).toBe(a);
+  expect((await send({})).body.id).not.toBe(a);
+});
+test("a webhook of a person sends components only when it asks to, and no buttons", async () => {
+  const bob = owner(), hook = (await as(bob, "POST", `/channels/${s.channelId}/webhooks`, { name: "h" })).body;
+  const send = async (q: string, components: object[]) => { const r = await fetch(`${s.url}/api/v10/webhooks/${hook.id}/${hook.token}?wait=true${q}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ content: "hi", components }) }); return { status: r.status, body: await r.json() as any }; };
+  const link = { type: 1, components: [{ type: 2, style: 5, label: "L", url: "https://example.com" }] }, button = { type: 1, components: [{ type: 2, style: 1, label: "B", custom_id: "b" }] };
+  expect((await send("", [link])).body.components).toEqual([]);
+  expect((await send("&with_components=true", [link])).body.components.length).toBe(1);
+  expect((await send("&with_components=true", [button])).status).toBe(400);
+});
+test("an app can change its install settings, and the old nickname address works", async () => {
+  const app = (await s.api("PATCH", "/applications/@me", { tags: ["fun"], custom_install_url: "https://example.com/add", install_params: { scopes: ["bot"], permissions: "8" } })).body;
+  expect(app).toMatchObject({ tags: ["fun"], custom_install_url: "https://example.com/add", install_params: { scopes: ["bot"], permissions: "8" } });
+  const r = await fetch(`${s.url}/api/v10${g()}/members/@me/nick`, { method: "PATCH", headers: { authorization: `Bot ${Buffer.from(BOT).toString("base64url")}.a.b`, "content-type": "application/json" }, body: JSON.stringify({ nick: "Zed" }) });
+  expect(await r.json()).toEqual({ nick: "Zed" });
+});
+test("a person can be on a phone and play a game with details", async () => {
+  const bob = s.userId("bob"), c = await online();
+  await fetch(`${s.url}/sandcord/presence`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ user_id: bob, status: "idle", device: "mobile", activities: [{ type: 0, name: "Chess", details: "Rank 5", timestamps: { start: 1 } }] }) });
+  const d = (await c.wait((p) => p.t === "PRESENCE_UPDATE" && p.d.user.id === bob)).d;
+  expect(d.client_status).toEqual({ mobile: "idle" });
+  expect(d.activities[0]).toMatchObject({ details: "Rank 5", timestamps: { start: 1 }, created_at: expect.any(Number) });
+});
+test("the audit log tells who changed the rules of a command", async () => {
+  await as(owner(), "PUT", `/applications/${BOT}/guilds/${s.guildId}/commands/${BOT}/permissions`, { permissions: [{ id: s.guildId, type: 1, permission: false }] });
+  expect(audit(121)[0]).toMatchObject({ target_id: BOT, options: { application_id: BOT }, changes: [{ key: s.guildId, new_value: { id: s.guildId, type: 1, permission: false } }] });
+});

@@ -219,7 +219,11 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.patch("/applications/:app", async (c) => {
     const app = ownApp(c), { description, interactions_endpoint_url: url } = object(c.get("body"));
     if (url !== undefined) app.interactions_endpoint_url = await interactions.checkUrl(app, url);
-    const events = object(c.get("body"));
+    const events = object(c.get("body")), { tags, custom_install_url, install_params, icon } = events;
+    if (tags !== undefined) app.about = { ...app.about, tags: list(tags).slice(0, 5).map((t) => str(t, "tags", 0, 20)) };
+    if (custom_install_url !== undefined) app.about = { ...app.about, custom_install_url: custom_install_url ? checkRedirect(custom_install_url) : null };
+    if (install_params !== undefined) app.about = { ...app.about, install_params: install_params && { scopes: list(object(install_params).scopes).map(String), permissions: String(object(install_params).permissions ?? "0") } };
+    if (icon !== undefined) world.editUser(app.id, { avatar: icon });
     if (events.event_webhooks_types !== undefined) {
       const types = list(events.event_webhooks_types).map(String), odd = types.find((t) => !WEBHOOK_EVENTS.includes(t));
       if (odd !== undefined) throw invalidForm("event_webhooks_types", "BASE_TYPE_CHOICES", `Unknown event "${odd}".`);
@@ -331,9 +335,15 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     const a = appHere(c), g = guildOf(c, P.MANAGE_GUILD | P.MANAGE_ROLES).id, id = c.req.param("command"), rules = object(c.get("body")).permissions;
     if (id !== a.id && !a.commands.some((x) => x.id === id)) throw new ApiError(404, 10063, "Unknown application command");
     if (!Array.isArray(rules) || rules.length > 100 || !rules.every((x) => [1, 2, 3].includes(x?.type) && /^\d+$/.test(String(x.id)) && typeof x.permission === "boolean")) throw invalidForm("permissions", "BASE_TYPE_REQUIRED", "This field is required");
+    const before = permissionsOf(a, g, id) ?? [];
     a.command_permissions = { ...a.command_permissions, [`${g}:${id}`]: rules.map((x) => ({ id: String(x.id), type: x.type, permission: x.permission })) };
     world.apps.set(a.id, a);
     world.emit({ t: "APPLICATION_COMMAND_PERMISSIONS_UPDATE", guild_id: g, only_app: a.id, d: permits(a, g, id) });
+    const after = permissionsOf(a, g, id) ?? [];
+    world.writeAudit(g, me(c), 121, id, { options: { application_id: a.id }, changes: [...new Set([...before, ...after].map((x) => x.id))].flatMap((key) => {
+      const old = before.find((x) => x.id === key), now = after.find((x) => x.id === key);
+      return old?.permission === now?.permission ? [] : [{ key, ...(old ? { old_value: old } : {}), ...(now ? { new_value: now } : {}) }];
+    }) });
     return json(permits(a, g, id));
   });
 
@@ -345,6 +355,8 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
 
   // ---- Servers ----
   r.get("/guilds/:guild", (c) => { const g = guildOf(c); return json({ ...wire.guild(world, g), ...(yes(c, "with_counts") ? counts(g.id) : {}) }); });
+  // An old address. Some libraries still use it.
+  r.patch("/guilds/:guild/members/@me/nick", (c) => json({ nick: world.editMember(me(c), c.req.param("guild"), self(c), { nick: object(c.get("body")).nick ?? null }).nick }));
   r.patch("/guilds/:guild", (c) => json(wire.guild(world, world.editGuild(me(c), c.req.param("guild"), object(c.get("body"))))));
   r.post("/guilds/:guild/mfa", (c) => json({ level: world.setMfa(me(c), c.req.param("guild"), object(c.get("body")).level) }));
   r.get("/guilds/:guild/audit-logs", (c) => json(world.auditLog(me(c), c.req.param("guild"), {
@@ -476,9 +488,14 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.get(msgs, (c) => json(world.history(me(c), c.req.param("channel"), {
     limit: limitOf(c, 100, 50), before: idOf(c, "before"), after: idOf(c, "after"), around: idOf(c, "around"),
   }).map((m) => show(c, m))));
+  /** Messages with a nonce that must be unique, for some minutes. */
+  const nonces = new Map<string, { id: ID; at: number }>();
   r.post(msgs, (c) => {
-    const body = object(c.get("body"));
-    return json({ ...show(c, world.createMessage(self(c), c.req.param("channel"), body, c.get("uploads"))), ...(body.nonce != null ? { nonce: body.nonce } : {}) });
+    const body = object(c.get("body")), channel = c.req.param("channel"), key = body.enforce_nonce === true && body.nonce != null ? `${self(c)}:${channel}:${body.nonce}` : "";
+    for (const [k, v] of nonces) if (Date.now() - v.at > 5 * 60_000) nonces.delete(k);
+    const same = key && world.messages.get(nonces.get(key)?.id ?? ""), m = same || world.createMessage(self(c), channel, body, c.get("uploads"));
+    if (key) nonces.set(key, { id: m.id, at: nonces.get(key)?.at ?? Date.now() });
+    return json({ ...show(c, m), ...(body.nonce != null ? { nonce: body.nonce } : {}) });
   });
   r.post(`${msgs}/bulk-delete`, (c) => { world.bulkDelete(me(c), c.req.param("channel"), object(c.get("body")).messages); return none(); });
 

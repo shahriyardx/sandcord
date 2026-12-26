@@ -113,7 +113,7 @@ export function fresh(m: Message, users: User[] | undefined): Message {
   if (!users) return m;
   let all = byId.get(users);
   if (!all) byId.set(users, all = new Map(users.map((u) => [u.id, u])));
-  const now = <T extends User>(u: T): T => { const x = all.get(u.id); return x ? { ...u, username: x.username, global_name: x.global_name, avatar: x.avatar } : u; };
+  const now = <T extends User>(u: T): T => { const x = all.get(u.id); return x ? { ...u, username: x.username, global_name: x.global_name, avatar: x.avatar, primary_guild: x.primary_guild } : u; };
   return {
     ...m, author: m.webhook_id ? m.author : now(m.author), mentions: m.mentions.map(now),
     ...(m.referenced_message ? { referenced_message: fresh(m.referenced_message, users) } : {}), ...(m.interaction_metadata ? { interaction_metadata: { ...m.interaction_metadata, user: now(m.interaction_metadata.user) } } : {}),

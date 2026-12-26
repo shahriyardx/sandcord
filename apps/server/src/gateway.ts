@@ -91,6 +91,8 @@ class Session {
   conn: Connection | null = null;
   expires: ReturnType<typeof setTimeout> | null = null;
   presence: { status?: unknown; activities?: unknown } = {};
+  /** In a server with more members than this, the first list has only people who are online. */
+  threshold = 50;
   /** The channels of each server that this bot can see. */
   seen = new Map<ID, Set<ID>>();
   #sent: { s: number; payload: unknown }[] = [];
@@ -182,7 +184,7 @@ export class Gateway {
     if (e.t === "GUILD_CREATE") {
       const g = this.world.guilds.get(e.guild_id!);
       if (!g) return;
-      d = wire.guildCreate(this.world, g, app.id, !!(intents & I.GUILD_MEMBERS), !!(intents & I.GUILD_PRESENCES));
+      d = wire.guildCreate(this.world, g, app.id, !!(intents & I.GUILD_MEMBERS), !!(intents & I.GUILD_PRESENCES), s.threshold);
     } else if (e.t === "CHANNEL_CREATE" && c && !c.guild_id) {
       d = wire.channel(this.world, c, app.id);
     } else if (e.t === "MESSAGE_CREATE" || e.t === "MESSAGE_UPDATE") {
@@ -268,6 +270,7 @@ export class Gateway {
     conn.payloadCompression = d.compress === true;
     const s = new Session(app, d.intents, [n, total]);
     s.conn = conn; conn.session = s;
+    s.threshold = Math.min(250, Math.max(50, Number(d.large_threshold) || 50));
     // The bot goes online before its session starts, so that it does not get its own news.
     this.#setPresence(s, { status: "online", activities: [], ...(typeof d.presence === "object" ? d.presence : {}) });
     this.#sessions.set(s.id, s);
