@@ -3,8 +3,8 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Python-uvx-f2b456?style=flat-square&labelColor=1c1b20&logo=python&logoColor=white" alt="Python: uvx">
-  <img src="https://img.shields.io/badge/Node-npx-f2b456?style=flat-square&labelColor=1c1b20&logo=nodedotjs&logoColor=white" alt="Node: npx">
+  <img src="https://img.shields.io/badge/Python-pip-f2b456?style=flat-square&labelColor=1c1b20&logo=python&logoColor=white" alt="Python: pip">
+  <img src="https://img.shields.io/badge/Node-npm-f2b456?style=flat-square&labelColor=1c1b20&logo=nodedotjs&logoColor=white" alt="Node: npm">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-f2b456?style=flat-square&labelColor=1c1b20" alt="License: MIT"></a>
   <img src="https://img.shields.io/badge/Discord%20API-v10-f2b456?style=flat-square&labelColor=1c1b20" alt="Discord API v10">
 </p>
@@ -28,12 +28,24 @@ its commands, get banned. No alt account, no test server, no internet.
 
 ## Quick start
 
+Python:
+
 ```bash
-uvx sandcord start    # Python
-npx sandcord start    # Node
+pip install sandcord
+sandcord start
 ```
 
-It runs on Linux. There is a Windows version too, but it is not tested yet. Open <http://localhost:4500>, and right-click anything to see what you can do.
+Node:
+
+```bash
+npm install -g sandcord
+sandcord start
+```
+
+`uvx sandcord start` and `npx sandcord start` also work, with no install. sandcord runs on
+Linux. There is a Windows version too, but it is not tested yet.
+
+Open <http://localhost:4500>, and right-click anything to see what you can do.
 The live log is at [`/admin`](http://localhost:4500/admin), and your bots are at
 [`/developers`](http://localhost:4500/developers).
 

@@ -100,7 +100,7 @@ Voice libraries always want an encrypted line, and sandcord has none. The packag
 a small piece of code that changes this. Add it to the bot, as a development package:
 
 ```bash
-uv add --dev sandcord          # discord.py
+pip install sandcord              # discord.py
 npm install --save-dev sandcord   # discord.js
 ```
 
