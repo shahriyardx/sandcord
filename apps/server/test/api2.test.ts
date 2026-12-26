@@ -124,7 +124,7 @@ test("a file with HTML is a download, and a large file is refused", async () => 
   const r = await upload(`${ch()}/messages`, {}, [["files[0]", new Blob(["<script>1</script>"], { type: "text/html" }), "../a b.html"]]);
   expect(r.body.attachments[0].filename).toBe("a_b.html");
   expect((await fetch(r.body.attachments[0].url)).headers.get("content-disposition")).toContain("attachment");
-  expect(await upload(`${ch()}/messages`, {}, [["files[0]", new Blob([new Uint8Array(10 * 1024 * 1024 + 1)]), "big.bin"]])).toMatchObject({ status: 413, body: { code: 40005 } });
+  expect(await upload(`${ch()}/messages`, {}, [["files[0]", new Blob([new Uint8Array(20 * 1024 * 1024 + 1)]), "big.bin"]])).toMatchObject({ status: 413, body: { code: 40005 } });
 });
 
 test("embed limits", async () => {

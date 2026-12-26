@@ -129,6 +129,7 @@ export function lobbies(r: Router, { world: w, appOf, ownApp }: Kit): void {
     save({ ...l, messages: [...l.messages, x].slice(-200) });
     // ponytail: one way only. Real Discord also sends the messages of the channel to the lobby.
     if (l.channel_id) try { w.createMessage(m.id, l.channel_id, { content: x.content }); } catch (e) { if (!(e instanceof ApiError)) throw e; }
+    w.tellApp(l.app_id, "LOBBY_MESSAGE_CREATE", { ...shown(l, { ...x, ...(metadata ? { metadata } : {}) }), timestamp: new Date().toISOString() });
     return json(shown(l, { ...x, ...(metadata ? { metadata } : {}) }), 201);
   });
   r.put(`${one}/messages/:message/moderation-metadata`, (c) => {

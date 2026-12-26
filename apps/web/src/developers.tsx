@@ -66,7 +66,8 @@ function BotPage({ bot, server }: { bot: Bot; server: Server }) {
           <Card title="Privileged intents" about="If a bot asks for one that is off, it is refused with code 4014, as on real Discord.">{INTENTS.map(([bit, title, about]) => <Setting key={bit} title={title} about={about}><Switch aria-label={title} checked={!!(bot.privileged_intents & bit)} onCheckedChange={() => control("app/intents", { app_id: bot.id, privileged_intents: bot.privileged_intents ^ bit })} /></Setting>)}</Card>
           <Card title="Interactions endpoint" about="Only for a bot that is a web server and does not stay connected. Leave it empty for all other bots."><div>
             <Setting title="Address"><Input className="w-96 max-w-full" aria-label="Interactions endpoint URL" placeholder="http://localhost:3000/interactions" value={url} onChange={(e) => setUrl(e.target.value)} /><Button disabled={url === (bot.interactions_endpoint_url ?? "")} onClick={() => control("app/endpoint", { app_id: bot.id, url }).catch(() => {})}>Save</Button></Setting>
-            <Setting title="Public key" about="Your bot checks our signature with it."><Button variant="secondary" onClick={() => copy(bot.public_key)}><ShieldCheck /> Copy public key</Button></Setting></div></Card></>)}
+            <Setting title="Public key" about="Your bot checks our signature with it."><Button variant="secondary" onClick={() => copy(bot.public_key)}><ShieldCheck /> Copy public key</Button></Setting></div></Card>
+          <Card title="Webhook events" about="Discord can also tell a web address about some events, for example when somebody adds the app."><WebhookEvents bot={bot} /></Card></>)}
         {tab("servers", <Card flush title="Servers" about="Where this bot is, and where it can go."><DataTable rows={[...here, ...away]} id={(g) => g.id} empty={<Nothing title="No server" />} columns={[
           { name: "Server", cell: (g) => <span className="flex items-center gap-3"><span className="grid size-8 shrink-0 place-items-center overflow-hidden rounded-lg bg-primary text-[11px] text-white"><GuildIcon guild={g} size={32} /></span><b className="font-medium">{g.name}</b></span> }, { name: "Members", cell: (g) => g.members.length }, { name: "Bot", cell: (g) => <State on={here.includes(g)}>{here.includes(g) ? "Installed" : "Not installed"}</State> },
           { name: "", className: "text-right", cell: (g) => here.includes(g) ? <Button size="sm" variant="outline" onClick={() => confirm(`Remove ${u.username}`, `The bot leaves ${g.name}.`, "Remove", () => control("leave", { guild_id: g.id, user_id: bot.id }))}>Remove</Button> : <Button size="sm" onClick={() => control("join", { guild_id: g.id, user_id: bot.id })}>Install</Button> }]} /></Card>)}
@@ -122,4 +123,11 @@ function Connect() {
       <Card title={<span className="flex items-center gap-2"><Blocks className="size-4" /> Go back to real Discord</span>} about="With the address option: remove the line. With the helper: set SANDCORD=off, or remove the two lines." />
     </div>
   );
+}
+
+const EVENTS: [string, string][] = [["APPLICATION_AUTHORIZED", "Somebody adds the app"], ["APPLICATION_DEAUTHORIZED", "Somebody removes the login of the app"], ["ENTITLEMENT_CREATE", "Somebody buys something"], ["ENTITLEMENT_UPDATE", "A purchase changes"], ["ENTITLEMENT_DELETE", "A purchase is gone"], ["LOBBY_MESSAGE_CREATE", "A message in a game lobby"]];
+function WebhookEvents({ bot }: { bot: Server["bots"][number] }) {
+  const [url, setUrl] = useState(bot.event_webhooks_url ?? ""), save = (types: string[], to = bot.event_webhooks_url) => control("app/events", { app_id: bot.id, url: to || null, types }).catch(() => {});
+  return <div><Setting title="Address" about="It must answer a signed ping with status 204."><Input className="w-96 max-w-full" aria-label="Webhook events URL" placeholder="http://localhost:3000/events" value={url} onChange={(e) => setUrl(e.target.value)} /><Button disabled={url === (bot.event_webhooks_url ?? "")} onClick={() => save(bot.event_webhooks_types, url)}>Save</Button></Setting>
+    {EVENTS.map(([type, text]) => <Setting key={type} title={text} about={type}><Switch aria-label={text} checked={bot.event_webhooks_types.includes(type)} onCheckedChange={(on) => save(on ? [...bot.event_webhooks_types, type] : bot.event_webhooks_types.filter((x) => x !== type))} /></Setting>)}</div>;
 }

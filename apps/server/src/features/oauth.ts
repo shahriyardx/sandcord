@@ -32,7 +32,11 @@ export function giveLogin(w: World, appId: ID, userId: ID, scopes: string[], mor
   w.logins.set(hash(access_token), { id: newId(), app_id: appId, user_id: userId, scopes, expires: Date.now() + WEEK * 1000, ...(refresh_token ? { refresh: hash(refresh_token) } : {}), ...(more.public ? { public: true } : {}) });
   return { token_type: "Bearer", access_token, expires_in: WEEK, ...(refresh_token ? { refresh_token } : {}), scope: scopes.join(" ") };
 }
-export const dropLogins = (w: World, appId: ID, userId: ID): void => { for (const [k, l] of [...w.logins]) if (l.app_id === appId && l.user_id === userId) w.logins.delete(k); };
+export const dropLogins = (w: World, appId: ID, userId: ID): void => {
+  const mine = [...w.logins].filter(([, l]) => l.app_id === appId && l.user_id === userId);
+  for (const [k] of mine) w.logins.delete(k);
+  if (mine.length) w.tellApp(appId, "APPLICATION_DEAUTHORIZED", { user: wire.user(w.users.get(userId)!) });
+};
 
 /** Which scope lets a person's token use a route. A route that is not here is for bots only. */
 const RULES: [RegExp, string[]][] = [
@@ -88,8 +92,9 @@ export function authorize(w: World, b: Fields) {
   }
   if (b.deny) return { location: redirect && back({ error: "access_denied", error_description: "The resource owner or authorization server denied the request" }, type === "token") };
 
-  return w.atomic(() => {
-    let guild_id: ID | undefined, webhook_id: ID | undefined;
+  let guild_id: ID | undefined;
+  const done = w.atomic(() => {
+    let webhook_id: ID | undefined;
     if (has("bot")) {
       if (!b.guild_id) throw invalidForm("guild_id", "BASE_TYPE_REQUIRED", "Choose a server.");
       guild_id = w.guild(user.id, String(b.guild_id), P.MANAGE_GUILD).id;
@@ -99,7 +104,7 @@ export function authorize(w: World, b: Fields) {
       w.webhooks.set(h.id, { ...h, app_id: app.id });
       webhook_id = h.id;
     }
-    if (guild_id) w.addBot(guild_id, app.id, permissions); // Last, because the server hears about it at once.
+    if (guild_id) w.addBot(guild_id, app.id, permissions, user.id); // Last, because the server hears about it at once.
     const kept = scopes.filter((s) => s !== "bot");
     if (!type) return { location: null };
     if (type === "token") return { location: back(giveLogin(w, app.id, user.id, kept), true) };
@@ -108,6 +113,8 @@ export function authorize(w: World, b: Fields) {
     codes.set(code, { app_id: app.id, user_id: user.id, scopes: kept, redirect_uri: redirect!, at: Date.now(), ...(b.code_challenge ? { challenge: String(b.code_challenge) } : {}), ...(b.nonce ? { nonce: String(b.nonce) } : {}), ...(guild_id ? { guild_id } : {}), ...(webhook_id ? { webhook_id } : {}) });
     return { location: back({ code, ...(guild_id ? { guild_id, permissions: permissions.toString() } : {}) }) };
   });
+  w.tellApp(app.id, "APPLICATION_AUTHORIZED", { ...(guild_id ? { integration_type: 0 } : has("applications.commands") ? { integration_type: 1 } : {}), user: wire.user(user), scopes, ...(guild_id ? { guild: wire.guild(w, w.guilds.get(guild_id)!) } : {}) });
+  return done;
 }
 
 // ---- Tokens ----

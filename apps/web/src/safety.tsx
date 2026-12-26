@@ -1,19 +1,19 @@
 // Pages of the server settings that change how the server works: profile, engagement, boosts, access and safety.
 import { Button } from "@/components/ui/button";
 import { as, asBot, control, useLoad } from "./api.ts";
-import { Choice, options, Toggle } from "./controls.tsx";
+import { Choice, FilePick, options, Toggle } from "./controls.tsx";
 import { Sparkle } from "./icons.tsx";
 import { time } from "./markdown.tsx";
 import { copy } from "./members.tsx";
 import { Form } from "./settings.tsx";
 import { type Guild, nameOf, toast, useStore } from "./store.ts";
-import { ask, Avatar, GuildIcon } from "./ui.tsx";
+import { ask, Avatar, GuildIcon, Tag } from "./ui.tsx";
 
 const quiet = (p: Promise<unknown>) => { p.catch(() => {}); };
 const texts = (g: Guild): [string, string][] => g.channels.filter((c) => c.type === 0 || c.type === 5).map((c) => [c.id, `#${c.name}`]);
 /** When Discord made this ID, in milliseconds. */
 export const born = (id: string) => Number(BigInt(id) >> 22n) + 1420070400000;
-const SWITCHES = ["COMMUNITY", "INVITES_DISABLED", "DISCOVERABLE", "RAID_ALERTS_DISABLED"];
+const SWITCHES = ["COMMUNITY", "INVITES_DISABLED", "DISCOVERABLE", "RAID_ALERTS_DISABLED", "PRUNE_REQUIRES_ADMIN"];
 /** Turns one feature of the server on or off. */
 export const flip = (g: Guild, name: string, more = {}) => as("PATCH", `/guilds/${g.id}`, { ...more, features: SWITCHES.filter((x) => (x === name) !== g.features.includes(x)) });
 
@@ -27,9 +27,10 @@ export function Profile({ g }: { g: Guild }) {
         { name: "description", label: "Description", type: "textarea", value: g.description ?? "", max: 300, placeholder: "Tell the world a bit about this server." },
         ...(g.owner_id === s.me || s.power ? [{ name: "owner_id", label: "Owner", type: "select" as const, value: g.owner_id, options: g.members.filter((m) => !m.user.bot).map((m): [string, string] => [m.user.id, m.user.username]) }] : []),
       ]} save={({ description, ...v }) => as("PATCH", `/guilds/${g.id}`, { ...v, ...(description !== undefined ? { description: description || null } : {}) })} />
+      {([["banner", "Server Banner", "BANNER", "level 2"], ["splash", "Invite Background", "INVITE_SPLASH", "level 1"]] as const).map(([key, label, perk, level]) => <div key={key} className="field mb-5"><b>{label}</b>{g.features.includes(perk) ? <><FilePick label={label} value="" onChange={(v) => { if (v) quiet(as("PATCH", `/guilds/${g.id}`, { [key]: v })); }} />{g[key] && <Button variant="secondary" size="sm" className="justify-self-start text-destructive" onClick={() => quiet(as("PATCH", `/guilds/${g.id}`, { [key]: null }))}>Remove</Button>}</> : <small>This needs boost {level}. Give boosts in Boost Perks.</small>}</div>)}
       {g.icon && <Button variant="secondary" className="text-destructive" onClick={() => quiet(as("PATCH", `/guilds/${g.id}`, { icon: null }))}>Remove Icon</Button>}
     </div>
-    <aside className="calling"><i /><div className="crest"><GuildIcon guild={g} size={64} /></div><b>{g.name}</b><small><span className="on" /> {online} Online <span /> {g.members.length} Members</small><small>Est. {new Date(born(g.id)).toLocaleDateString("en", { month: "short", year: "numeric" })}</small>{g.description && <p>{g.description}</p>}</aside>
+    <aside className="calling"><i style={g.banner ? { background: `url(/cdn/banners/${g.id}/${g.banner}.png) center / cover` } : undefined} /><div className="crest"><GuildIcon guild={g} size={64} /></div><b>{g.name}</b><small><span className="on" /> {online} Online <span /> {g.members.length} Members</small><small>Est. {new Date(born(g.id)).toLocaleDateString("en", { month: "short", year: "numeric" })}</small>{g.description && <p>{g.description}</p>}</aside>
   </div>;
 }
 
@@ -52,6 +53,13 @@ export function Engagement({ g }: { g: Guild }) {
       {widget?.enabled && <Button variant="secondary" size="sm" onClick={() => copy(`${location.origin}/api/v10/guilds/${g.id}/widget.json`)}>Copy address</Button>}</fieldset></>;
 }
 
+export function ServerTag({ g }: { g: Guild }) {
+  const on = g.members.filter((m) => m.user.primary_guild?.identity_guild_id === g.id), tag = g.tag;
+  return <><p>A tag is 2 to 4 letters. Members can wear it after their name. A bot sees it as user.primary_guild.</p>
+    <Form key={tag} fields={[{ name: "text", label: "Tag", max: 4, value: tag ?? "", placeholder: "ACE", hint: "Leave it empty and save to take the tag away." }]} save={({ text }) => control("tag", { guild_id: g.id, text: text || null })} />
+    {g.features.includes("GUILD_TAGS") && <Button className="mb-4" onClick={() => ask("Someone wears the tag", [{ name: "user", label: "Who", type: "select", value: g.members.find((m) => !m.user.bot)?.user.id, options: g.members.filter((m) => !m.user.bot).map((m) => [m.user.id, nameOf(m.user, g)]) }], "Wear", (v) => control("wear-tag", { user_id: v.user, guild_id: g.id }))}>Someone wears it…</Button>}
+    <div className="people">{on.map((m) => <div key={m.user.id} className="person"><Avatar user={m.user} /><span><b>{nameOf(m.user, g)}</b><Tag user={m.user} /></span><Button variant="secondary" size="sm" onClick={() => control("wear-tag", { user_id: m.user.id, guild_id: null })}>Take off</Button></div>)}</div></>;
+}
 export const boost = (g: Guild, user_id: string, count: number) => control("boost", { guild_id: g.id, user_id, count });
 const NEEDS = [0, 2, 7, 14];
 export function Boosts({ g }: { g: Guild }) {
@@ -87,6 +95,7 @@ export function Safety({ g }: { g: Guild }) {
   return <>
     <fieldset><legend>Verification Level</legend><div className="field"><Choice label="Verification level" value={String(g.verification_level)} onChange={change("verification_level")} list={options([["0", "None: no limits"], ["1", "Low: a verified email"], ["2", "Medium: on Discord for 5 minutes"], ["3", "High: in this server for 10 minutes"], ["4", "Highest: a verified phone"]])} /><small>Bots can read this. sandcord does not stop anyone, because nobody here has an email or a phone.</small></div></fieldset>
     {(g.owner_id === s.me || s.power) && <fieldset><Toggle on={g.mfa_level === 1} onChange={() => quiet(as("POST", `${path}/mfa`, { level: g.mfa_level ? 0 : 1 }))}>Require 2FA for moderator actions<small>Only the owner can change this. Bots see it as mfa_level.</small></Toggle></fieldset>}
+    {(g.owner_id === s.me || s.power) && <fieldset><Toggle on={g.features.includes("PRUNE_REQUIRES_ADMIN")} onChange={() => quiet(flip(g, "PRUNE_REQUIRES_ADMIN"))}>Restrict member prune to admins<small>Only administrators and the owner can prune then.</small></Toggle></fieldset>}
     <fieldset><legend>Sensitive content filters</legend><div className="field"><Choice label="Sensitive content filters" value={String(g.explicit_content_filter)} onChange={change("explicit_content_filter")} list={options([["0", "Do not filter"], ["1", "Filter messages from members with no roles"], ["2", "Filter messages from all members"]])} /></div></fieldset>
     <fieldset><legend>Activity Alerts</legend><Toggle on={!g.features.includes("RAID_ALERTS_DISABLED")} onChange={() => quiet(flip(g, "RAID_ALERTS_DISABLED"))}>Tell moderators about strange activity</Toggle>
       <div className="field"><b>Safety Notifications Channel</b><Choice label="Safety Notifications Channel" value={g.safety_alerts_channel_id ?? ""} onChange={(v) => quiet(as("PATCH", path, { safety_alerts_channel_id: v || null }))} list={options([["", "None"], ...texts(g)])} /></div></fieldset>

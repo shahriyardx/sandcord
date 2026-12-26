@@ -107,6 +107,9 @@ export class Limits {
   }
 }
 
+/** The events that Discord can send to the web address of an app. */
+const WEBHOOK_EVENTS = ["APPLICATION_AUTHORIZED", "APPLICATION_DEAUTHORIZED", "ENTITLEMENT_CREATE", "ENTITLEMENT_UPDATE", "ENTITLEMENT_DELETE", "QUEST_USER_ENROLLMENT", "LOBBY_MESSAGE_CREATE", "LOBBY_MESSAGE_UPDATE", "LOBBY_MESSAGE_DELETE", "GAME_DIRECT_MESSAGE_CREATE", "GAME_DIRECT_MESSAGE_UPDATE", "GAME_DIRECT_MESSAGE_DELETE"];
+
 /** How many requests in how many seconds. A route that is not here gets 5 in 2 seconds. */
 // ponytail: Discord does not publish its limits. These are the ones that bot developers see most, so a bot must still read the headers.
 const RATES: [RegExp, number, number][] = [[/^(PUT|DELETE) .*\/reactions/, 1, 0.25], [/^(POST|PATCH) \/channels\/\d+\/messages(\/:id)?$/, 5, 5], [/^DELETE \/channels\/\d+\/messages\/:id$/, 5, 1]];
@@ -216,6 +219,14 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.patch("/applications/:app", async (c) => {
     const app = ownApp(c), { description, interactions_endpoint_url: url } = object(c.get("body"));
     if (url !== undefined) app.interactions_endpoint_url = await interactions.checkUrl(app, url);
+    const events = object(c.get("body"));
+    if (events.event_webhooks_types !== undefined) {
+      const types = list(events.event_webhooks_types).map(String), odd = types.find((t) => !WEBHOOK_EVENTS.includes(t));
+      if (odd !== undefined) throw invalidForm("event_webhooks_types", "BASE_TYPE_CHOICES", `Unknown event "${odd}".`);
+      app.event_webhooks_types = types;
+    }
+    if (events.event_webhooks_url !== undefined) app.event_webhooks_url = await interactions.checkEventsUrl(app, events.event_webhooks_url);
+    if (events.event_webhooks_status !== undefined) app.event_webhooks_status = events.event_webhooks_status === 2 ? 2 : 1;
     if (description !== undefined) {
       if (typeof description !== "string" || description.length > 400) throw invalidForm("description", "BASE_TYPE_BAD_LENGTH", "Must be between 0 and 400 in length.");
       app.description = description;
@@ -226,13 +237,13 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     return json(wire.application(world, app));
   });
   r.patch("/users/@me", (c) => {
-    const { username, avatar } = object(c.get("body"));
-    return json(wire.selfUser(world.editUser(self(c), { username, avatar })));
+    const { username, avatar, banner } = object(c.get("body"));
+    return json(wire.selfUser(world.editUser(self(c), { username, avatar, banner })));
   });
   r.get("/users/@me/guilds", (c) => {
     const before = idOf(c, "before"), after = idOf(c, "after");
     return json(world.guildsOf(self(c)).filter((g) => (!before || BigInt(g.id) < BigInt(before)) && (!after || BigInt(g.id) > BigInt(after))).slice(0, limitOf(c, 200, 200)).map((g) => ({
-      id: g.id, name: g.name, icon: g.icon ?? null, banner: null, owner: g.owner_id === me(c), features: [],
+      id: g.id, name: g.name, icon: g.icon ?? null, banner: g.banner ?? null, owner: g.owner_id === me(c), features: [],
       permissions: world.permissions(me(c), g.id).toString(),
       ...(yes(c, "with_counts") ? counts(g.id) : {}),
     })));
@@ -355,7 +366,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   });
 
   // ---- Server channels ----
-  r.get("/guilds/:guild/channels", (c) => json(world.channelsOf(guildOf(c).id).map((x) => wire.channel(world, x))));
+  r.get("/guilds/:guild/channels", (c) => json(world.channelsOf(guildOf(c).id).filter((x) => me(c) === SYSTEM || wire.canSee(world, x, me(c)!)).map((x) => wire.channel(world, x))));
   r.post("/guilds/:guild/channels", (c) => json(wire.channel(world, world.addChannel(me(c), c.req.param("guild"), object(c.get("body")))), 201));
   r.patch("/guilds/:guild/channels", (c) => { world.moveChannels(me(c), c.req.param("guild"), list(c.get("body")).map(object)); return none(); });
 

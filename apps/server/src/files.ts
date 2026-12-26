@@ -2,7 +2,7 @@ import zlib from "node:zlib";
 import type { Database } from "bun:sqlite";
 import { ApiError } from "./types.ts";
 
-export const MAX_FILE = 10 * 1024 * 1024;
+export const MAX_FILE = 20 * 1024 * 1024;
 
 /** File contents, in the same database file as all other data. */
 export class Files {

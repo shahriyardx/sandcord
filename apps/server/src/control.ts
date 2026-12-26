@@ -34,7 +34,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     return json({
       users: [...world.users.values()],
       bots: [...world.apps.values()].map((a) => ({ id: a.id, online: online.includes(a.id), privileged_intents: a.privileged_intents, commands: a.commands.map((x) => ({ id: x.id, guild_id: x.guild_id, name: x.body.name, type: x.body.type ?? 1, description: x.body.description ?? "" })),
-        public_key: world.appKey(a).public_key, interactions_endpoint_url: a.interactions_endpoint_url ?? null, redirect_uris: a.redirect_uris ?? [], role_metadata: a.role_metadata ?? [], role_connections_verification_url: a.role_connections_verification_url ?? null })),
+        public_key: world.appKey(a).public_key, interactions_endpoint_url: a.interactions_endpoint_url ?? null, event_webhooks_url: a.event_webhooks_url ?? null, event_webhooks_types: a.event_webhooks_types ?? [], redirect_uris: a.redirect_uris ?? [], role_metadata: a.role_metadata ?? [], role_connections_verification_url: a.role_connections_verification_url ?? null })),
       rate_limits: limits.on,
       guilds: [...world.guilds.values()].map((g) => ({
         ...wire.guild(world, g), channels: world.channelsOf(g.id).map((c) => wire.channel(world, c)), members: world.membersOf(g.id).map((m) => wire.member(world, m)),
@@ -47,7 +47,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     return json({
       me: wire.selfUser(me), presence: world.presence(me.id),
       guilds: world.guildsOf(me.id).map((g) => ({
-        ...wire.guild(world, g), permissions: world.permissions(me.id, g.id).toString(), roles: world.rolesOf(g.id).map((r) => ({ ...wire.role(r), ...(r.links ? { links: r.links } : {}) })),
+        ...wire.guild(world, g), tag: g.community?.tag?.text ?? null, permissions: world.permissions(me.id, g.id).toString(), roles: world.rolesOf(g.id).map((r) => ({ ...wire.role(r), ...(r.links ? { links: r.links } : {}) })),
         channels: world.channelsOf(g.id).map((x) => ({ ...wire.channel(world, x), permissions: world.permissions(me.id, g.id, x).toString() }))
           .filter((x) => BigInt(x.permissions) & P.VIEW_CHANNEL),
         threads: world.threadsOf(g.id).filter((t) => world.permissions(me.id, g.id, t) & P.VIEW_CHANNEL).map((t) => ({ ...wire.channel(world, t, me.id), permissions: world.permissions(me.id, g.id, t).toString() })),
@@ -132,6 +132,17 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     a.interactions_endpoint_url = await interactions.checkUrl(a, b.url || null);
     world.apps.set(a.id, a);
   });
+  /** Where the app hears about events, and which ones. */
+  post("/app/events", async (b) => {
+    const a = world.apps.get(id(b, "app_id"));
+    if (!a) throw new ApiError(404, 10002, "Unknown Application");
+    if ((b.url ?? null) !== (a.event_webhooks_url ?? null)) a.event_webhooks_url = await interactions.checkEventsUrl(a, b.url ?? null);
+    a.event_webhooks_types = Array.isArray(b.types) ? b.types.map(String) : [];
+    a.event_webhooks_status = a.event_webhooks_url ? 2 : 1;
+    world.apps.set(a.id, a);
+  });
+  post("/tag", (b) => world.setTag(id(b, "guild_id"), b.text || null));
+  post("/wear-tag", (b) => wire.user(world.wearTag(id(b, "user_id"), b.guild_id ?? null)));
   /** Settings of the login: where the app may send people back to, and the page for linked roles. */
   post("/app/settings", (b) => {
     const a = world.apps.get(id(b, "app_id"));

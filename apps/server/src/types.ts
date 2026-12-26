@@ -8,6 +8,9 @@ export interface User {
   connections?: { type: string; name: string }[];
   /** A game made this account for a player who has no Discord. */
   external?: { app_id: ID; id: string };
+  banner?: string | null; accent_color?: number | null;
+  /** The server whose tag this person wears after the name. */
+  tag?: { identity_guild_id: ID; identity_enabled: boolean; tag: string; badge: string } | null;
 }
 /** Types: 2 one time, 3 can be used up, 5 plan for each month. `guild`: the plan is for a server, not a person. */
 export interface Sku { id: ID; app_id: ID; name: string; type: 2 | 3 | 5; guild: boolean; group_id?: ID }
@@ -38,6 +41,8 @@ export interface App { id: ID; privileged_intents: number; commands: Command[]; 
   /** Who can use which command. The key is "server:command", or "server:bot" for all commands of the bot. */
   command_permissions?: Record<string, CommandPermission[]>;
   interactions_endpoint_url?: string | null;
+  /** Status 1 is off, 2 is on. */
+  event_webhooks_url?: string | null; event_webhooks_status?: 1 | 2; event_webhooks_types?: string[];
   redirect_uris?: string[]; role_metadata?: RoleMetadata[]; role_connections_verification_url?: string | null;
   /** The secret that signs requests to the bot's web address, and its public half. */
   key?: string; public_key?: string;
@@ -61,17 +66,18 @@ export interface GuildSettings {
   preferred_locale: string; system_channel_flags: number; premium_progress_bar_enabled: boolean;
   mfa_level: number; nsfw_level: number; safety_alerts_channel_id: ID | null;
 }
-export interface Guild { id: ID; name: string; owner_id: ID; system_channel_id: ID | null; icon?: string | null; settings?: Partial<GuildSettings>;
+export interface Guild { banner?: string | null; splash?: string | null; discovery_splash?: string | null; id: ID; name: string; owner_id: ID; system_channel_id: ID | null; icon?: string | null; settings?: Partial<GuildSettings>;
   /** The short address of the server. */
   vanity?: { code: string; uses: number };
   /** Settings that few servers use, in Discord's own format. */
-  community?: { rules?: { enabled: boolean; description: string | null; form_fields: any[] }; features?: string[]; welcome_screen?: any; onboarding?: any; widget?: { enabled: boolean; channel_id: ID | null }; incidents?: { invites_disabled_until: string | null; dms_disabled_until: string | null }; home?: any };
+  community?: { tag?: { text: string; badge: string } | null; rules?: { enabled: boolean; description: string | null; form_fields: any[] }; features?: string[]; welcome_screen?: any; onboarding?: any; widget?: { enabled: boolean; channel_id: ID | null }; incidents?: { invites_disabled_until: string | null; dms_disabled_until: string | null }; home?: any };
 }
 export interface Role {
   id: ID; guild_id: ID; name: string; color: number; hoist: boolean; mentionable: boolean;
   permissions: string; position: number; bot_id: ID | null; links?: RoleLink;
   /** The role of all people who boost the server. */
   booster?: boolean;
+  secondary_color?: number | null; tertiary_color?: number | null; icon?: string | null; unicode_emoji?: string | null;
 }
 export interface Overwrite { id: ID; type: 0 | 1; allow: string; deny: string }
 /** Types: 0 text, 1 direct message, 2 voice, 4 category, 5 announcement, 10 to 12 threads, 13 stage, 15 forum, 16 media. */
@@ -83,7 +89,7 @@ export interface Channel {
   default_auto_archive_duration?: number; default_thread_rate_limit_per_user?: number;
   /** Forums only. */
   available_tags?: ForumTag[]; default_reaction_emoji?: { emoji_id: ID | null; emoji_name: string | null } | null; default_sort_order?: number | null; default_forum_layout?: number; default_tag_setting?: string | null;
-  thread?: Thread;
+  thread?: Thread; rtc_region?: string | null; video_quality_mode?: number;
 }
 export interface ForumTag { id: ID; name: string; moderated: boolean; emoji_id: ID | null; emoji_name: string | null }
 export interface Thread {
@@ -130,15 +136,17 @@ export interface Member {
   /** This person has not agreed to the server rules yet. */
   pending?: boolean;
   premium_since?: string | null; boosts?: number;
+  /** The look of this person in this server only. */
+  avatar?: string | null; banner?: string | null; bio?: string | null;
 }
 export interface Ban { guild_id: ID; user_id: ID; reason: string | null }
 export interface Attachment {
   id: ID; filename: string; size: number; content_type: string; width?: number; height?: number; description?: string;
-  duration_secs?: number; waveform?: string;
+  duration_secs?: number; waveform?: string; /** 8 is a spoiler. */ flags?: number;
 }
 export interface Upload { key: string; /** The name of the form field. */ field?: string; filename: string; type: string; bytes: Uint8Array }
 export interface Message {
-  id: ID; channel_id: ID; /** What an app wrote about it after a check. */ moderation?: Record<string, string>; author_id: ID; content: string; timestamp: string; edited_timestamp: string | null;
+  id: ID; channel_id: ID; /** What an app wrote about it after a check. */ moderation?: Record<string, string>; /** Who added the bot that this join message is about. */ actor_id?: ID; author_id: ID; content: string; timestamp: string; edited_timestamp: string | null;
   embeds: unknown[]; components: unknown[]; reply_to: ID | null; flags: number;
   mention_ids: ID[]; mention_role_ids: ID[]; mention_everyone: boolean;
   reactions: { emoji: string; user_ids: ID[] }[];

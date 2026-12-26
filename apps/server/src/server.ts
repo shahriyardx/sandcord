@@ -53,6 +53,9 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
       if (password && !same(query.get("hm") ?? "", world.sign(key).slice(4))) return new Response("This link is not valid.", { status: 403 });
       return world.files.response(key, file?.replace(/["\\\r\n]/g, "_"));
     }
+    if (kind === "guild-tag-badges") { const badge = icons.get(name?.replace(/\.\w+$/, "") ?? ""); return badge ? new Response(Buffer.from(badge, "base64"), { headers: { "content-type": "image/png" } }) : new Response("Not found", { status: 404 }); }
+    // The look of a person in one server: guilds/{server}/users/{person}/avatars/{picture}.
+    if (kind === "guilds") { const [,,,,, user, what, hash] = path.split("/").map(safeDecode); return world.files.response(`member-${what}/${owner}-${user}/${hash?.replace(/\.\w+$/, "")}`); }
     // A webhook can use a picture from another website.
     const link = kind === "avatars" && world.files.get(`avatars/${owner}/${name?.replace(/\.\w+$/, "")}`);
     if (link && link.type === "text/x-link") return Response.redirect(Buffer.from(link.bytes).toString(), 302);

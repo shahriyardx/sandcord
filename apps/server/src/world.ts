@@ -47,7 +47,10 @@ export const missingPermissions = () => new ApiError(403, 50013, "Missing Permis
 const TWO_WEEKS = 14 * 86400_000;
 const TEXT_TYPES = [0, 5], FORUMS = [15, 16], CHANNEL_TYPES = [0, 2, 4, 5, 13, 15, 16];
 /** Features that a server can turn on and off by itself. */
-const MAY_SWITCH = ["COMMUNITY", "DISCOVERABLE", "INVITES_DISABLED", "RAID_ALERTS_DISABLED"];
+const SPOILER = 1 << 21;
+/** Audit entries of these types that come soon after each other become one, with a higher count. */
+const MERGED = [16, 26, 27, 33, 72, 73], MERGE_MS = 5 * 60_000;
+const MAY_SWITCH = ["COMMUNITY", "DISCOVERABLE", "INVITES_DISABLED", "RAID_ALERTS_DISABLED", "PRUNE_REQUIRES_ADMIN"];
 /** The bits of `flags` that a new message can ask for. */
 const MAY_SET = 4 | 4096 | 8192 | V2;
 
@@ -115,6 +118,8 @@ export class World {
   }
   /** Saves everything that `fn` changes in one step, so that a crash cannot leave half of it. */
   atomic<T>(fn: () => T): T { return undoable(this.#db.transaction(fn)); }
+  /** Tells the web address of an app. The part that sends web requests sets it. */
+  tellApp: (appId: ID, type: string, data: unknown) => void = () => {};
   emit(e: WorldEvent): void { for (const fn of this.#listeners) fn(e); }
 
   // ---- Reading ----
@@ -212,6 +217,10 @@ export class World {
 
   writeAudit(guildId: ID, actor: Actor, action_type: number, target_id: ID | null, more: Pick<AuditEntry, "changes" | "options"> = {}) {
     if (more.changes && !more.changes.length) return;
+    const by = actor ?? this.guilds.get(guildId)!.owner_id;
+    const last = MERGED.includes(action_type) && [...this.audit.values()].findLast((a) => a.guild_id === guildId && a.action_type === action_type && a.user_id === by && a.target_id === target_id && a.options?.channel_id === more.options?.channel_id);
+    // Discord sends no event for the later ones.
+    if (last && Number(BigInt(last.id) >> 22n) + 1420070400000 > Date.now() - MERGE_MS) { this.audit.set(last.id, { ...last, options: { ...last.options, count: String(Number(last.options?.count ?? 1) + Number(more.options?.count ?? 1)) } }); return; }
     const e: AuditEntry = {
       id: newId(), guild_id: guildId, action_type, user_id: actor ?? this.guilds.get(guildId)!.owner_id, target_id, ...more,
       ...(this.reason ? { reason: this.reason.slice(0, 512) } : {}),
@@ -235,6 +244,8 @@ export class World {
     if (patch.global_name !== undefined) u.global_name = patch.global_name ? str(patch.global_name, "global_name", 1, 32) : null;
     if (patch.dms_open !== undefined) u.dms_open = patch.dms_open !== false;
     if (patch.avatar !== undefined) u.avatar = this.files.putImage("avatars", id, patch.avatar);
+    if (patch.banner !== undefined) u.banner = this.files.putImage("banners", id, patch.banner);
+    if (patch.accent_color !== undefined) u.accent_color = patch.accent_color === null ? null : int(patch.accent_color, "accent_color", 0, 0xffffff);
     this.users.set(id, u);
     if (u.bot) this.emit({ t: "USER_UPDATE", guild_id: null, only_app: id, d: wire.selfUser(u) });
     for (const g of this.guildsOf(id)) { this.emitMember(this.member(g.id, id)!); integrationChanged(this, g.id, id, "UPDATE"); moderateName(this, g.id, id); }
@@ -305,6 +316,10 @@ export class World {
     const old = this.guild(actor, id, P.MANAGE_GUILD), g: Guild = { ...old, settings: { ...this.settings(old) } }, set = g.settings as Fields;
     if (patch.name !== undefined) g.name = str(patch.name, "name", 2, 100);
     if (patch.icon !== undefined) g.icon = this.files.putImage("icons", id, patch.icon);
+    for (const [key, folder, feature] of [["banner", "banners", "BANNER"], ["splash", "splashes", "INVITE_SPLASH"], ["discovery_splash", "discovery-splashes", null]] as const) if (patch[key] !== undefined) {
+      if (feature && patch[key]) this.needPerk(old, feature);
+      g[key] = this.files.putImage(folder, id, patch[key]);
+    }
     if (patch.owner_id !== undefined) {
       if (actor !== SYSTEM && actor !== old.owner_id) throw missingPermissions();
       g.owner_id = this.requireMember(id, String(patch.owner_id)).user_id;
@@ -324,6 +339,8 @@ export class World {
     if (patch.features !== undefined) {
       const on = Array.isArray(patch.features) ? patch.features.filter((x: unknown) => MAY_SWITCH.includes(String(x))) as string[] : [], now = { ...this.settings(old), ...set };
       if (on.includes("COMMUNITY") && !(now.rules_channel_id && now.public_updates_channel_id)) throw invalidForm("rules_channel_id", "BASE_TYPE_REQUIRED", "A Community server needs a rules channel and an updates channel.");
+      // Only the owner can say who may prune.
+      if (actor !== SYSTEM && actor !== old.owner_id) { const had = !!old.community?.features?.includes("PRUNE_REQUIRES_ADMIN"), at = on.indexOf("PRUNE_REQUIRES_ADMIN"); if (had && at < 0) on.push("PRUNE_REQUIRES_ADMIN"); else if (!had && at >= 0) on.splice(at, 1); }
       g.community = { ...g.community, features: on };
     }
     this.guilds.set(id, g);
@@ -344,6 +361,21 @@ export class World {
   }
 
   // ---- Boosts ----
+  /** Some looks need boosts first. */
+  needPerk(g: Guild, feature: string): void { if (!wire.features(this, g).includes(feature)) throw new ApiError(403, 50101, "This server needs more boosts to perform this action"); }
+  /** The short tag that members can wear after their name. Null takes it away from all of them. */
+  setTag(guildId: ID, text: string | null): void {
+    const g = this.guild(SYSTEM, guildId), tag = text ? { text: str(text, "tag", 2, 4), badge: g.community?.tag?.badge ?? newIcon() } : null;
+    this.guilds.set(guildId, { ...g, community: { ...g.community, tag } });
+    this.emit({ t: "GUILD_UPDATE", guild_id: guildId, d: wire.guild(this, this.guilds.get(guildId)!) });
+    for (const u of [...this.users.values()]) if (u.tag?.identity_guild_id === guildId) this.wearTag(u.id, tag && guildId);
+  }
+  wearTag(userId: ID, guildId: ID | null): User {
+    const u = this.requireUser(userId), tag = guildId ? this.guild(SYSTEM, guildId).community?.tag : null;
+    if (guildId && (!tag || !this.member(guildId, userId))) throw invalidForm("guild_id", "NO_TAG", "This server has no tag, or the person is not in it.");
+    this.users.set(userId, { ...u, tag: tag ? { identity_guild_id: guildId!, identity_enabled: true, tag: tag.text, badge: tag.badge } : null });
+    return this.editUser(userId, {});
+  }
   boosts(id: ID): number { return this.membersOf(id).reduce((n, m) => n + (m.boosts ?? 0), 0); }
   /** Sets how many boosts a person gives to a server. 0 takes them away. */
   boost(guildId: ID, userId: ID, count: number): Member {
@@ -401,10 +433,17 @@ export class World {
     this.emit({ t: "GUILD_ROLE_UPDATE", guild_id: r.guild_id, d: { guild_id: r.guild_id, role: wire.role(moved) } });
   }
 
-  #roleFields(actor: Actor, guildId: ID, patch: Fields): Partial<Role> {
-    const out: Partial<Role> = {}, color = patch.colors?.primary_color ?? patch.color;
+  #roleFields(actor: Actor, guildId: ID, patch: Fields, id: ID): Partial<Role> {
+    const g = this.guilds.get(guildId)!, out: Partial<Role> = {}, color = patch.colors?.primary_color ?? patch.color;
     if (patch.name !== undefined) out.name = patch.name ? str(patch.name, "name", 1, 100) : "new role";
     if (color != null) out.color = int(color, "color", 0, 0xffffff);
+    if (patch.colors) for (const key of ["secondary_color", "tertiary_color"] as const) if (patch.colors[key] !== undefined) {
+      if (patch.colors[key] !== null) this.needPerk(g, "ENHANCED_ROLE_COLORS");
+      out[key] = patch.colors[key] === null ? null : int(patch.colors[key], `colors.${key}`, 0, 0xffffff);
+    }
+    // A role has a picture or an emoji, not both.
+    if (patch.icon !== undefined) { if (patch.icon) this.needPerk(g, "ROLE_ICONS"); out.icon = this.files.putImage("role-icons", id, patch.icon); if (out.icon) out.unicode_emoji = null; }
+    if (patch.unicode_emoji !== undefined) { if (patch.unicode_emoji) this.needPerk(g, "ROLE_ICONS"); out.unicode_emoji = patch.unicode_emoji ? str(patch.unicode_emoji, "unicode_emoji", 1, 32) : null; if (out.unicode_emoji) out.icon = null; }
     if (patch.hoist != null) out.hoist = patch.hoist === true;
     if (patch.mentionable != null) out.mentionable = patch.mentionable === true;
     if (patch.permissions != null) {
@@ -418,8 +457,8 @@ export class World {
   addRole(actor: Actor, guildId: ID, body: Fields): Role {
     this.guild(actor, guildId, P.MANAGE_ROLES);
     if (this.rolesOf(guildId).length >= 251) throw new ApiError(400, 30005, "Maximum number of guild roles reached (250)");
-    const fields = this.#roleFields(actor, guildId, { permissions: (DEFAULT_EVERYONE & this.permissions(actor, guildId)).toString(), ...body });
-    const r = this.createRole(guildId, fields.name ?? "new role", fields);
+    const id = newId(), fields = this.#roleFields(actor, guildId, { permissions: (DEFAULT_EVERYONE & this.permissions(actor, guildId)).toString(), ...body }, id);
+    const r = this.createRole(guildId, fields.name ?? "new role", { ...fields, id });
     this.writeAudit(guildId, actor, 30, r.id, { changes: diff({}, r, ["name", "color", "hoist", "mentionable", "permissions"]) });
     return r;
   }
@@ -428,7 +467,7 @@ export class World {
     this.guild(actor, guildId, P.MANAGE_ROLES);
     const old = this.role(guildId, id);
     this.requireAboveRole(actor, old);
-    const r = { ...old, ...this.#roleFields(actor, guildId, id === guildId ? { permissions: patch.permissions } : patch) };
+    const r = { ...old, ...this.#roleFields(actor, guildId, id === guildId ? { permissions: patch.permissions } : patch, id) };
     this.roles.set(id, r);
     this.emit({ t: "GUILD_ROLE_UPDATE", guild_id: guildId, d: { guild_id: guildId, role: wire.role(r) } });
     this.writeAudit(guildId, actor, 31, id, { changes: diff(old, r, ["name", "color", "hoist", "mentionable", "permissions"]) });
@@ -454,7 +493,9 @@ export class World {
       order.splice(order.findIndex((x) => x.id === r.id), 1);
       order.splice(Math.min(position - 1, order.length), 0, r);
     }
-    order.forEach((r, i) => { if (r.position !== i + 1) this.#moveRole(this.roles.get(r.id)!, i + 1); });
+    let moved = 0;
+    order.forEach((r, i) => { if (r.position !== i + 1) { moved++; this.#moveRole(this.roles.get(r.id)!, i + 1); } });
+    if (moved) this.writeAudit(guildId, actor, 33, null, { options: { count: String(moves.length) } });
     return this.rolesOf(guildId);
   }
 
@@ -499,7 +540,10 @@ export class World {
     if (patch.rate_limit_per_user != null) out.rate_limit_per_user = int(patch.rate_limit_per_user, "rate_limit_per_user", 0, 21600);
     if (patch.bitrate != null) out.bitrate = int(patch.bitrate, "bitrate", 8000, 384000);
     if (patch.user_limit != null) out.user_limit = int(patch.user_limit, "user_limit", 0, 99);
-    if (patch.flags != null) out.flags = int(patch.flags, "flags", 0, 2 ** 31) & (16 | 32768);
+    if (patch.flags != null) out.flags = int(patch.flags, "flags", 0, 2 ** 31) & (16 | 32768 | (type === 4 || type === 13 ? 0 : SPOILER));
+    if ((out.flags ?? channel?.flags ?? 0) & SPOILER && (out.nsfw ?? channel?.nsfw)) throw invalidForm("flags", "CHANNEL_SPOILER_AND_NSFW", "A channel cannot be a spoiler channel and age-restricted at the same time.");
+    if (patch.rtc_region !== undefined) out.rtc_region = patch.rtc_region ? str(patch.rtc_region, "rtc_region", 1, 50) : null;
+    if (patch.video_quality_mode != null) out.video_quality_mode = int(patch.video_quality_mode, "video_quality_mode", 1, 2);
     if (patch.default_auto_archive_duration != null) { if (!THREADS.durations.includes(patch.default_auto_archive_duration)) throw invalidForm("default_auto_archive_duration", "BASE_TYPE_CHOICES", "Value must be one of (60, 1440, 4320, 10080)."); out.default_auto_archive_duration = patch.default_auto_archive_duration; }
     if (patch.default_thread_rate_limit_per_user != null) out.default_thread_rate_limit_per_user = int(patch.default_thread_rate_limit_per_user, "default_thread_rate_limit_per_user", 0, 21600);
     if (FORUMS.includes(type)) {
@@ -576,7 +620,9 @@ export class World {
       if (c.guild_id !== guildId) throw unknown("Channel", 10003);
       return { ...c, ...this.channelFields(actor, guildId, c.type, { position: x.position, parent_id: x.parent_id, lock_permissions: x.lock_permissions }) };
     });
+    const moved = next.filter((c) => c.position !== this.channels.get(c.id)!.position).length;
     for (const c of next) this.saveChannel(c);
+    if (moved) this.writeAudit(guildId, actor, 16, null, { options: { count: String(moved) } });
   }
 
   deleteChannel(actor: Actor, id: ID): Channel {
@@ -640,9 +686,9 @@ export class World {
   /** `quiet` sends no events and writes no system message. */
   join(guildId: ID, userId: ID, quiet = false): Member { return this.atomic(() => this.#join(guildId, userId, quiet)); }
   /** A link adds a bot. Its own role gets the permissions of the link, also when the bot is already here. */
-  addBot(guildId: ID, botId: ID, permissions: bigint): void {
+  addBot(guildId: ID, botId: ID, permissions: bigint, by?: ID): void {
     const role = this.member(guildId, botId) && this.rolesOf(guildId).find((r) => r.bot_id === botId);
-    if (!role) { this.#join(guildId, botId, false, permissions); return; }
+    if (!role) { this.#join(guildId, botId, false, permissions, by); return; }
     const next = { ...role, permissions: (permissions & ALL).toString() };
     this.roles.set(role.id, next);
     this.emit({ t: "GUILD_ROLE_UPDATE", guild_id: guildId, d: { guild_id: guildId, role: wire.role(next) } });
@@ -667,7 +713,7 @@ export class World {
     this.emit({ t: "SANDCORD_REFRESH", guild_id: guildId, only_app: "", d: {} });
   }
 
-  #join(guildId: ID, userId: ID, quiet: boolean, permissions = ALL & ~P.ADMINISTRATOR): Member {
+  #join(guildId: ID, userId: ID, quiet: boolean, permissions = ALL & ~P.ADMINISTRATOR, by?: ID): Member {
     const g = this.guild(SYSTEM, guildId), u = this.requireUser(userId);
     if (this.member(guildId, userId)) throw invalidForm("user_id", "ALREADY_MEMBER", "This user is already in the server.");
     if (this.bans.has(`${guildId}:${userId}`)) throw new ApiError(403, 40007, "The user is banned from this guild.");
@@ -682,9 +728,9 @@ export class World {
     if (quiet) return m;
     if (u.bot) this.emit({ t: "GUILD_CREATE", guild_id: guildId, only_app: userId, d: { id: guildId } });
     this.emit({ t: "GUILD_MEMBER_ADD", guild_id: guildId, d: { ...wire.member(this, m), guild_id: guildId } });
-    if (u.bot) this.writeAudit(guildId, SYSTEM, 28, userId);
+    if (u.bot) this.writeAudit(guildId, by ?? SYSTEM, 28, userId);
     const c = g.system_channel_id && this.channels.get(g.system_channel_id);
-    if (c && !(this.settings(g).system_channel_flags & 1)) this.post(c, userId, { type: 7 });
+    if (c && !(this.settings(g).system_channel_flags & 1)) this.post(c, userId, { type: 7, ...(u.bot ? { actor_id: by ?? g.owner_id } : {}) });
     integrationChanged(this, guildId, userId, "CREATE");
     moderateName(this, guildId, userId);
     syncLinks(this, userId);
@@ -698,6 +744,7 @@ export class World {
     if (v) this.#endVoice(v);
     for (const t of this.threadsOf(guildId)) removeMember(this, t, userId);
     this.members.delete(`${guildId}:${userId}`);
+    if (u.tag?.identity_guild_id === guildId) this.wearTag(userId, null);
     if (u.bot) {
       this.emit({ t: "GUILD_DELETE", guild_id: guildId, only_app: userId, d: { id: guildId } });
       for (const id of m.roles) if (this.roles.get(id)?.bot_id === userId) this.#dropRole(this.roles.get(id)!);
@@ -757,7 +804,7 @@ export class World {
 
   /** Finds members with no role who joined and last wrote more than `days` ago. Removes them if `run` is true. */
   prune(actor: Actor, guildId: ID, days: number, includeRoles: ID[], run: boolean): number {
-    this.guild(actor, guildId, P.KICK_MEMBERS | P.MANAGE_GUILD);
+    this.guild(actor, guildId, this.guild(actor, guildId).community?.features?.includes("PRUNE_REQUIRES_ADMIN") ? P.ADMINISTRATOR : P.KICK_MEMBERS | P.MANAGE_GUILD);
     const limit = Date.now() - int(days, "days", 1, 30) * 86400_000, active = new Set<ID>();
     for (const m of this.messages.values()) if (m.type !== 7 && Date.parse(m.timestamp) > limit && this.channels.get(m.channel_id)?.guild_id === guildId) active.add(m.author_id);
     const out = this.membersOf(guildId).filter((m) => m.roles.every((r) => includeRoles.includes(r)) && Date.parse(m.joined_at) < limit
@@ -779,6 +826,11 @@ export class World {
   editMember(actor: Actor, guildId: ID, userId: ID, patch: Fields): Member {
     this.guild(actor, guildId);
     const old = this.requireMember(guildId, userId), m = { ...old }, self = actor === userId;
+    // Only the person can change this look. Our own page acts for all people.
+    if (self) {
+      for (const key of ["avatar", "banner"] as const) if (patch[key] !== undefined) m[key] = this.files.putImage(`member-${key}s`, `${guildId}-${userId}`, patch[key]);
+      if (patch.bio !== undefined) m.bio = patch.bio ? str(patch.bio, "bio", 0, 190) : null;
+    }
 
     if (patch.nick !== undefined) {
       if (patch.nick !== null && (typeof patch.nick !== "string" || patch.nick.length > 32))
@@ -811,7 +863,7 @@ export class World {
     }
     const voice = this.#checkVoiceEdit(actor, guildId, userId, patch);
     voice?.();
-    if (diff(old, m, ["nick", "roles", "timeout_until"]).length) {
+    if (diff(old, m, ["nick", "roles", "timeout_until", "avatar", "banner", "bio"]).length) {
       this.members.set(`${guildId}:${userId}`, m);
       this.emitMember(m);
       this.writeAudit(guildId, actor, 24, userId, { changes: diff({ nick: old.nick, communication_disabled_until: old.timeout_until }, { nick: m.nick, communication_disabled_until: m.timeout_until }, ["nick", "communication_disabled_until"]) });
@@ -903,10 +955,11 @@ export class World {
     return wire.voiceState(this, v, v.channel_id);
   }
   setVoiceStatus(actor: Actor, channelId: ID, status: unknown): void {
-    const c = this.guildChannel(actor, channelId, P.MANAGE_CHANNELS);
+    const inside = !!actor && this.voice.get(`${this.channels.get(channelId)?.guild_id}:${actor}`)?.channel_id === channelId, c = this.guildChannel(actor, channelId, P.SET_VOICE_CHANNEL_STATUS | (inside ? 0n : P.MANAGE_CHANNELS));
     if (c.type !== 2) throw new ApiError(400, 50024, "Cannot execute action on this channel type");
     this.channels.set(c.id, { ...c, status: status ? str(status, "status", 0, 500) : null });
     this.emit({ t: "VOICE_CHANNEL_STATUS_UPDATE", guild_id: c.guild_id, channel_id: c.id, d: { id: c.id, guild_id: c.guild_id, status: status || null } });
+    this.writeAudit(c.guild_id, actor, status ? 192 : 193, c.id, status ? { options: { status: String(status) } } : {});
   }
 
   // ---- Messages ----
@@ -943,6 +996,7 @@ export class World {
       const type = (u.type && u.type !== "application/octet-stream" ? u.type : Bun.file(filename).type).split(";")[0]!;
       const a: Attachment = {
         id: newId(), filename, size: u.bytes.length, content_type: type, ...imageSize(u.bytes),
+        flags: about.is_spoiler === true || about.is_spoiler == null && filename.startsWith("SPOILER_") ? 8 : 0,
         ...(about.description ? { description: String(about.description).slice(0, 1024) } : {}),
         ...(about.waveform ? { waveform: String(about.waveform), duration_secs: Number(about.duration_secs) || 0 } : {}),
       };
@@ -1066,10 +1120,13 @@ export class World {
     const flags = (body.flags != null ? (Number(body.flags) || 0) & (4 | V2) : old.flags & ~128) | (old.flags & (1 | 2 | 64 | V2));
     const parts = this.#checkBody({ content: old.content, embeds: old.embeds, components: old.components, ...body, flags });
     const listed = Array.isArray(body.attachments) ? body.attachments.map((a: Fields) => String(a?.id)) : null;
-    const kept = (old.attachments ?? []).filter((a) => !listed || listed.includes(a.id));
+    const kept = (old.attachments ?? []).filter((a) => !listed || listed.includes(a.id)).map((a) => {
+      const x = Array.isArray(body.attachments) ? body.attachments.find((y: Fields) => String(y?.id) === a.id) as Fields | undefined : undefined;
+      return { ...a, ...(x?.description !== undefined ? { description: x.description ? String(x.description).slice(0, 1024) : undefined } : {}), ...(typeof x?.is_spoiler === "boolean" ? { flags: (a.flags ?? 0) & ~8 | (x.is_spoiler ? 8 : 0) } : {}) };
+    });
     if (!parts.content.trim() && !parts.embeds.length && !parts.components.length && !kept.length && !uploads.length && !old.poll && !old.sticker_ids) throw new ApiError(400, 50006, "Cannot send an empty message");
     const added = this.storeUploads(channelId, uploads, Array.isArray(body.attachments) ? body.attachments.filter((a: Fields) => !kept.some((k) => k.id === String(a?.id))) : null);
-    for (const a of old.attachments ?? []) if (!kept.includes(a)) this.files.delete(`attachments/${channelId}/${a.id}`);
+    for (const a of old.attachments ?? []) if (!kept.some((k) => k.id === a.id)) this.files.delete(`attachments/${channelId}/${a.id}`);
     const mayPingAll = !!old.webhook_author || !!(this.permissions(old.author_id, c.guild_id, c) & P.MENTION_EVERYONE);
     const mentions = this.mentions(parts.content, body, c.guild_id, mayPingAll);
     // An edit does not undo the ping of the person who got the reply.

@@ -91,6 +91,8 @@ class Session {
   conn: Connection | null = null;
   expires: ReturnType<typeof setTimeout> | null = null;
   presence: { status?: unknown; activities?: unknown } = {};
+  /** The channels of each server that this bot can see. */
+  seen = new Map<ID, Set<ID>>();
   #sent: { s: number; payload: unknown }[] = [];
   constructor(public app: App, public intents: number, public shard: [number, number]) {}
   dispatch(t: string, d: unknown): void {
@@ -112,7 +114,7 @@ export class Gateway {
   /** A bot joined a voice channel. The voice server sets it. */
   onVoice: (appId: ID, guildId: ID) => void = () => {};
   constructor(private world: World, private log: Log, private limits: Limits) {
-    world.onEvent((e) => { for (const s of this.#sessions.values()) this.#route(s, e); });
+    world.onEvent((e) => { for (const s of this.#sessions.values()) { this.#route(s, e); this.#reveal(s, e); } });
   }
 
   /** Bots that are online now. */
@@ -150,6 +152,14 @@ export class Gateway {
 
   #onShard(s: Session, guildId: ID | null) { return guildId === null ? s.shard[0] === 0 : Number((BigInt(guildId) >> 22n) % BigInt(s.shard[1])) === s.shard[0]; }
 
+  /** Sends the channels that this bot can see since this event, and could not see before. */
+  #reveal(s: Session, e: WorldEvent): void {
+    const g = e.guild_id, bot = s.app.id;
+    if (!g || !/^(GUILD_(CREATE|UPDATE)|GUILD_ROLE_(UPDATE|DELETE)|GUILD_MEMBER_UPDATE|CHANNEL_(CREATE|UPDATE|DELETE))$/.test(e.t) || e.t === "GUILD_MEMBER_UPDATE" && e.d.user.id !== bot || !this.world.member(g, bot)) return;
+    const old = s.seen.get(g), now = new Set(this.world.channelsOf(g).filter((c) => wire.canSee(this.world, c, bot)).map((c) => c.id));
+    s.seen.set(g, now);
+    if (old && e.t !== "GUILD_CREATE") for (const id of now) if (!old.has(id) && id !== e.channel_id) this.#route(s, { t: "CHANNEL_UPDATE", guild_id: g, channel_id: id, only_app: bot, d: wire.channel(this.world, this.world.channels.get(id)!) });
+  }
   #route(s: Session, e: WorldEvent): void {
     const { app, intents } = s;
     if (e.only_user) return;
@@ -162,12 +172,13 @@ export class Gateway {
     if (aboutSelf && (e.t === "GUILD_MEMBER_ADD" || e.t === "GUILD_MEMBER_REMOVE")) return; // GUILD_CREATE and GUILD_DELETE cover it.
     const need = intentFor(e.t, e.guild_id === null);
     if (need && !(intents & need) && !(aboutSelf && e.t === "GUILD_MEMBER_UPDATE")) return skip(`missing intent ${intentName(need)}`);
-    if (c && !(this.world.permissions(app.id, e.guild_id, c) & P.VIEW_CHANNEL)) return skip("bot cannot see this channel");
+    const news = !!c?.guild_id && !c.thread && /^CHANNEL_(CREATE|UPDATE|DELETE)$/.test(e.t);
+    if (c && !news && !(this.world.permissions(app.id, e.guild_id, c) & P.VIEW_CHANNEL)) return skip("bot cannot see this channel");
     if (e.t === "GUILD_AUDIT_LOG_ENTRY_CREATE" && !(this.world.permissions(app.id, e.guild_id) & P.VIEW_AUDIT_LOG)) return skip("bot cannot see the audit log");
     if (e.t.startsWith("AUTO_MODERATION_") && !(this.world.permissions(app.id, e.guild_id) & P.MANAGE_GUILD)) return skip("bot does not have the permission MANAGE_GUILD");
     if (e.t.startsWith("INVITE_") && !(this.world.permissions(app.id, e.guild_id, c) & P.MANAGE_CHANNELS)) return skip("bot does not have the permission MANAGE_CHANNELS");
     if (e.t === "VOICE_CHANNEL_EFFECT_SEND" && this.world.voice.get(`${e.guild_id}:${app.id}`)?.channel_id !== e.channel_id) return skip("bot is not in this voice channel");
-    let d = e.d;
+    let d = news && !wire.canSee(this.world, c!, app.id) ? wire.channelFor(this.world, c!, app.id) : e.d;
     if (e.t === "GUILD_CREATE") {
       const g = this.world.guilds.get(e.guild_id!);
       if (!g) return;
@@ -267,7 +278,7 @@ export class Gateway {
       private_channels: [], relationships: [], presences: [], _trace: [],
     });
     this.log.add({ kind: "gateway", app_id: id, text: "connected" });
-    for (const g of guilds) this.#route(s, { t: "GUILD_CREATE", guild_id: g.id, only_app: id, d: { id: g.id } });
+    for (const g of guilds) { const e: WorldEvent = { t: "GUILD_CREATE", guild_id: g.id, only_app: id, d: { id: g.id } }; this.#route(s, e); this.#reveal(s, e); }
   }
 
   #resume(conn: Connection, d: any): void {

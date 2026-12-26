@@ -1,5 +1,5 @@
 import { useEffect, useReducer, useState } from "react";
-import { channelOf, get, isForum, isMuted, isText, type Message, type Server, set, toast, useStore, type View } from "./store.ts";
+import { channelOf, get, isForum, isMuted, isText, notifyOf, type Message, type Server, set, toast, useStore, type View } from "./store.ts";
 
 async function call(url: string, init: RequestInit = {}): Promise<any> {
   const r = await fetch(url, init), text = await r.text();
@@ -169,11 +169,11 @@ export function connectLive(): void {
       // A direct message between two other people is not for us.
       const visible = e.guild_id === null ? e.d.author.id !== s.me && e.recipient_ids?.includes(s.me) : s.view?.guilds.some((g) => g.channels.some((c) => c.id === e.channel_id) || g.threads.some((c) => c.id === e.channel_id && c.member));
       if (!here && visible && e.d.author.id !== s.me) {
-        const mine = s.view?.guilds.find((g) => g.id === e.guild_id)?.members.find((m) => m.user.id === s.me)?.roles ?? [];
-        const ping = e.guild_id === null || e.d.mention_everyone || e.d.mentions.some((u: any) => u.id === s.me) || e.d.mention_roles.some((r: string) => mine.includes(r));
+        const home = s.view?.guilds.find((g) => g.id === e.guild_id), wants = home && notifyOf(s, home), mine = home?.members.find((m) => m.user.id === s.me)?.roles ?? [];
+        const ping = e.guild_id === null || e.d.mention_everyone && !wants?.everyone || e.d.mentions.some((u: any) => u.id === s.me) || !wants?.roles && e.d.mention_roles.some((r: string) => mine.includes(r));
         // A muted channel stays quiet, but not when somebody mentions you.
         const at = s.view?.guilds.flatMap((g) => [...g.channels, ...g.threads]).find((c) => c.id === e.channel_id);
-        if (ping || !at || !isMuted(s, at)) set({ unread: { ...s.unread, [e.channel_id]: (s.unread[e.channel_id] ?? 0) + (ping ? 1 : 0) } });
+        if (ping || !at || !isMuted(s, at)) set({ unread: { ...s.unread, [e.channel_id]: (s.unread[e.channel_id] ?? 0) + (ping && wants?.level !== "none" ? 1 : 0) } });
       }
     } else if (e.t === "MESSAGE_UPDATE") { if (here) void reload(e.d.id); }
     else if (e.t.startsWith("MESSAGE_REACTION") || e.t.startsWith("MESSAGE_POLL")) { if (here) void reload(e.d.message_id); }

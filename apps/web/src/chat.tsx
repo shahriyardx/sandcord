@@ -1,9 +1,10 @@
-import { AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Sparkle, Trash2, UserPlus, Users, Volume2, X, BellOff, Clock, Grid, Link2, Poll as PollIcon, Sticker as StickerIcon, Upload } from "./icons.tsx";
+import { AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Info, Sparkle, Speaker, Trash2, UserPlus, Users, Volume2, X, BellOff, Clock, Grid, Link2, Poll as PollIcon, Sticker as StickerIcon, Upload } from "./icons.tsx";
 import { type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, jumpTo, linkTo, loadOlder, openChannel } from "./api.ts";
 import { EMOJI, PARTS, recent, used } from "./emoji.ts";
 import { allEmoji, emojiKey, EmojiImg, forward, Forwarded, INVITE, InviteCard, newPoll, Poll, showPeople, StickerImg, withOwnEmoji } from "./extras.tsx";
+import { Gate, inGuild, interactionInfo, paint, RoleIcon, showNotify } from "./look.tsx";
 import { RulesGate } from "./safety.tsx";
 import { appItems, CommandBar, Components, dismiss, type Slash, slashes } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
@@ -43,7 +44,7 @@ export function Chat() {
         <span className="space" />
         {parent && <button className="icon" aria-label="Thread options" title="Thread options" onClick={(e) => openMenu(e, threadMenu(guild!, channel))}><MoreHorizontal size={22} /></button>}
         {(channel.type === 0 || channel.type === 5) && <button className="icon" aria-label="Threads" title="Threads" onClick={(e) => showThreads(channel.id, e.currentTarget.getBoundingClientRect())}><MessagesSquare size={22} /></button>}
-        {guild && <button className="icon" aria-label="Notifications" title="Notification Settings" onClick={(e) => openMenu(e, [muteItem(channel.id, isThread(channel) ? "Thread" : "Channel"), readItem([channel.id])])}>{isMuted(s, channel) ? <BellOff size={22} /> : <Bell size={22} />}</button>}
+        {guild && <button className="icon" aria-label="Notifications" title="Notification Settings" onClick={(e) => openMenu(e, [muteItem(channel.id, isThread(channel) ? "Thread" : "Channel"), readItem([channel.id]), "-", { label: "Server Notification Settings", onClick: () => showNotify(guild) }])}>{isMuted(s, channel) ? <BellOff size={22} /> : <Bell size={22} />}</button>}
         {!forum && <button className="icon" aria-label="Pinned messages" title="Pinned messages" onClick={async () => setPanel(panel?.pins ? null : { title: "Pinned Messages", pins: true, list: (await as("GET", `/channels/${channel.id}/messages/pins`)).items.map((x: any) => x.message) })}><Pin size={22} /></button>}
         {guild && <button className={s.showMembers ? "icon on" : "icon"} aria-label="Member list" aria-pressed={s.showMembers} title="Member list" onClick={() => set({ showMembers: !s.showMembers })}><Users size={22} /></button>}
         {guild && <form className="search" role="search" onSubmit={(e) => { e.preventDefault(); void find().catch(() => {}); }}><input aria-label="Search messages" placeholder={`Search ${guild.name}`} title="Also: from:name  in:channel  has:link  mentions:name  pinned:true  before:2026-01-31  after:2026-01-31" value={q} onChange={(e) => setQ(e.target.value)} /><button className="icon" aria-label="Search"><Search size={16} /></button></form>}
@@ -57,8 +58,8 @@ export function Chat() {
         )}
       </header>
       <div className="body"><div className="talk">{forum && guild ? <Forum key={channel.id} channel={channel} guild={guild} /> : <>
-        <Messages key={channel.id} channel={channel} guild={guild} />
-        <Composer key={`c${channel.id}${s.me}`} channel={channel} guild={guild} /></>}</div>{guild && <MemberList guild={guild} />}</div>
+        <Gate key={`g${channel.id}`} channel={parent ?? channel}><Messages key={channel.id} channel={channel} guild={guild} />
+        <Composer key={`c${channel.id}${s.me}`} channel={channel} guild={guild} /></Gate></>}</div>{guild && <MemberList guild={guild} />}</div>
     </main>
   );
 }
@@ -124,7 +125,9 @@ function Row({ m: loaded, first, guild, channel, still = false }: { m: Message; 
     ...(mine && m.poll && !m.poll.results.is_finalized ? [{ label: "End Poll Now", icon: <BarChart3 size={18} />, onClick: () => as("POST", `/channels/${channel.id}/polls/${m.id}/expire`, undefined, { self: true }) }] : []),
     ...(mine && !system && !m.message_snapshots && !m.poll ? [{ label: "Edit Message", icon: <Pencil size={18} />, onClick: () => set({ editing: m.id }) }] : []),
     ...(may(P.PIN_MESSAGES) || may(P.MANAGE_MESSAGES) ? [{ label: m.pinned ? "Unpin Message" : "Pin Message", icon: <Pin size={18} />, onClick: () => as(m.pinned ? "DELETE" : "PUT", `/channels/${channel.id}/messages/pins/${m.id}`) }] : []),
-    { label: "Copy Text", icon: <Copy size={18} />, onClick: () => copy(m.content) }, { label: "Copy Message Link", icon: <Link2 size={18} />, onClick: () => copy(location.origin + linkTo(channel.id, m.id)) }, "-", ...appItems(3, m.id),
+    { label: "Copy Text", icon: <Copy size={18} />, onClick: () => copy(m.content) }, { label: "Copy Message Link", icon: <Link2 size={18} />, onClick: () => copy(location.origin + linkTo(channel.id, m.id)) },
+    { label: "Mark Unread", icon: <Eye size={18} />, onClick: () => { set({ unread: { ...get().unread, [channel.id]: 0 } }); } }, ...(m.content ? [{ label: "Speak Message", icon: <Speaker size={18} />, onClick: () => { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(m.content)); } }] : []),
+    ...(m.interaction_metadata ? [{ label: "View Interaction Info", icon: <Info size={18} />, onClick: () => interactionInfo(m) }] : []), "-", ...appItems(3, m.id),
     ...(guild && m.reactions.length && may(P.MANAGE_MESSAGES) ? [{ label: "Remove All Reactions", icon: <Smile size={18} />, danger: true, onClick: () => as("DELETE", `${path}/reactions`) }] : []),
     ...(canDelete ? [{ label: "Delete Message", icon: <Trash2 size={18} />, danger: true, onClick: remove }] : []), "-",
     { label: "Copy Message ID", icon: <IdCard size={18} />, onClick: () => copy(m.id) },
@@ -140,9 +143,10 @@ function Row({ m: loaded, first, guild, channel, still = false }: { m: Message; 
   if (system) return (
     <article className="message system" onContextMenu={menu}>
       {m.type === 7 ? <UserPlus size={18} color="#23a55a" /> : m.type === 18 ? <MessagesSquare size={18} /> : m.type >= 8 && m.type <= 11 ? <Sparkle size={18} color="#f47fff" /> : [27, 28, 29, 31].includes(m.type) ? <Radio size={18} color="#23a55a" /> : m.type === 6 ? <Pin size={18} /> : <Bell size={18} />}
-      <p>{m.type === 7 ? (() => { const [a, b] = JOINED[Number(BigInt(m.id) >> 22n) % JOINED.length]!.split("%s"); return <>{a}<button className="name" {...person}>{nameOf(m.author, guild)}</button>{b}</>; })()
+      <p>{m.type === 7 ? (() => { const [a, b] = JOINED[Number(BigInt(m.id) >> 22n) % JOINED.length]!.split("%s"); return <>{a}<button className="name" {...person}>{nameOf(m.author, guild)}</button>{b}{m.actor && <small> Added by {nameOf(m.actor, guild)}.</small>}</>; })()
         : m.type === 6 ? <>{who} pinned a message to this channel.</> : m.type === 18 ? <>{who} started a thread: {guild?.threads.some((t) => t.id === m.message_reference?.channel_id) ? place(m.message_reference?.channel_id) : <b>{m.content}</b>}</>
         : m.type >= 8 && m.type <= 11 ? <>{who} just boosted the server{m.content && <> <b>{m.content}</b> times</>}!{m.type > 8 && <> {guild?.name} has achieved <b>Level {m.type - 8}!</b></>}</>
+        : m.type === 36 ? <>{who} paused invites or direct messages until <b>{time(Date.parse(m.content), "f")}</b>.</> : m.type === 37 ? <>{who} ended the pause of invites and direct messages.</>
         : m.type === 12 ? <>{who} added <b>{m.content}</b> to this channel. Its news will show here.</>
         : m.type === 27 ? <>{who} started the stage <b>{m.content}</b>.</> : m.type === 28 ? <>{who} ended the stage <b>{m.content}</b>.</> : m.type === 29 ? <>{who} is now a speaker.</> : m.type === 31 ? <>{who} changed the stage topic: <b>{m.content}</b></> : m.content} <time>{when(m.timestamp)}</time></p>
       <Reactions m={m} react={react} />
@@ -151,12 +155,12 @@ function Row({ m: loaded, first, guild, channel, still = false }: { m: Message; 
   return (
     <article className={`message${top ? " first" : ""}${secret ? " secret" : ""}${pinged ? " pinged" : ""}${s.reply?.id === m.id ? " replying" : ""}`} onContextMenu={menu}>
       {m.type === 19 && <div className={m.referenced_message && !still ? "reply go" : "reply"} onClick={() => { if (m.referenced_message && !still) void jumpTo(channel.id, m.referenced_message.id); }}>{m.referenced_message
-        ? <><Avatar user={m.referenced_message.author} size={16} /><b style={{ color: colorOf(m.referenced_message.author.id, guild) }}>{nameOf(m.referenced_message.author, guild)}</b><span>{m.referenced_message.content ? <Markdown text={m.referenced_message.content.split("\n")[0]!.replace(/^[#>-]+ /, "")} small /> : <em>Open the message to see it</em>}</span></>
+        ? <><Avatar user={m.referenced_message.author} size={16} /><b style={paint(m.referenced_message.author.id, guild)}>{nameOf(m.referenced_message.author, guild)}</b><span>{m.referenced_message.content ? <Markdown text={m.referenced_message.content.split("\n")[0]!.replace(/^[#>-]+ /, "")} small /> : <em>Open the message to see it</em>}</span></>
         : <><CornerUpLeft size={12} /><em>The first message was deleted</em></>}</div>}
-      {(m.type === 20 || m.type === 23) && m.interaction_metadata && <div className="reply"><Avatar user={m.interaction_metadata.user} size={16} /><b style={{ color: colorOf(m.interaction_metadata.user.id, guild) }}>{nameOf(m.interaction_metadata.user, guild)}</b><span>used <span className="mention">{m.type === 20 ? "/" : ""}{m.interaction_metadata.name}</span></span></div>}
+      {(m.type === 20 || m.type === 23) && m.interaction_metadata && <div className="reply"><Avatar user={m.interaction_metadata.user} size={16} /><b style={paint(m.interaction_metadata.user.id, guild)}>{nameOf(m.interaction_metadata.user, guild)}</b><span>used <span className="mention">{m.type === 20 ? "/" : ""}{m.interaction_metadata.name}</span></span></div>}
       {top
-        ? <><button className="face" aria-label={`Profile of ${m.author.username}`} {...person}><Avatar user={m.author} size={40} /></button>
-          <h3><button className="name" style={{ color: colorOf(m.author.id, guild) }} {...person}>{nameOf(m.author, guild)}</button><Tag user={m.author} /><time title={time(Date.parse(m.timestamp), "F")}>{when(m.timestamp)}</time></h3></>
+        ? <><button className="face" aria-label={`Profile of ${m.author.username}`} {...person}><Avatar user={inGuild(m.author, guild)} size={40} /></button>
+          <h3><button className="name" style={paint(m.author.id, guild)} {...person}>{nameOf(m.author, guild)}</button><RoleIcon id={m.author.id} g={guild} /><Tag user={m.author} /><time title={time(Date.parse(m.timestamp), "F")}>{when(m.timestamp)}</time></h3></>
         : <time className="clock">{time(Date.parse(m.timestamp), "t")}</time>}
       {s.editing === m.id && !still ? <Editor m={m} path={path} /> : m.content && <div className="content"><Markdown text={m.content} />{m.edited_timestamp && <small className="edited" title={time(Date.parse(m.edited_timestamp), "F")}> (edited)</small>}</div>}
       {m.message_snapshots?.map(({ message: x }: any, i: number) => <Forwarded key={i}>{x.content && <div className="content"><Markdown text={x.content} /></div>}{x.attachments.map((a: any) => <Attachment key={a.id} a={a} />)}{x.embeds.map((e: any, n: number) => <Embed key={n} e={e} />)}{x.sticker_items?.map((t: any) => <StickerImg key={t.id} s={t} />)}
@@ -211,7 +215,7 @@ function Editor({ m, path }: { m: Message; path: string }) {
 
 const size = (n: number) => (n < 1024 ? `${n} bytes` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(2)} MB`);
 function Attachment({ a }: { a: any }) {
-  const url = mediaUrl(a.url), [open, setOpen] = useState(!a.filename.startsWith("SPOILER_"));
+  const url = mediaUrl(a.url), [open, setOpen] = useState(!((a.flags ?? 0) & 8));
   if (/^image\//.test(a.content_type)) return <a className={open ? "image" : "image hidden"} href={url} target="_blank" rel="noreferrer" onClick={(e) => { if (!open) { e.preventDefault(); setOpen(true); } }}><img src={url} alt={a.description ?? a.filename} width={a.width} height={a.height} /></a>;
   if (/^video\//.test(a.content_type)) return <video className="image" src={url} controls />;
   return (

@@ -8,6 +8,8 @@ addFormats(ajv);
 for (const f of ["int32", "int64", "snowflake", "double", "nonce", "uri"]) ajv.addFormat(f, true);
 // The file lacks type 1 (a forward), but the documentation has it.
 (spec as any).components.schemas.MessageReferenceType.oneOf.push({ const: 1 });
+// The same for these features.
+for (const name of ["ENHANCED_ROLE_COLORS", "GUILD_TAGS"]) (spec as any).components.schemas.GuildFeatures.oneOf.push({ const: name });
 ajv.addSchema({ $id: "discord", ...(spec as object) });
 
 export const routes = Object.entries(spec.paths as Record<string, Record<string, any>>).flatMap(([path, methods]) =>

@@ -34,7 +34,28 @@ export class Interactions {
   /** Discord gives a bot 3 seconds for its first answer. */
   wait = 3000;
   #byToken = new Map<string, Interaction>();
-  constructor(private world: World, private gateway: Gateway, private log: Log) {}
+  constructor(private world: World, private gateway: Gateway, private log: Log) {
+    world.onEvent((e) => { if (e.t.startsWith("ENTITLEMENT_") && e.only_app) this.webhookEvent(e.only_app, e.t, e.d); });
+    world.tellApp = (app, type, data) => this.webhookEvent(app, type, data);
+  }
+
+  /** Sends an event to the web address of the app, if the app wants this type. */
+  // ponytail: one try only. Discord tries again for up to 10 minutes.
+  webhookEvent(appId: ID, type: string, data: unknown): void {
+    const app = this.world.apps.get(appId);
+    if (!app?.event_webhooks_url || app.event_webhooks_status !== 2 || !app.event_webhooks_types?.includes(type)) return;
+    const event = { type, timestamp: new Date().toISOString(), data }, note = (text: string) => this.log.add({ kind: "event", app_id: appId, t: type, d: data, ...(text ? { skipped: text } : {}) });
+    this.#post(app.event_webhooks_url, app, { version: 1, application_id: appId, type: 1, event }, 3000).then((r) => note(r.ok ? "" : `the web address gave status ${r.status}`), (e) => note(`the web address did not answer: ${(e as Error).message}`));
+  }
+  /** Discord sends a ping before it saves the address. */
+  async checkEventsUrl(app: App, url: unknown): Promise<string | null> {
+    if (url === null || url === "") return null;
+    const wrong = (why: string) => invalidForm("event_webhooks_url", "APPLICATION_EVENT_WEBHOOKS_URL_VALIDATION_FAILED", `The specified event webhook url could not be verified. ${why}`);
+    if (typeof url !== "string" || !/^https?:\/\//.test(url)) throw wrong("It must start with http:// or https://.");
+    const r = await this.#post(url, app, { version: 1, application_id: app.id, type: 0 }, 3000).catch((e) => { throw wrong((e as Error).message); });
+    if (!r.ok) throw wrong(`It must answer the ping with status 204. It gave ${r.status}.`);
+    return url;
+  }
 
   /** The commands that one person can use in a channel. */
   available(userId: ID, channelId: ID) {
@@ -57,7 +78,7 @@ export class Interactions {
       const app = w.apps.get(String(b.app_id)), command = app?.commands.find((x) => x.id === b.command_id);
       if (!app || !command || !this.#present(app, c)) throw new ApiError(404, 10063, "Unknown application command");
       if (!mayUse(w, app, command, user.id, c)) throw new ApiError(403, 50013, "You cannot use this command here.");
-      appId = app.id;
+      found.app = appId = app.id;
       data = this.#command(command, b, found, type === 4, info);
     } else if (type === 3) {
       message = w.message(c.id, String(b.message_id), user.id);
@@ -65,11 +86,11 @@ export class Interactions {
       if (!part || part.disabled) throw invalidForm("custom_id", "COMPONENT_VALIDATION_FAILED", "Component validation failed");
       const owner = message.webhook_author ? message.application_id ?? "" : message.author_id;
       if (!w.apps.has(owner)) throw new ApiError(400, 0, "sandcord: this message is not from a bot");
-      appId = owner;
+      found.app = appId = owner;
       data = { custom_id: part.custom_id, component_type: part.type, id: part.id, ...(part.min_values !== undefined ? { values: found.values(part, b.values) } : {}), ...(part.type !== 2 && part.type !== 3 ? found.json() : {}) };
       info.source = message.id;
     } else if (type === 5) {
-      appId = parent!.app_id;
+      found.app = appId = parent!.app_id;
       if (parent!.source_id) message = w.messages.get(parent!.source_id);
       const answer = (f: Any): Any => {
         const base = { type: f.type, id: f.id }, v = b.values?.[f.custom_id];
@@ -221,10 +242,10 @@ export class Interactions {
   }
 
   // ---- Bots that get interactions at a web address ----
-  #post(url: string, app: App, payload: object): Promise<Response> {
+  #post(url: string, app: App, payload: object, wait = this.wait): Promise<Response> {
     const text = JSON.stringify(payload), at = String(Math.floor(Date.now() / 1000));
     const key = createPrivateKey({ key: Buffer.from(this.world.appKey(app).key!, "base64"), format: "der", type: "pkcs8" });
-    return fetch(url, { method: "POST", body: text, redirect: "error", signal: AbortSignal.timeout(this.wait), headers: { "content-type": "application/json", "user-agent": "Discord-Interactions/1.0 (+https://discord.com)", "x-signature-timestamp": at, "x-signature-ed25519": sign(null, Buffer.from(at + text), key).toString("hex") } });
+    return fetch(url, { method: "POST", body: text, redirect: "error", signal: AbortSignal.timeout(wait), headers: { "content-type": "application/json", "user-agent": "Discord-Interactions/1.0 (+https://discord.com)", "x-signature-timestamp": at, "x-signature-ed25519": sign(null, Buffer.from(at + text), key).toString("hex") } });
   }
   /** Asks a web address if it is ready, as Discord does before it saves the address. */
   // ponytail: Discord also sends a wrong signature and wants a 401. We do not check that.
@@ -243,6 +264,8 @@ export class Interactions {
 class Resolved {
   #all: Record<string, Any> = {};
   constructor(private w: World, private c: Channel, private who: ID) {}
+  /** The app that gets the interaction. */
+  app?: ID;
   json() { return Object.keys(this.#all).length ? { resolved: this.#all } : {}; }
   #put(kind: string, id: ID, v: unknown) { (this.#all[kind] ??= {})[id] = v; }
   #wrong(what: string) { return invalidForm(what, "BASE_TYPE_REQUIRED", `Unknown ${what}.`); }
@@ -262,7 +285,7 @@ class Resolved {
     const c = this.w.channels.get(id);
     const perms = c && c.guild_id === this.c.guild_id ? this.w.permissions(this.who, c.guild_id, c) : 0n;
     if (!c || !(perms & P.VIEW_CHANNEL)) throw this.#wrong("channel");
-    this.#put("channels", id, { ...wire.channel(this.w, c), permissions: perms.toString() });
+    this.#put("channels", id, { ...wire.channel(this.w, c), permissions: perms.toString(), ...(this.app && this.w.member(c.guild_id!, this.app) ? { app_permissions: this.w.permissions(this.app, c.guild_id, c).toString() } : {}) });
     return c;
   }
   message(id: ID) {

@@ -1,6 +1,6 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { CalendarDays, ChevronDown, ChevronRight, CodeXml, FolderPlus, Headphones, HeadphoneOff, IdCard, Link2, LogOut, MessageCircle, Mic, MicOff, Plus, PlusCircle, Settings, Shield, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound, Wrench, X, EyeOff, Gamepad, Pencil, Search, Swap } from "./icons.tsx";
+import { Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, FolderPlus, Headphones, HeadphoneOff, IdCard, Link2, LogOut, MessageCircle, Mic, MicOff, Plus, PlusCircle, Settings, Shield, ShieldCheck, Trash2, UserPlus, UserRound, UsersRound, Wrench, X, EyeOff, Gamepad, Pencil, Search, Swap } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, linkTo, openGuild, useLoad } from "./api.ts";
@@ -9,7 +9,8 @@ import { linkedRoles } from "./apps.tsx";
 import { editEvent, joinByInvite, newInvite, showEvents } from "./extras.tsx";
 import { copy, leave, memberMenu, doing, setActivity, showProfile, STATUS } from "./members.tsx";
 import { ChannelSettings, GuildSettings } from "./settings.tsx";
-import { can, type Channel, get, type Guild, guildOf, isForum, isMuted, isText, type MenuItem, nameOf, set, useStore, muteItem, readItem, type User , toast } from "./store.ts";
+import { editInServer, showNotify } from "./look.tsx";
+import { hex, can, type Channel, get, type Guild, guildOf, isForum, isMuted, isText, type MenuItem, nameOf, set, useStore, muteItem, readItem, type User , toast } from "./store.ts";
 import { threadMenu, threadsOf } from "./threads.tsx";
 import { Audience, HandUp, isVoice, stageMenu, VoicePanel, VoiceRoom } from "./voice.tsx";
 import { ask, Avatar, CloseButton, confirm, Dialog, GuildIcon, openMenu, openModal, Tag } from "./ui.tsx";
@@ -70,8 +71,8 @@ function guildMenu(g: Guild, icon = false): MenuItem[] {
   // A normal member sees few items, as on Discord. This one is ours: it brings back all the others.
   const power: MenuItem[] = settings && may(P.MANAGE_CHANNELS) && !get().power ? [] : [{ label: get().power ? "Turn Off Admin Power" : "Turn On Admin Power", ...pic(get().power ? <ShieldCheck size={18} /> : <Shield size={18} />), onClick: () => { set({ power: !get().power }); toast(get().power ? "You can do everything now." : "You have the rights of this person again."); } }];
   return icon
-    ? [readItem([...g.channels, ...g.threads].map((c) => c.id)), "-", ...invite, "-", muteItem(g.id, "Server"), hideItem(), "-", ...(settings ? [{ label: "Server Settings", children: pages.filter(([, p]) => may(p)).map(([n]) => ({ label: n === "Audit log" ? "Audit Log" : n, onClick: () => open(n) })) }] : []), { label: "Edit Profile", onClick: editMe }, "-", ...make, "-", ...ours, ...power, "-", ...end, "-", id]
-    : [...invite, ...(settings ? [{ label: "Server Settings", icon: <Settings size={18} />, onClick: () => open() }] : []), ...make, ...roles, "-", ...ours, ...power, "-", { ...(hideItem() as object), icon: <EyeOff size={18} /> } as MenuItem, "-", ...end, "-", id];
+    ? [readItem([...g.channels, ...g.threads].map((c) => c.id)), "-", ...invite, "-", muteItem(g.id, "Server"), hideItem(), "-", ...(settings ? [{ label: "Server Settings", children: pages.filter(([, p]) => may(p)).map(([n]) => ({ label: n, onClick: () => open(n) })) }] : []), { label: "Notification Settings", onClick: () => showNotify(g) }, { label: "Edit Per-server Profile", onClick: () => editInServer(g) }, { label: "Edit Profile", onClick: editMe }, "-", ...make, "-", ...ours, ...power, "-", ...end, "-", id]
+    : [...invite, ...(settings ? [{ label: "Server Settings", icon: <Settings size={18} />, onClick: () => open() }] : []), ...make, ...roles, "-", ...ours, ...power, "-", { label: "Notification Settings", icon: <Bell size={18} />, onClick: () => showNotify(g) }, { label: "Edit Per-server Profile", icon: <Pencil size={18} />, onClick: () => editInServer(g) }, { ...(hideItem() as object), icon: <EyeOff size={18} /> } as MenuItem, "-", ...end, "-", id];
 }
 
 function Rail() {
@@ -122,7 +123,7 @@ function moveItem(g: Guild, c: Channel): MenuItem {
     { label: c.type === 4 ? "First" : "First in Category", off: i === 0, onClick: () => place(g, c, 0) }, { label: "One Up", off: i === 0, onClick: () => place(g, c, i - 1) }, { label: "One Down", off: i === list.length - 1, onClick: () => place(g, c, i + 1) }, { label: c.type === 4 ? "Last" : "Last in Category", off: i === list.length - 1, onClick: () => place(g, c, list.length) }] };
 }
 const duplicate = (g: Guild, c: Channel) => ask("Duplicate channel", [{ name: "name", label: "Channel name", required: true, max: 100, value: c.name }], "Duplicate", (v) => as("POST", `/guilds/${g.id}/channels`, {
-  name: v.name, type: c.type, parent_id: c.parent_id, permission_overwrites: c.permission_overwrites, ...(isVoice(c) ? { user_limit: c.user_limit ?? 0 } : { topic: c.topic, nsfw: c.nsfw, rate_limit_per_user: c.rate_limit_per_user ?? 0 }) }), false, "The new channel has the same permissions, but no messages.");
+  name: v.name, type: c.type, parent_id: c.parent_id, permission_overwrites: c.permission_overwrites, ...(isVoice(c) ? { user_limit: c.user_limit ?? 0, bitrate: c.bitrate, rtc_region: c.rtc_region } : { topic: c.topic, nsfw: c.nsfw, rate_limit_per_user: c.rate_limit_per_user ?? 0 }) }), false, "The new channel has the same permissions, but no messages.");
 function channelMenu(g: Guild, c: Channel): MenuItem[] {
   const may = can(c.permissions, P.MANAGE_CHANNELS), voice = isVoice(c), threads = g.threads.filter((t) => t.parent_id === c.id).map((t) => t.id);
   return [
@@ -252,8 +253,8 @@ function editMe(): void {
   const { view, server } = get(), me = view!.me, full = server!.users.find((u) => u.id === me.id)!;
   ask("Edit profile", [
     { name: "username", label: "Username", value: me.username, required: true, max: 32 }, { name: "global_name", label: "Display name", value: me.global_name ?? "", max: 32 },
-    { name: "avatar", label: "Picture", type: "file" }, { name: "dms_open", label: "Allow direct messages", type: "checkbox", value: full.dms_open !== false, hint: "Turn this off to test bots that write to people with closed messages (error 50007)." },
-  ], "Save", (v) => control("user", { user_id: me.id, username: v.username, global_name: v.global_name || null, dms_open: v.dms_open, ...(v.avatar ? { avatar: v.avatar } : {}) }));
+    { name: "avatar", label: "Picture", type: "file" }, { name: "banner", label: "Banner", type: "file" }, { name: "accent_color", label: "Profile color", type: "color", value: hex(full.accent_color ?? 0x5865f2) }, { name: "dms_open", label: "Allow direct messages", type: "checkbox", value: full.dms_open !== false, hint: "Turn this off to test bots that write to people with closed messages (error 50007)." },
+  ], "Save", (v) => control("user", { user_id: me.id, username: v.username, global_name: v.global_name || null, dms_open: v.dms_open, ...(v.avatar ? { avatar: v.avatar } : {}), ...(v.banner ? { banner: v.banner } : {}), ...(v.accent_color !== hex(full.accent_color ?? 0x5865f2) ? { accent_color: parseInt(v.accent_color.slice(1), 16) } : {}) }));
 }
 
 function Switcher() {

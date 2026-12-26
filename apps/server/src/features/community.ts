@@ -138,7 +138,10 @@ export function community(r: Router, { world: w, me, guildOf }: Kit): void {
   // ponytail: Discord wants 7 default channels before onboarding can be on. We do not, so that small test servers work.
   r.put("/guilds/:guild/onboarding", (c) => {
     const g = guildOf(c, P.MANAGE_GUILD | P.MANAGE_ROLES);
-    save(w, g, { onboarding: onboardingFrom(w, g, object(c.get("body")), me(c)) });
+    const next = onboardingFrom(w, g, object(c.get("body")), me(c)), before: any[] = extras(g).onboarding?.prompts ?? [];
+    save(w, g, { onboarding: next });
+    for (const p of next.prompts) { const old = before.find((x) => x.id === p.id); if (JSON.stringify(old) !== JSON.stringify(p)) w.writeAudit(g.id, me(c), old ? 164 : 163, p.id, { changes: [{ key: "title", ...(old ? { old_value: old.title } : {}), new_value: p.title }] }); }
+    for (const p of before) if (!next.prompts.some((x: any) => x.id === p.id)) w.writeAudit(g.id, me(c), 165, p.id, { changes: [{ key: "title", old_value: p.title }] });
     w.writeAudit(g.id, me(c), extras(g).onboarding ? 167 : 166, null);
     return json(onboarding(w.guilds.get(g.id)!));
   });
@@ -175,7 +178,11 @@ export function community(r: Router, { world: w, me, guildOf }: Kit): void {
   r.put("/guilds/:guild/incident-actions", (c) => {
     const g = guildOf(c, P.MANAGE_GUILD), b = object(c.get("body")), old = incidents(g);
     save(w, g, { incidents: { invites_disabled_until: b.invites_disabled_until === undefined ? old.invites_disabled_until : until(b.invites_disabled_until, "invites_disabled_until"), dms_disabled_until: b.dms_disabled_until === undefined ? old.dms_disabled_until : until(b.dms_disabled_until, "dms_disabled_until") } });
-    return json(incidents(w.guilds.get(g.id)!));
+    const now = incidents(w.guilds.get(g.id)!), on = (x: typeof now) => [x.invites_disabled_until, x.dms_disabled_until].filter((v) => v && Date.parse(v) > Date.now()).sort().at(-1) ?? null;
+    const s = w.settings(g), room = w.channels.get(s.safety_alerts_channel_id ?? s.public_updates_channel_id ?? "");
+    // Type 36 says that a pause began, and until when. Type 37 says that it ended.
+    if (room && on(now) !== on(old)) w.post(room, me(c) ?? g.owner_id, { type: on(now) ? 36 : 37, content: on(now) ?? "" });
+    return json(now);
   });
   // Bots can only read this one. Our own page writes it.
   r.get("/guilds/:guild/new-member-welcome", (c) => { const g = guildOf(c), h = extras(g).home; return h ? json({ guild_id: g.id, enabled: true, new_member_actions: [], resource_channels: [], ...h }) : none(); });

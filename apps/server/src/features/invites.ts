@@ -43,7 +43,7 @@ export function invite(w: World, i: Invite, more: { counts?: boolean; meta?: boo
   const g = w.guilds.get(i.guild_id)!, c = w.channels.get(i.channel_id)!, all = wire.guild(w, g), people = w.membersOf(g.id);
   return {
     type: 0, code: i.code, guild_id: g.id, expires_at: ends(i), flags: 0, channel: { id: c.id, name: c.name, type: c.type },
-    guild: { id: g.id, name: g.name, splash: null, banner: null, description: all.description, icon: all.icon, features: all.features, verification_level: all.verification_level, vanity_url_code: all.vanity_url_code, nsfw_level: all.nsfw_level, nsfw: false, premium_subscription_count: 0 },
+    guild: { id: g.id, name: g.name, splash: all.splash, banner: all.banner, description: all.description, icon: all.icon, features: all.features, verification_level: all.verification_level, vanity_url_code: all.vanity_url_code, nsfw_level: all.nsfw_level, nsfw: false, premium_subscription_count: 0 },
     ...(w.users.has(i.inviter_id) ? { inviter: wire.user(w.users.get(i.inviter_id)!) } : {}), ...targets(w, i),
     ...(i.role_ids.length ? { roles: i.role_ids.flatMap((id) => { const x = w.roles.get(id); return x ? [{ id, name: x.name, position: x.position, color: x.color, colors: { primary_color: x.color, secondary_color: null, tertiary_color: null }, icon: null, unicode_emoji: null }] : []; }) } : {}),
     ...(more.counts ? { approximate_member_count: people.length, approximate_presence_count: people.filter((m) => w.presence(m.user_id).status !== "offline").length } : {}),

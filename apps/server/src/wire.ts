@@ -11,8 +11,8 @@ import { stage } from "./features/stage.ts";
 
 export const user = (u: User) => ({
   id: u.id, username: u.username, discriminator: "0", global_name: u.global_name, avatar: u.avatar,
-  bot: u.bot, system: false, public_flags: 0, flags: 0, banner: null, accent_color: null,
-  avatar_decoration_data: null, collectibles: null, clan: null, primary_guild: null,
+  bot: u.bot, system: false, public_flags: 0, flags: 0, banner: u.banner ?? null, accent_color: u.accent_color ?? null,
+  avatar_decoration_data: null, collectibles: null, clan: u.tag ?? null, primary_guild: u.tag ?? null,
 });
 
 export const selfUser = (u: User) => ({
@@ -20,7 +20,7 @@ export const selfUser = (u: User) => ({
 });
 
 export const memberOnly = (m: Member) => ({
-  nick: m.nick, avatar: null, banner: null, roles: m.roles, joined_at: m.joined_at, premium_since: m.premium_since ?? null,
+  nick: m.nick, avatar: m.avatar ?? null, banner: m.banner ?? null, roles: m.roles, joined_at: m.joined_at, premium_since: m.premium_since ?? null,
   flags: (m.onboarded ? 2 | 8 : 0) | (m.quarantined ? 128 : 0), pending: !!m.pending, communication_disabled_until: m.timeout_until,
 });
 
@@ -31,8 +31,8 @@ export const member = (w: World, m: Member) => {
 
 export const role = (r: Role) => ({
   id: r.id, name: r.name, description: null, color: r.color,
-  colors: { primary_color: r.color, secondary_color: null, tertiary_color: null },
-  hoist: r.hoist, icon: null, unicode_emoji: null, position: r.position, permissions: r.permissions,
+  colors: { primary_color: r.color, secondary_color: r.secondary_color ?? null, tertiary_color: r.tertiary_color ?? null },
+  hoist: r.hoist, icon: r.icon ?? null, unicode_emoji: r.unicode_emoji ?? null, position: r.position, permissions: r.permissions,
   managed: isManaged(r), mentionable: r.mentionable, flags: 0,
   ...(r.bot_id ? { tags: { bot_id: r.bot_id } } : r.booster ? { tags: { premium_subscriber: null } } : r.links ? { tags: { guild_connections: null } } : {}),
 });
@@ -56,9 +56,18 @@ export const channel = (w: World, c: Channel, viewer?: ID | null): any => {
     ...text, available_tags: c.available_tags ?? [], default_reaction_emoji: c.default_reaction_emoji ?? null, default_sort_order: c.default_sort_order ?? null, default_forum_layout: c.default_forum_layout ?? 0, default_tag_setting: c.default_tag_setting ?? null,
   };
   return c.type === 2 || c.type === 13
-    ? { ...text, bitrate: c.bitrate ?? 64000, user_limit: c.user_limit ?? 0, rtc_region: null, status: c.status ?? null }
+    ? { ...text, bitrate: c.bitrate ?? 64000, user_limit: c.user_limit ?? 0, rtc_region: c.rtc_region ?? null, ...(c.video_quality_mode ? { video_quality_mode: c.video_quality_mode } : {}), status: c.status ?? null }
     : text;
 };
+
+/** A bot can see a category if it can see a channel in it, and it can see the voice channel that it is in. */
+export const canSee = (w: World, c: Channel, appId: ID): boolean => !!(w.permissions(appId, c.guild_id, c) & P.VIEW_CHANNEL) || w.voice.get(`${c.guild_id}:${appId}`)?.channel_id === c.id
+  || c.type === 4 && w.channelsOf(c.guild_id!).some((x) => x.parent_id === c.id && canSee(w, x, appId));
+/** The gateway tells a bot that a hidden channel exists, but not what it is. */
+export const channelFor = (w: World, c: Channel, appId: ID) => canSee(w, c, appId) ? channel(w, c) : channel(w, {
+  id: c.id, guild_id: c.guild_id, type: c.type, position: c.position, parent_id: c.parent_id, name: "___hidden___", topic: null, last_message_id: null, flags: 1 << 17,
+  overwrites: [{ id: c.guild_id!, type: 0, allow: "0", deny: P.VIEW_CHANNEL.toString() }],
+});
 
 export const threadMember = (w: World, m: ThreadMember, full = false) => ({
   id: m.thread_id, user_id: m.user_id, join_timestamp: m.join_timestamp, flags: m.flags,
@@ -103,16 +112,17 @@ export const DEFAULT_SETTINGS: GuildSettings = {
 export const boostTier = (n: number) => (n >= 14 ? 3 : n >= 7 ? 2 : n >= 2 ? 1 : 0);
 
 /** What the server can do. Bots look at this list before they use some calls. */
-const features = (w: World, g: Guild): string[] => {
-  const c = g.community ?? {};
-  return [...new Set([...(c.features ?? []), ...(c.features?.includes("COMMUNITY") ? ["NEWS"] : []), ...(g.vanity ? ["VANITY_URL"] : []), ...(c.rules?.enabled ? ["MEMBER_VERIFICATION_GATE_ENABLED"] : []), ...(c.welcome_screen?.enabled ? ["WELCOME_SCREEN_ENABLED"] : []), ...([...w.rules.values()].some((r) => r.guild_id === g.id) ? ["AUTO_MODERATION"] : [])])];
+export const features = (w: World, g: Guild): string[] => {
+  const c = g.community ?? {}, boosts = w.boosts(g.id), tier = boostTier(boosts);
+  const perks = [...(tier >= 1 ? ["ANIMATED_ICON", "INVITE_SPLASH"] : []), ...(boosts >= 3 ? ["ENHANCED_ROLE_COLORS"] : []), ...(c.tag ? ["GUILD_TAGS"] : []), ...(tier >= 2 ? ["BANNER", "ROLE_ICONS"] : []), ...(tier >= 3 ? ["ANIMATED_BANNER", "VANITY_URL"] : [])];
+  return [...new Set([...(c.features ?? []), ...perks, ...(c.features?.includes("COMMUNITY") ? ["NEWS"] : []), ...(g.vanity ? ["VANITY_URL"] : []), ...(c.rules?.enabled ? ["MEMBER_VERIFICATION_GATE_ENABLED"] : []), ...(c.welcome_screen?.enabled ? ["WELCOME_SCREEN_ENABLED"] : []), ...([...w.rules.values()].some((r) => r.guild_id === g.id) ? ["AUTO_MODERATION"] : [])])];
 };
 
 export const guild = (w: World, g: Guild) => ({
-  id: g.id, name: g.name, icon: g.icon ?? null, home_header: null, splash: null, discovery_splash: null, owner_id: g.owner_id,
+  id: g.id, name: g.name, icon: g.icon ?? null, home_header: null, splash: g.splash ?? null, discovery_splash: g.discovery_splash ?? null, owner_id: g.owner_id,
   roles: w.rolesOf(g.id).map(role), emojis: [...w.emojis.values()].filter((e) => e.guild_id === g.id).map((e) => guildEmoji(w, e)), stickers: [...w.stickers.values()].filter((s) => s.guild_id === g.id).map((s) => guildSticker(w, s)), features: features(w, g), application_id: null,
   system_channel_id: g.system_channel_id, max_members: 500000, max_presences: null, max_video_channel_users: 25,
-  max_stage_video_channel_users: 50, vanity_url_code: g.vanity?.code ?? null, banner: null, premium_tier: boostTier(w.boosts(g.id)), premium_subscription_count: w.boosts(g.id),
+  max_stage_video_channel_users: 50, vanity_url_code: g.vanity?.code ?? null, banner: g.banner ?? null, premium_tier: boostTier(w.boosts(g.id)), premium_subscription_count: w.boosts(g.id),
   nsfw: g.settings?.nsfw_level === 3, widget_enabled: g.community?.widget?.enabled ?? false, widget_channel_id: g.community?.widget?.channel_id ?? null, region: "deprecated",
   incidents_data: g.community?.incidents ? { ...g.community.incidents, dm_spam_detected_at: null, raid_detected_at: null } : null, ...DEFAULT_SETTINGS, ...g.settings,
 });
@@ -132,7 +142,7 @@ export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean, 
     ...guild(w, g), joined_at: w.member(g.id, appId)!.joined_at, large: members.length > 250, unavailable: false,
     member_count: members.length,
     members: members.filter((m) => allMembers || m.user_id === appId).map((m) => member(w, m)),
-    channels: w.channelsOf(g.id).map((c) => channel(w, c)),
+    channels: w.channelsOf(g.id).map((c) => channelFor(w, c, appId)),
     threads: w.threadsOf(g.id).filter((t) => !t.thread!.archived && w.permissions(appId, g.id, t) & P.VIEW_CHANNEL).map((t) => channel(w, t, appId)),
     presences: presences ? members.filter((m) => w.presence(m.user_id).status !== "offline").map((m) => presence(w, g.id, m.user_id)) : [],
     voice_states: [...w.voice.values()].filter((v) => v.guild_id === g.id).map((v) => { const { guild_id: _, member: __, ...rest } = voiceState(w, v, v.channel_id); return rest; }),
@@ -161,7 +171,7 @@ const poll = (p: Poll, viewer?: ID | null) => ({
 
 export const attachment = (w: World, channelId: ID, a: Attachment) => {
   const path = `attachments/${channelId}/${a.id}`, url = `${w.baseUrl}/cdn/${path}/${encodeURIComponent(a.filename)}${w.sign(path)}`;
-  return { ...a, url, proxy_url: url };
+  return { ...a, flags: a.flags ?? (a.filename.startsWith("SPOILER_") ? 8 : 0), url, proxy_url: url };
 };
 
 const metadata = (w: World, i: InteractionInfo, guildId: ID | null): any => ({
@@ -206,7 +216,7 @@ export const message = (w: World, m: Message, viewer?: ID | null, withReply = tr
     timestamp: m.timestamp, edited_timestamp: m.edited_timestamp, tts: m.tts ?? false,
     mention_everyone: m.mention_everyone, mentions: m.mention_ids.map((id) => user(w.users.get(id)!)),
     mention_roles: m.mention_role_ids, attachments, embeds, components,
-    pinned: !!m.pinned_at, type: m.type, flags: m.flags | (own?.thread ? 32 : 0),
+    ...(m.actor_id && w.users.has(m.actor_id) ? { actor: user(w.users.get(m.actor_id)!) } : {}), pinned: !!m.pinned_at, type: m.type, flags: m.flags | (own?.thread ? 32 : 0),
     ...(own?.thread ? { thread: channel(w, own, viewer) } : {}), ...(m.position !== undefined ? { position: m.position } : {}), ...(m.poll ? { poll: poll(m.poll, viewer) } : {}),
     ...(m.sticker_ids ? { sticker_items: m.sticker_ids.flatMap((id) => { const s = w.stickers.get(id) ?? packSticker(id); return s ? [{ id, name: s.name, format_type: s.format_type }] : []; }) } : {}),
     ...(m.snapshot ? { message_snapshots: [{ message: m.snapshot }] } : {}),
@@ -245,7 +255,7 @@ export const application = (w: World, a: App) => {
   return {
     id: a.id, name: u.username, icon: u.avatar, description: a.description ?? "", summary: "", type: null,
     bot_public: true, bot_require_code_grant: false, verify_key: w.appKey(a).public_key, flags: 0, flags_new: "0", eligible_oauth2_scopes: ["bot", "applications.commands"], owner: user(owner), team: null, bot: user(u),
-    max_participants: null, redirect_uris: a.redirect_uris ?? [], interactions_endpoint_url: a.interactions_endpoint_url ?? null, role_connections_verification_url: a.role_connections_verification_url ?? null,
+    max_participants: null, redirect_uris: a.redirect_uris ?? [], interactions_endpoint_url: a.interactions_endpoint_url ?? null, event_webhooks_url: a.event_webhooks_url ?? null, event_webhooks_status: a.event_webhooks_status ?? 1, event_webhooks_types: a.event_webhooks_types ?? [], role_connections_verification_url: a.role_connections_verification_url ?? null,
     approximate_guild_count: w.guildsOf(a.id).length, approximate_user_install_count: 0, approximate_user_authorization_count: 0,
     explicit_content_filter: 0, integration_types_config: { "0": {} },
   };

@@ -6,6 +6,7 @@ import { P } from "@sandcord/server/src/permissions.ts";
 import { editConnections } from "./apps.tsx";
 import { as, become, control, openDm } from "./api.ts";
 import { appItems } from "./interact.tsx";
+import { inGuild, paint, RoleIcon, wear } from "./look.tsx";
 import { agree, boost } from "./safety.tsx";
 import { time } from "./markdown.tsx";
 import { can, colorOf, get, type Guild, guildOf, hex, type Member, type MenuItem, nameOf, type Role, set, toast, topRole, type User, useStore } from "./store.ts";
@@ -38,6 +39,7 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
     ...(!user.bot && !self ? [{ label: `Act as ${name}`, onClick: () => become(user.id) }] : []),
     ...(!user.bot ? [{ label: "Set Status", children: [...STATUS.map(([x, label]) => ({ label, ...(m ? { checked: m.status === x } : {}), onClick: () => control("presence", { user_id: user.id, status: x }) })), "-" as const, { label: "Set Activity…", onClick: () => setActivity(user.id) }] }, { label: "New Random Look", onClick: () => control("look", { user_id: user.id }) }] : []),
     ...(m && guild && !user.bot ? [{ label: "Boost Server", children: [...[1, 2, 7, 14].map((n) => ({ label: n === 1 ? "1 Boost" : `${n} Boosts`, onClick: () => boost(guild, user.id, n) })), ...(m.premium_since ? ["-" as const, { label: "Stop Boosting", danger: true, onClick: () => boost(guild, user.id, 0) }] : [])] }] : []),
+    ...(m && guild && !user.bot && guild.features.includes("GUILD_TAGS") ? [user.primary_guild?.identity_guild_id === guild.id ? { label: "Remove Server Tag", onClick: () => wear(user.id, null) } : { label: "Wear Server Tag", onClick: () => wear(user.id, guild.id) }] : []),
     ...(m?.pending && guild ? [{ label: "Agree to Server Rules", onClick: () => agree(guild, user.id) }] : []),
     ...(guild ? [{ label: "Mention", onClick: () => { dispatchEvent(new CustomEvent("sandcord:insert", { detail: `<@${user.id}>` })); } }] : []),
     ...(!self ? [{ label: "Message", onClick: () => openDm(user.id) }] : []), "-",
@@ -72,8 +74,8 @@ function Profile({ id, fallback, by }: { id: string; fallback: User; by?: DOMRec
   const s = useStore(), guild = guildOf(s), m = guild?.members.find((x) => x.user.id === id), user = s.server?.users.find((u) => u.id === id) ?? fallback, self = id === s.me;
   return (
     <Dialog label={`Profile of ${user.username}`} className={by ? "profile next" : "profile"} by={by}>
-      <div className="banner" style={{ background: colorOf(id, guild) ?? "#5865f2" }}><button className="round-button" aria-label="More" title="More" onClick={(e) => openMenu(e, memberMenu(user, guild))}><MoreHorizontal size={20} /></button></div>
-      <Avatar user={user} size={80} status={m?.status} />
+      <div className="banner" style={m?.banner || user.banner ? { backgroundImage: `url(${m?.banner ? `/cdn/guilds/${guild!.id}/users/${id}/banners/${m.banner}.png` : `/cdn/banners/${id}/${user.banner}.png`})`, backgroundSize: "cover" } : { background: user.accent_color != null ? hex(user.accent_color) : colorOf(id, guild) ?? "#5865f2" }}><button className="round-button" aria-label="More" title="More" onClick={(e) => openMenu(e, memberMenu(user, guild))}><MoreHorizontal size={20} /></button></div>
+      <Avatar user={inGuild(user, guild)} size={80} status={m?.status} />
       <h2>{nameOf(user, guild)} <Tag user={user} /></h2>
       <p>{user.username}{m?.activities[0] && <> • {doing(m.activities[0])}</>}</p>
       {!self && !user.bot && <Button variant="secondary" className="mx-4 mt-3" onClick={() => { set({ modal: null }); void become(id); }}>Act as {nameOf(user, guild)}</Button>}
@@ -118,8 +120,8 @@ export function MemberList({ guild }: { guild: Guild }) {
         const shown = list.slice(0, Math.max(0, left)); left -= list.length;
         return shown.length > 0 && <section key={key}><h2>{name} — {list.length}</h2>{shown.map((m) => (
           <button key={m.user.id} className={`person${m.status === "offline" ? " off" : ""}`} onClick={(e) => showProfile(m.user, e)} onContextMenu={(e) => openMenu(e, memberMenu(m.user, guild))}>
-            <Avatar user={m.user} status={m.status} />
-            <span><b style={{ color: colorOf(m.user.id, guild) }}>{nameOf(m.user, guild)}</b><Tag user={m.user} />{m.activities[0] && <small>{doing(m.activities[0])}</small>}</span>
+            <Avatar user={inGuild(m.user, guild)} status={m.status} />
+            <span><b style={paint(m.user.id, guild)}>{nameOf(m.user, guild)}</b><RoleIcon id={m.user.id} g={guild} /><Tag user={m.user} />{m.activities[0] && <small>{doing(m.activities[0])}</small>}</span>
           </button>))}</section>;
       })}
       {left < 0 && <button className="plain" onClick={() => setMax(max + MAX * 5)}>Show more members</button>}

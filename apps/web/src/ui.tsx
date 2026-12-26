@@ -14,7 +14,7 @@ import { Choice, ColorPick, Combo, DateTime, FilePick, options, Toggle } from ".
 import { get, type Guild, hex, type MenuItem, set, toast, type User, useStore } from "./store.ts";
 
 /** Pictures come from our own server, so the address has no host. */
-export const avatarUrl = (u: User) => (u.avatar ? `/cdn/avatars/${u.id}/${u.avatar}.png` : `/cdn/embed/avatars/${(BigInt(u.id) >> 22n) % 6n}.png`);
+export const avatarUrl = (u: User) => u.face ?? (u.avatar ? `/cdn/avatars/${u.id}/${u.avatar}.png` : `/cdn/embed/avatars/${(BigInt(u.id) >> 22n) % 6n}.png`);
 export const mediaUrl = (url: string) => { const i = url.indexOf("/cdn/"); return i > 0 && /^https?:\/\/[^/]+(\/[^/]+)?$/.test(url.slice(0, i)) ? url.slice(i) : url; };
 
 export function Avatar({ user, size = 32, status }: { user: User; size?: number; status?: string }) {
@@ -28,7 +28,7 @@ export function Avatar({ user, size = 32, status }: { user: User; size?: number;
 export function GuildIcon({ guild, size = 48 }: { guild: Pick<Guild, "id" | "name" | "icon">; size?: number }) {
   return guild.icon ? <img src={`/cdn/icons/${guild.id}/${guild.icon}.png`} alt="" width={size} height={size} /> : <span>{guild.name.split(/\s+/).map((w) => w[0]).join("").slice(0, 3)}</span>;
 }
-export const Tag = ({ user }: { user: User }) => (user.bot ? <span className="tag">APP</span> : null);
+export const Tag = ({ user }: { user: User }) => (user.bot ? <span className="tag">APP</span> : user.primary_guild ? <span className="server-tag" title="Server tag"><img src={`/cdn/guild-tag-badges/${user.primary_guild.identity_guild_id}/${user.primary_guild.badge}.png`} alt="" width={14} height={14} />{user.primary_guild.tag}</span> : null);
 
 // ---- Right-click menus ----
 export function openMenu(e: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number }, items: MenuItem[]): void {

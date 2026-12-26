@@ -9,9 +9,10 @@ import { as, control, useLoad } from "./api.ts";
 import { LinkRule } from "./apps.tsx";
 import { time } from "./markdown.tsx";
 import { memberMenu } from "./members.tsx";
-import { Access, born, Boosts, Engagement, Profile, Safety } from "./safety.tsx";
+import { paint, Private } from "./look.tsx";
+import { Access, born, Boosts, Engagement, Profile, Safety, ServerTag } from "./safety.tsx";
 import { ForumTags, Invites, moreTabs, Webhooks } from "./server.tsx";
-import { can, colorOf, type Guild, guildOf, hex, isForum, type Member, nameOf, type Overwrite, type Role, set, toast, useStore } from "./store.ts";
+import { can, type Channel, type Guild, guildOf, hex, isForum, type Member, nameOf, type Overwrite, type Role, set, toast, useStore } from "./store.ts";
 import { ask, Avatar, closeModal, confirm, Dialog, type Field, FieldRow, openMenu, Tag } from "./ui.tsx";
 
 const words = (k: string) => k.toLowerCase().replaceAll("_", " ").replace(/^./, (x) => x.toUpperCase()).replace("guild", "server");
@@ -19,14 +20,14 @@ const GROUPS: [string, (keyof typeof P)[]][] = [
   ["Server", ["VIEW_CHANNEL", "MANAGE_CHANNELS", "MANAGE_ROLES", "CREATE_GUILD_EXPRESSIONS", "MANAGE_GUILD_EXPRESSIONS", "VIEW_AUDIT_LOG", "VIEW_GUILD_INSIGHTS", "MANAGE_WEBHOOKS", "MANAGE_GUILD"]],
   ["Members", ["CREATE_INSTANT_INVITE", "CHANGE_NICKNAME", "MANAGE_NICKNAMES", "KICK_MEMBERS", "BAN_MEMBERS", "MODERATE_MEMBERS"]],
   ["Text channels", ["SEND_MESSAGES", "SEND_MESSAGES_IN_THREADS", "CREATE_PUBLIC_THREADS", "CREATE_PRIVATE_THREADS", "EMBED_LINKS", "ATTACH_FILES", "ADD_REACTIONS", "USE_EXTERNAL_EMOJIS", "USE_EXTERNAL_STICKERS", "MENTION_EVERYONE", "MANAGE_MESSAGES", "PIN_MESSAGES", "BYPASS_SLOWMODE", "MANAGE_THREADS", "READ_MESSAGE_HISTORY", "SEND_TTS_MESSAGES", "SEND_VOICE_MESSAGES", "SEND_POLLS"]],
-  ["Voice channels", ["CONNECT", "SPEAK", "STREAM", "USE_SOUNDBOARD", "USE_EXTERNAL_SOUNDS", "USE_VAD", "PRIORITY_SPEAKER", "MUTE_MEMBERS", "DEAFEN_MEMBERS", "MOVE_MEMBERS", "REQUEST_TO_SPEAK"]],
+  ["Voice channels", ["CONNECT", "SPEAK", "STREAM", "USE_SOUNDBOARD", "USE_EXTERNAL_SOUNDS", "USE_VAD", "PRIORITY_SPEAKER", "MUTE_MEMBERS", "DEAFEN_MEMBERS", "MOVE_MEMBERS", "SET_VOICE_CHANNEL_STATUS", "REQUEST_TO_SPEAK"]],
   ["Apps and events", ["USE_APPLICATION_COMMANDS", "USE_EMBEDDED_ACTIVITIES", "USE_EXTERNAL_APPS", "CREATE_EVENTS", "MANAGE_EVENTS"]],
   ["Advanced", ["ADMINISTRATOR"]],
 ];
 const CHANNEL_GROUPS = GROUPS.map(([g, keys]): [string, (keyof typeof P)[]] => [g, g === "Server" ? ["VIEW_CHANNEL", "MANAGE_CHANNELS", "MANAGE_ROLES", "MANAGE_WEBHOOKS"] : g === "Members" ? ["CREATE_INSTANT_INVITE"] : g === "Advanced" ? [] : keys]);
 
 const ICONS: Record<string, [string, typeof Users]> = {
-  Overview: ["", Settings], "Server Profile": ["", UserRound], Engagement: ["", Megaphone2], "Boost Perks": ["", Sparkle], Emoji: ["Expression", Smile], Stickers: ["Expression", Sticker], Soundboard: ["Expression", Music], Members: ["People", Users], Roles: ["People", Badge], Invites: ["People", UserPlus], Access: ["People", Key], "Requests to Join": ["People", Door],
+  Overview: ["", Settings], "Server Profile": ["", UserRound], "Server Tag": ["", TagIcon], Engagement: ["", Megaphone2], "Boost Perks": ["", Sparkle], Emoji: ["Expression", Smile], Stickers: ["Expression", Sticker], Soundboard: ["Expression", Music], Members: ["People", Users], Roles: ["People", Badge], Invites: ["People", UserPlus], Access: ["People", Key], "Requests to Join": ["People", Door],
   Apps: ["Apps", Bot], Integrations: ["Apps", Plug], Webhooks: ["Apps", Plug], "Safety Setup": ["Moderation", ShieldAlert], "Audit Log": ["Moderation", Clipboard], Bans: ["Moderation", Ban], AutoMod: ["Moderation", ShieldCheck], Community: ["Community", UsersRound], Onboarding: ["Community", Wave], "Server Template": ["Community", Grid], Permissions: ["", Lock], Tags: ["", TagIcon],
 };
 const GROUP_ORDER = ["", "Expression", "People", "Apps", "Moderation", "Community"];
@@ -59,7 +60,7 @@ export function GuildSettings({ id, start }: { id: string; start?: string }) {
   const s = useStore(), g = s.view?.guilds.find((x) => x.id === id);
   if (!g) return null;
   const may = (p: bigint) => can(g.permissions, p), tabs: [string, () => ReactNode][] = [];
-  if (may(P.MANAGE_GUILD)) tabs.push(...([["Server Profile", Profile], ["Engagement", Engagement], ["Boost Perks", Boosts], ["Access", Access], ["Safety Setup", Safety]] as const).map(([name, Page]): [string, () => ReactNode] => [name, () => <Page g={g} />]));
+  if (may(P.MANAGE_GUILD)) tabs.push(...([["Server Profile", Profile], ["Server Tag", ServerTag], ["Engagement", Engagement], ["Boost Perks", Boosts], ["Access", Access], ["Safety Setup", Safety]] as const).map(([name, Page]): [string, () => ReactNode] => [name, () => <Page g={g} />]));
   if (may(P.MANAGE_ROLES)) tabs.push(["Roles", () => <Roles g={g} />]);
   tabs.push(["Members", () => <Members g={g} />]);
   if (may(P.MANAGE_GUILD) && may(P.MANAGE_ROLES)) tabs.push(["Apps", () => <Apps g={g} />]);
@@ -84,8 +85,11 @@ function Roles({ g }: { g: Guild }) {
         <TabsContent value="display">
           <div className="row"><Button variant="secondary" onClick={() => move(1)}><ArrowUp size={16} /> Higher</Button><Button variant="secondary" onClick={() => move(-1)} disabled={r.position <= 1}><ArrowDown size={16} /> Lower</Button>
             {!r.managed && <Button variant="destructive" onClick={() => as("DELETE", `/guilds/${g.id}/roles/${r.id}`)}><Trash2 size={16} /> Delete</Button>}</div>
-          <Form fields={[{ name: "name", label: "Role name", value: r.name, required: true, max: 100 }, { name: "color", label: "Color", type: "color", value: r.color ? hex(r.color) : "#99aab5" }, { name: "hoist", label: "Show members of this role in their own group", type: "checkbox", value: r.hoist }, { name: "mentionable", label: "Anyone can mention this role", type: "checkbox", value: r.mentionable }]}
-            save={({ color, ...v }) => as("PATCH", `/guilds/${g.id}/roles/${r.id}`, { ...v, ...(color ? { color: parseInt(color.slice(1), 16) } : {}) })} />
+          <Form fields={[{ name: "name", label: "Role name", value: r.name, required: true, max: 100 }, { name: "color", label: "Color", type: "color", value: r.color ? hex(r.color) : "#99aab5" },
+            ...(g.features.includes("ENHANCED_ROLE_COLORS") ? [{ name: "second", label: "Second color", type: "color" as const, value: r.colors?.secondary_color != null ? hex(r.colors.secondary_color) : "#99aab5", hint: "The name goes from the first color to this one." }, ...(r.colors?.secondary_color != null ? [{ name: "plain", label: "Use one color only", type: "checkbox" as const, value: false }] : [])] : []),
+            ...(g.features.includes("ROLE_ICONS") ? [{ name: "icon", label: "Role icon", type: "file" as const }, { name: "unicode_emoji", label: "Or an emoji", value: r.unicode_emoji ?? "", max: 32, hint: "It shows after the name. Leave it empty for none." }] : []), { name: "hoist", label: "Show members of this role in their own group", type: "checkbox", value: r.hoist }, { name: "mentionable", label: "Anyone can mention this role", type: "checkbox", value: r.mentionable }]}
+            save={({ color, second, plain, unicode_emoji, ...v }) => { const rgb = (x: string) => parseInt(x.slice(1), 16); return as("PATCH", `/guilds/${g.id}/roles/${r.id}`, { ...v, ...(unicode_emoji !== undefined ? { unicode_emoji: unicode_emoji || null } : {}), ...(second || plain ? { colors: { primary_color: color ? rgb(color) : r.color, secondary_color: plain ? null : rgb(second) } } : color ? { color: rgb(color) } : {}) }); }} />
+          {!g.features.includes("ROLE_ICONS") && <p>Role icons need boost level 2, and a second color needs 3 boosts. Give boosts in Boost Perks.</p>}
           {!r.managed && <LinkRule g={g} role={r} />}
         </TabsContent>
         <TabsContent value="permissions">{everyone && <p>These are the default permissions. All members have them.</p>}<Switches r={r} g={g} /></TabsContent>
@@ -122,7 +126,7 @@ function Members({ g }: { g: Guild }) {
       {can(g.permissions, P.KICK_MEMBERS) && can(g.permissions, P.MANAGE_GUILD) && <Button variant="secondary" onClick={prune}>Prune</Button>}</div>
     <table className="member-table"><thead><tr><th>Name</th><th>Member Since</th><th>Joined Discord</th><th>Roles</th><th /></tr></thead>
       <tbody>{list.slice(0, 200).map((m) => <tr key={m.user.id} onContextMenu={(e) => openMenu(e, memberMenu(m.user, g))}>
-        <td><div className="who"><Avatar user={m.user} status={m.status} /><span><b style={{ color: colorOf(m.user.id, g) }}>{nameOf(m.user, g)}</b><Tag user={m.user} /><small>{m.user.username}{m.pending && " • has not agreed to the rules"}</small></span></div></td>
+        <td><div className="who"><Avatar user={m.user} status={m.status} /><span><b style={paint(m.user.id, g)}>{nameOf(m.user, g)}</b><Tag user={m.user} /><small>{m.user.username}{m.pending && " • has not agreed to the rules"}</small></span></div></td>
         <td>{day(Date.parse(m.joined_at))}</td><td>{day(born(m.user.id))}</td><td>{m.roles.map((r) => g.roles.find((x) => x.id === r)?.name).join(", ") || "—"}</td>
         <td><Button variant="ghost" size="icon" aria-label={`More for ${m.user.username}`} onClick={(e) => openMenu(e, memberMenu(m.user, g))}><MoreHorizontal /></Button></td></tr>)}</tbody></table>
     <p>Showing {Math.min(list.length, 200)} of {g.members.length} members.</p></>;
@@ -178,19 +182,24 @@ const SLOW: [number, string][] = [[0, "Off"], [5, "5s"], [10, "10s"], [15, "15s"
 /** A bot can set any number of seconds, so the list also shows a value that Discord's own list does not have. */
 const slowOptions = (now: number): [string, string][] => [...SLOW, ...(SLOW.some(([n]) => n === now) ? [] : [[now, `${now}s`] as [number, string]])].sort((a, b) => a[0] - b[0]).map(([n, label]) => [String(n), label]);
 
+const SPOILER = 1 << 21, SEEN: [string, string][] = [["all", "Default: always visible"], ["spoiler", "Spoiler Channel: people choose to see it"], ["adult", "Age-Restricted Channel"]];
+const seen = (c: Channel) => (c.nsfw ? "adult" : (c.flags ?? 0) & SPOILER ? "spoiler" : "all");
 export function ChannelSettings({ id }: { id: string }) {
-  const s = useStore(), g = guildOf(s), c = g?.channels.find((x) => x.id === id);
+  const s = useStore(), g = guildOf(s), c = g?.channels.find((x) => x.id === id), [regions] = useLoad<any[]>(c?.type === 2 || c?.type === 13 ? "/voice/regions" : null);
   if (!g || !c) return null;
   const forum = isForum(c), text = c.type === 0 || c.type === 5 || forum;
   const tabs: [string, () => ReactNode][] = [["Overview", () => <>
     <Form fields={[
       { name: "name", label: "Name", value: c.name, required: true, max: 100 },
-      ...(text ? [{ name: "topic", label: forum ? "Guidelines for posts" : "Topic", type: "textarea" as const, value: c.topic ?? "", max: forum ? 4096 : 1024 }, { name: "rate_limit_per_user", label: "Slow mode", type: "select" as const, value: String(c.rate_limit_per_user ?? 0), options: slowOptions(c.rate_limit_per_user ?? 0) }, { name: "nsfw", label: "Age-restricted channel", type: "checkbox" as const, value: !!c.nsfw }] : []),
+      ...(text ? [{ name: "topic", label: forum ? "Guidelines for posts" : "Topic", type: "textarea" as const, value: c.topic ?? "", max: forum ? 4096 : 1024 }, { name: "rate_limit_per_user", label: "Slow mode", type: "select" as const, value: String(c.rate_limit_per_user ?? 0), options: slowOptions(c.rate_limit_per_user ?? 0) }, { name: "see", label: "Content visibility", type: "select" as const, value: seen(c), options: SEEN }] : []),
       ...(text ? [{ name: "default_auto_archive_duration", label: "Close threads after no messages for", type: "select" as const, value: String(c.default_auto_archive_duration ?? 4320), options: [["60", "1 hour"], ["1440", "24 hours"], ["4320", "3 days"], ["10080", "1 week"]] as [string, string][] }] : []),
       ...(c.type === 0 || c.type === 5 ? [{ name: "type", label: "Type", type: "select" as const, value: String(c.type), options: [["0", "Text"], ["5", "Announcement"]] as [string, string][] }] : []),
-      ...(c.type === 2 ? [{ name: "rate_limit_per_user", label: "Slow mode", type: "select" as const, value: String(c.rate_limit_per_user ?? 0), options: slowOptions(c.rate_limit_per_user ?? 0) }, { name: "user_limit", label: "User limit", type: "number" as const, value: c.user_limit ?? 0, min: 0, max: 99, hint: "0 means no limit." }] : []),
+      ...(c.type === 2 ? [{ name: "see", label: "Content visibility", type: "select" as const, value: seen(c), options: SEEN }, { name: "rate_limit_per_user", label: "Slow mode", type: "select" as const, value: String(c.rate_limit_per_user ?? 0), options: slowOptions(c.rate_limit_per_user ?? 0) }, { name: "user_limit", label: "User limit", type: "number" as const, value: c.user_limit ?? 0, min: 0, max: 99, hint: "0 means no limit." }] : []),
+      ...(c.type === 2 || c.type === 13 ? [{ name: "bitrate", label: "Bitrate", type: "select" as const, value: String(c.bitrate ?? 64000), options: [...new Set([8000, 16000, 32000, 64000, 96000, ...(g.premium_tier > 0 ? [128000] : []), ...(g.premium_tier > 1 ? [256000] : []), ...(g.premium_tier > 2 ? [384000] : []), c.bitrate ?? 64000])].sort((a, b) => a - b).map((n): [string, string] => [String(n), `${n / 1000} kbps`]) },
+        { name: "video_quality_mode", label: "Video quality", type: "select" as const, value: String(c.video_quality_mode ?? 1), options: [["1", "Auto"], ["2", "720p"]] as [string, string][] },
+        { name: "rtc_region", label: "Region override", type: "select" as const, value: c.rtc_region ?? "", options: [["", "Automatic"], ...(regions ?? []).map((x): [string, string] => [x.id, x.name])] as [string, string][] }] : []),
       ...(c.type !== 4 ? [{ name: "parent_id", label: "Category", type: "select" as const, value: c.parent_id ?? "", options: [["", "None"], ...g.channels.filter((x) => x.type === 4).map((x): [string, string] => [x.id, x.name])] as [string, string][] }] : []),
-    ]} save={(v) => as("PATCH", `/channels/${id}`, Object.fromEntries(Object.entries(orNull(v, "topic", "parent_id")).map(([k, x]) => [k, ["rate_limit_per_user", "default_auto_archive_duration", "type"].includes(k) ? Number(x) : x])))} /></>]];
+    ]} save={({ see, ...v }) => as("PATCH", `/channels/${id}`, Object.fromEntries(Object.entries({ ...orNull(v, "topic", "parent_id", "rtc_region"), ...(see !== undefined ? { nsfw: see === "adult", flags: (c.flags ?? 0) & ~SPOILER | (see === "spoiler" ? SPOILER : 0) } : {}) }).map(([k, x]) => [k, ["bitrate", "video_quality_mode", "rate_limit_per_user", "default_auto_archive_duration", "type"].includes(k) ? Number(x) : x])))} /></>]];
   if (can(c.permissions, P.MANAGE_ROLES)) tabs.push(["Permissions", () => <Overwrites g={g} id={id} />]);
   if (forum && can(c.permissions, P.MANAGE_CHANNELS)) tabs.splice(1, 0, ["Tags", () => <ForumTags c={c} />]);
   if (c.type !== 4 && can(c.permissions, P.MANAGE_CHANNELS)) tabs.push(["Invites", () => <Invites g={g} channel={c} />]);
@@ -203,7 +212,7 @@ function Overwrites({ g, id }: { g: Guild; id: string }) {
   const [who, setWho] = useState(g.id), o = list.find((x) => x.id === who) ?? list[0]!, path = `/channels/${id}/permissions/${o.id}`;
   const name = (x: Overwrite) => (x.type === 0 ? g.roles.find((r) => r.id === x.id)?.name : g.members.find((m) => m.user.id === x.id)?.user.username) ?? x.id;
   const put = (bit: bigint, to: number) => { const allow = BigInt(o.allow) & ~bit, deny = BigInt(o.deny) & ~bit; return as("PUT", path, { type: o.type, allow: String(to > 0 ? allow | bit : allow), deny: String(to < 0 ? deny | bit : deny) }).catch(() => {}); };
-  return (
+  return <><Private g={g} c={c} />
     <div className="split">
       <div className="side">
         <Combo className="mb-2" label="Add a role or a member" placeholder="Add role or member…" value={[]} onChange={async (v) => { const [type, x] = v[0]!.split(":"); await as("PUT", `/channels/${id}/permissions/${x}`, { type: Number(type), allow: "0", deny: "0" }); setWho(x!); }} list={[
@@ -216,6 +225,5 @@ function Overwrites({ g, id }: { g: Guild; id: string }) {
         {CHANNEL_GROUPS.filter(([, k]) => k.length).map(([title, keys]) => <fieldset key={title}><legend>{title}</legend>{keys.map((k) => { const now = BigInt(o.allow) & P[k] ? 1 : BigInt(o.deny) & P[k] ? -1 : 0; return (
           <div key={k} className="tri"><span>{words(k)}</span><Tri label={words(k)} value={String(now)} onChange={(v) => put(P[k], Number(v))} items={[["-1", "Deny", <X />, DENY], ["0", "Inherit", <Slash />, INHERIT], ["1", "Allow", <Check />, ALLOW]]} /></div>); })}</fieldset>)}
       </div>
-    </div>
-  );
+    </div></>;
 }
