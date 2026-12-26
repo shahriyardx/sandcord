@@ -1,7 +1,7 @@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useState } from "react";
-import { IdCard, MoreHorizontal } from "./icons.tsx";
+import { IdCard, MoreHorizontal, Plus, X } from "./icons.tsx";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { editConnections } from "./apps.tsx";
 import { as, become, control, openDm } from "./api.ts";
@@ -14,6 +14,11 @@ import { ask, Avatar, confirm, Dialog, openMenu, openModal, Tag } from "./ui.tsx
 export const copy = (text: string) => navigator.clipboard.writeText(text).then(() => toast("Copied."), () => toast("The browser did not allow the copy.", true));
 const reasonField = { name: "reason", label: "Reason", placeholder: "Goes into the audit log", max: 512 };
 
+/** The roles that you can give and take: below your own highest role, and not the role of a bot. */
+function rolesICanGive(g: Guild): Role[] {
+  const s = get(), top = topRole(g.members.find((m) => m.user.id === s.me), g, () => true)?.position ?? 0;
+  return can(g.permissions, P.MANAGE_ROLES) ? g.roles.filter((r) => r.id !== g.id && !r.managed && (s.power || g.owner_id === s.me || r.position < top)).sort((a, b) => b.position - a.position) : [];
+}
 /** All that you can do with a person. Items that you have no right for are hidden, as in Discord. */
 export function memberMenu(user: User, guild?: Guild): MenuItem[] {
   const s = get(), m = guild?.members.find((x) => x.user.id === user.id), self = user.id === s.me, path = `/guilds/${guild?.id}/members/${user.id}`;
@@ -31,7 +36,7 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
     ...appItems(2, user.id),
     ...(m && (self ? may(P.CHANGE_NICKNAME) : may(P.MANAGE_NICKNAMES) && above) ? [{ label: "Change nickname", onClick: () => ask("Change nickname", [{ name: "nick", label: "Nickname", value: m.nick ?? "", max: 32, placeholder: user.username }], "Save", (v) => as("PATCH", self && !s.power ? `/guilds/${guild!.id}/members/@me` : path, { nick: v.nick || null })) }] : []),
     ...(may(P.MANAGE_ROLES) ? [{
-      label: "Roles", children: guild!.roles.filter((r) => r.id !== guild!.id && !r.managed && (s.power || guild!.owner_id === s.me || r.position < top(s.me!))).sort((a, b) => b.position - a.position).map((r): MenuItem => {
+      label: "Roles", children: rolesICanGive(guild!).map((r): MenuItem => {
         const on = m!.roles.includes(r.id);
         return { label: r.name, color: r.color, checked: on, onClick: () => as(on ? "DELETE" : "PUT", `${path}/roles/${r.id}`) };
       }).concat([{ label: "Make a new role…", onClick: () => ask("New role", [{ name: "name", label: "Role name", required: true, max: 100 }, { name: "color", label: "Color", type: "color", value: "#99aab5" }], "Create", async (v) => {
@@ -66,7 +71,7 @@ function Profile({ id, fallback, by }: { id: string; fallback: User; by?: DOMRec
       {!self && !user.bot && <Button variant="secondary" className="mx-4 mt-3" onClick={() => { set({ modal: null }); void become(id); }}>Act as {nameOf(user, guild)}</Button>}
       {m && guild && <>
         <h3>Member since</h3><p>{time(Date.parse(m.joined_at), "D")}</p>
-        <h3>Roles</h3><p className="chips">{guild.roles.filter((r) => m.roles.includes(r.id)).sort((a, b) => b.position - a.position).map((r) => <span key={r.id}><i className="dot" style={{ background: r.color ? hex(r.color) : "#99aab5" }} />{r.name}</span>)}{!m.roles.length && "No roles"}</p>
+        <h3>Roles</h3><ProfileRoles g={guild} m={m} />
       </>}
       {user.bot && (() => { const list = s.server?.bots.find((b) => b.id === id)?.commands.filter((c) => c.type === 1 && (!c.guild_id || c.guild_id === guild?.id)).slice(0, 4) ?? []; return list.length > 0 && <><h3>Commands</h3><p className="chips">{list.map((c) => <span key={c.id}>/{c.name}</span>)}</p></>; })()}
       {!user.bot && (self || !!user.connections?.length) && <><h3>Connected accounts</h3><p>{user.connections?.map((c) => `${c.type}: ${c.name}`).join(" • ") || "None"} {self && <button className="plain" onClick={() => editConnections(user)}>Change</button>}</p></>}
@@ -74,6 +79,17 @@ function Profile({ id, fallback, by }: { id: string; fallback: User; by?: DOMRec
       {self && <div className="h-4" />}
     </Dialog>
   );
+}
+
+/** The roles of a person. The dot of a role is a cross when you can take it, as in Discord. */
+function ProfileRoles({ g, m }: { g: Guild; m: Member }) {
+  const mine = rolesICanGive(g), path = (r: Role) => `/guilds/${g.id}/members/${m.user.id}/roles/${r.id}`, free = mine.filter((r) => !m.roles.includes(r.id)), color = (r: Role) => (r.color ? hex(r.color) : "#99aab5");
+  return <div className="chips px-4">
+    {g.roles.filter((r) => m.roles.includes(r.id)).sort((a, b) => b.position - a.position).map((r) => <span key={r.id}>{mine.includes(r)
+      ? <button className="take" style={{ background: color(r) }} aria-label={`Remove the role ${r.name}`} title="Remove role" onClick={() => void as("DELETE", path(r)).catch(() => {})}><X size={8} /></button> : <i className="dot" style={{ background: color(r) }} />}{r.name}</span>)}
+    {free.length > 0 && <button className="give" aria-label="Add a role" title="Add role" onClick={(e) => openMenu(e, free.map((r) => ({ label: r.name, color: r.color, onClick: () => as("PUT", path(r)) })))}><Plus size={12} /></button>}
+    {!m.roles.length && !free.length && <small>No roles</small>}
+  </div>;
 }
 
 const MAX = 200;
