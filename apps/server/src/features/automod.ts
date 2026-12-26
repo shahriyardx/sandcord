@@ -19,7 +19,7 @@ function findWord(text: string, word: string): string | null {
   if (!w) return null;
   return new RegExp(`${word.startsWith("*") ? "" : "(?<![\\p{L}\\p{N}_])"}${w}${word.endsWith("*") ? "" : "(?![\\p{L}\\p{N}_])"}`, "iu").exec(text)?.[0] ?? null;
 }
-// ponytail: Discord uses Rust patterns, which cannot hang. A bad pattern here can make the server slow.
+// ponytail: Discord uses Rust patterns, which are always fast. Bun stops a slow pattern after about half a second, so it cannot hang the server.
 const pattern = (p: string) => new RegExp(p.replace(/^\(\?i\)/, ""), "iu");
 function words(text: string, keywords: string[], patterns: string[], allow: string[]): Pick<Hit, "keyword" | "found"> | null {
   // Words that are allowed do not count, also when a rule would find them.

@@ -350,7 +350,7 @@ test("welcome screen, onboarding, widget, preview and safety actions", async () 
   expect((await ok("GET", `/guilds/${g}`)).features).toContain("WELCOME_SCREEN_ENABLED");
 
   const role = s.world.rolesOf(g).find((r) => r.name === "Member")!.id;
-  const o = await ok("PUT", `/guilds/${g}/onboarding`, { enabled: true, mode: 0, default_channel_ids: [ch], prompts: [{ id: "0", title: "Who?", options: [{ title: "Player", role_ids: [role], channel_ids: [], emoji_name: "🎮" }], single_select: true, required: false, in_onboarding: true, type: 0 }] });
+  const { body: o } = await as("system", "PUT", `/guilds/${g}/onboarding`, { enabled: true, mode: 0, default_channel_ids: [ch], prompts: [{ id: "0", title: "Who?", options: [{ title: "Player", role_ids: [role], channel_ids: [], emoji_name: "🎮" }], single_select: true, required: false, in_onboarding: true, type: 0 }] });
   expect((await ok("GET", `/guilds/${g}/onboarding`)).prompts).toEqual(o.prompts);
   await control("/onboarding", { user_id: bob, guild_id: g, option_ids: [o.prompts[0].options[0].id] });
   expect(s.world.member(g, bob)!.roles).toEqual([role]);
@@ -444,4 +444,13 @@ test("onboarding cannot give a role above your own", async () => {
   const set = (role: string) => as(bob, "PUT", `/guilds/${g}/onboarding`, { enabled: true, prompts: [{ id: "0", title: "Q", options: [{ title: "A", role_ids: [role] }] }] });
   expect((await set(mod.id)).body.code).toBe(50013);
   expect((await set(s.world.member(g, BOT)?.roles[0] ?? mod.id)).body.code).toBe(50013);
+});
+
+test("a slow automod pattern cannot stop the server", async () => {
+  const rule = await ok("POST", `/guilds/${g}/auto-moderation/rules`, { name: "Slow", event_type: 1, trigger_type: 1, enabled: true, trigger_metadata: { regex_patterns: ["(a+)+$", "b[a4]d"] }, actions: [{ type: 1 }] });
+  const start = performance.now();
+  expect((await as(bob, "POST", `/channels/${ch}/messages`, { content: `${"a".repeat(60)}!` })).status).toBe(200);
+  expect(performance.now() - start).toBeLessThan(2000);
+  await as("system", "PATCH", `/guilds/${g}/auto-moderation/rules/${rule.id}`, { trigger_metadata: { regex_patterns: ["b[a4]d"] } });
+  expect((await as(bob, "POST", `/channels/${ch}/messages`, { content: "so B4D" })).status).toBe(400);
 });
