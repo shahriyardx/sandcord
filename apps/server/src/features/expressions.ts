@@ -18,11 +18,11 @@ const goodName = (v: unknown) => {
 };
 const animated = (type: string, bytes: Uint8Array) => type === "image/gif" || type === "image/webp" && Buffer.from(bytes.subarray(0, 64)).includes("ANIM");
 /** You can change your own emoji with one permission, and those of others with the other. */
-const mayManage = (w: World, actor: Actor, guild: ID, owner: ID) => {
+export const mayManage = (w: World, actor: Actor, guild: ID, owner: ID) => {
   const perms = w.permissions(actor, guild);
   if (!(perms & P.MANAGE_GUILD_EXPRESSIONS) && !(owner === actor && perms & P.CREATE_GUILD_EXPRESSIONS)) throw missingPermissions();
 };
-const mayCreate = (w: World, actor: Actor, guild: ID) => { if (!(w.permissions(actor, guild) & (P.CREATE_GUILD_EXPRESSIONS | P.MANAGE_GUILD_EXPRESSIONS))) throw missingPermissions(); };
+export const mayCreate = (w: World, actor: Actor, guild: ID) => { if (!(w.permissions(actor, guild) & (P.CREATE_GUILD_EXPRESSIONS | P.MANAGE_GUILD_EXPRESSIONS))) throw missingPermissions(); };
 
 export function expressions(r: Router, { world: w, me, ownApp, guildOf }: Kit): void {
   const owner = (c: C) => me(c) ?? guildOf(c).owner_id;

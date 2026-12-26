@@ -2,9 +2,10 @@
 import { newId } from "../ids.ts";
 import { P } from "../permissions.ts";
 import { type C, idOf, json, type Kit, limitOf, none, object, type Router, yes } from "../rest.ts";
-import { ApiError, type ID, type ScheduledEvent } from "../types.ts";
+import { ApiError, type ID, type ScheduledEvent, type Stage } from "../types.ts";
 import * as wire from "../wire.ts";
 import { type Actor, diff, int, invalidForm, missingPermissions, str, unknown, type World } from "../world.ts";
+import { endStage } from "./stage.ts";
 
 type Fields = Record<string, any>;
 const AUDITED = ["name", "description", "channel_id", "status", "entity_type", "location", "start", "end"], EPOCH = 1420070400000;
@@ -18,7 +19,7 @@ const exception = (e: ScheduledEvent, x: ScheduledEvent["exceptions"][number]) =
 
 export const scheduledEvent = (w: World, e: ScheduledEvent, count = false) => ({
   id: e.id, guild_id: e.guild_id, name: e.name, description: e.description, channel_id: e.channel_id, creator_id: e.creator_id, ...(w.users.has(e.creator_id) ? { creator: wire.user(w.users.get(e.creator_id)!) } : {}),
-  image: e.image, scheduled_start_time: e.start, scheduled_end_time: e.end, status: e.status, entity_type: e.entity_type, entity_id: null, recurrence_rule: e.recurrence_rule, privacy_level: 2,
+  image: e.image, scheduled_start_time: e.start, scheduled_end_time: e.end, status: e.status, entity_type: e.entity_type, entity_id: e.status === 2 && e.channel_id ? w.stages.get(e.channel_id)?.id ?? null : null, recurrence_rule: e.recurrence_rule, privacy_level: 2,
   entity_metadata: e.location ? { location: e.location } : null, guild_scheduled_event_exceptions: e.exceptions.map((x) => exception(e, x)), ...(count ? { user_count: e.users.length } : {}),
 });
 export const eventsOf = (w: World, guild: ID) => [...w.events.values()].filter((e) => e.guild_id === guild && e.status < 3);
@@ -73,6 +74,16 @@ export function runEvents(w: World, now: number): void {
     if (status !== e.status) { const done = { ...e, status }; w.events.set(e.id, done); emit(w, "UPDATE", done); }
   }
 }
+/** A stage starts for this event. */
+export function startEvent(w: World, s: Stage): void {
+  const e = w.events.get(s.guild_scheduled_event_id!);
+  if (!e || e.channel_id !== s.channel_id || e.status > 2) throw unknown("Guild Scheduled Event", 10070);
+  if (e.status === 1) { const next = { ...e, status: 2 }; w.events.set(e.id, next); emit(w, "UPDATE", next); }
+}
+export function endEvent(w: World, id: ID): void {
+  const e = w.events.get(id);
+  if (e?.status === 2) { const next = { ...e, status: 3 }; w.events.set(id, next); emit(w, "UPDATE", next); }
+}
 /** A person presses "Interested". */
 export function setInterest(w: World, user: ID, id: ID, on: boolean, exceptionId?: ID): void {
   const e = w.events.get(id);
@@ -119,6 +130,8 @@ export function scheduled(r: Router, { world: w, me, guildOf }: Kit): void {
     w.events.set(e.id, e);
     emit(w, "UPDATE", e);
     w.writeAudit(e.guild_id, me(c), 101, e.id, { changes: diff(flat(old), flat(e), AUDITED) });
+    const open = [...w.stages.values()].find((s) => s.guild_scheduled_event_id === e.id);
+    if (open && e.status > 2) endStage(w, open, me(c));
     return json(scheduledEvent(w, e));
   });
   r.delete(one, (c) => {

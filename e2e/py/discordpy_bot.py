@@ -1,10 +1,12 @@
 import fakecord
 fakecord.connect()
 
+import asyncio
 import base64
 import datetime
 import io
 import os
+import pathlib
 import traceback
 import discord
 
@@ -52,6 +54,20 @@ async def fancy(interaction: discord.Interaction):
 @tree.context_menu(name="Info")
 async def info(interaction: discord.Interaction, member: discord.Member):
     await interaction.response.send_message(f"info {member.name}")
+
+
+class OggFile(discord.AudioSource):
+    """Plays a file that is Opus already, so the test needs no other program."""
+
+    def __init__(self, path):
+        self.packets = discord.oggparse.OggStream(open(path, "rb")).iter_packets()
+        next(self.packets), next(self.packets)  # the two packets with the names
+
+    def read(self):
+        return next(self.packets, b"")
+
+    def is_opus(self):
+        return True
 
 
 @client.event
@@ -112,6 +128,17 @@ async def on_message(message):
             await message.channel.send(f"extras failed: {traceback.format_exc()[-1800:]}")
     if message.content == "!heard":
         await message.channel.send(f"heard {len(heard)} of 10: {heard}")
+    if message.content == "!sound":
+        try:
+            line = await message.author.voice.channel.connect(timeout=8, reconnect=False)
+            done = asyncio.Event()
+            loop = asyncio.get_running_loop()
+            line.play(OggFile(pathlib.Path(__file__).parent.parent / "beep.ogg"), after=lambda e: loop.call_soon_threadsafe(done.set))
+            await asyncio.wait_for(done.wait(), 8)
+            await message.channel.send("played")
+            await line.disconnect()
+        except Exception:
+            await message.channel.send(f"sound failed: {traceback.format_exc()[-1800:]}")
     if message.content == "!ping":
         await message.reply("pong")
     if message.content == "!card":

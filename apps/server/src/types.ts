@@ -120,7 +120,11 @@ export interface Message {
 export interface VoiceState {
   guild_id: ID; user_id: ID; channel_id: ID; session_id: string; self_mute: boolean; self_deaf: boolean; mute: boolean; deaf: boolean;
   self_video: boolean; self_stream: boolean;
+  /** True for a listener in a stage channel, and for a person who has no permission to speak. */
+  suppress: boolean; request_to_speak: string | null;
 }
+export interface SoundboardSound { id: ID; guild_id: ID; user_id: ID; name: string; volume: number; emoji_id: ID | null; emoji_name: string | null }
+export interface Stage { id: ID; guild_id: ID; channel_id: ID; topic: string; privacy_level: number; guild_scheduled_event_id: ID | null; quiet_since: number | null }
 export interface Presence { status: "online" | "idle" | "dnd" | "offline"; activities: any[] }
 export interface AuditEntry {
   id: ID; guild_id: ID; action_type: number; user_id: ID | null; target_id: ID | null;

@@ -5,6 +5,8 @@ import type { World } from "./world.ts";
 import type {
   App, Attachment, AuditEntry, Channel, Command, Emoji, Guild, GuildSettings, ID, InteractionInfo, Member, Message, Overwrite, Poll, Role, Sticker, ThreadMember, User, VoiceState,
 } from "./types.ts";
+import { guildSound, soundsOf } from "./features/sounds.ts";
+import { stage } from "./features/stage.ts";
 
 export const user = (u: User) => ({
   id: u.id, username: u.username, discriminator: "0", global_name: u.global_name, avatar: u.avatar,
@@ -131,7 +133,7 @@ export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean, 
     threads: w.threadsOf(g.id).filter((t) => !t.thread!.archived && w.permissions(appId, g.id, t) & P.VIEW_CHANNEL).map((t) => channel(w, t, appId)),
     presences: presences ? members.filter((m) => w.presence(m.user_id).status !== "offline").map((m) => presence(w, g.id, m.user_id)) : [],
     voice_states: [...w.voice.values()].filter((v) => v.guild_id === g.id).map((v) => { const { guild_id: _, member: __, ...rest } = voiceState(w, v, v.channel_id); return rest; }),
-    stage_instances: [], guild_scheduled_events: eventsOf(w, g.id).filter((e) => !e.channel_id || w.permissions(appId, g.id, w.channels.get(e.channel_id)) & P.VIEW_CHANNEL).map((e) => scheduledEvent(w, e, true)), soundboard_sounds: [],
+    stage_instances: [...w.stages.values()].filter((s) => s.guild_id === g.id).map(stage), guild_scheduled_events: eventsOf(w, g.id).filter((e) => !e.channel_id || w.permissions(appId, g.id, w.channels.get(e.channel_id)) & P.VIEW_CHANNEL).map((e) => scheduledEvent(w, e, true)), soundboard_sounds: soundsOf(w, g.id).map((x) => guildSound(w, x)),
   };
 };
 
@@ -139,8 +141,8 @@ export const voiceState = (w: World, v: VoiceState, channelId: ID | null) => {
   const m = w.member(v.guild_id, v.user_id);
   return {
     guild_id: v.guild_id as ID | undefined, channel_id: channelId, user_id: v.user_id, session_id: v.session_id, deaf: v.deaf, mute: v.mute,
-    self_deaf: v.self_deaf, self_mute: v.self_mute, self_stream: v.self_stream, self_video: v.self_video, suppress: false,
-    request_to_speak_timestamp: null, ...(m ? { member: member(w, m) as any } : {}),
+    self_deaf: v.self_deaf, self_mute: v.self_mute, self_stream: v.self_stream, self_video: v.self_video, suppress: v.suppress,
+    request_to_speak_timestamp: v.request_to_speak, ...(m ? { member: member(w, m) as any } : {}),
   };
 };
 

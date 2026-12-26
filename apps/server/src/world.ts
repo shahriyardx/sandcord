@@ -8,7 +8,7 @@ import { ALL, computePermissions, DEFAULT_EVERYONE, DM_PERMISSIONS, isAbove, P }
 import { Table } from "./store.ts";
 import {
   ApiError, type App, type AutomodRule, type Attachment, type AuditEntry, type Ban, type Channel, type Guild, type GuildSettings, type ID, type Member,
-  type Message, type Overwrite, type Presence, type Emoji, type Invite, type JoinRequest, type Role, type ScheduledEvent, type Sticker, type Template, type ThreadMember, type Upload, type Webhook, type User, type VoiceState, type WorldEvent,
+  type Message, type Overwrite, type Presence, type Emoji, type Invite, type JoinRequest, type Role, type ScheduledEvent, type SoundboardSound, type Stage, type Sticker, type Template, type ThreadMember, type Upload, type Webhook, type User, type VoiceState, type WorldEvent,
 } from "./types.ts";
 import * as wire from "./wire.ts";
 
@@ -20,6 +20,7 @@ import { moderate, moderateName } from "./features/automod.ts";
 import { integrationChanged } from "./features/community.ts";
 import { runEvents, scheduledEvent } from "./features/scheduled.ts";
 import { findEmoji } from "./features/expressions.ts";
+import { endStage, endStages } from "./features/stage.ts";
 
 export { invalidForm } from "./embeds.ts";
 
@@ -68,9 +69,13 @@ export class World {
   users: Table<User>; apps: Table<App>; guilds: Table<Guild>; roles: Table<Role>; channels: Table<Channel>;
   members: Table<Member>; bans: Table<Ban>; messages: Table<Message>; audit: Table<AuditEntry>; files: Files;
   threadMembers: Table<ThreadMember>; emojis: Table<Emoji>; stickers: Table<Sticker>; webhooks: Table<Webhook>; invites: Table<Invite>; templates: Table<Template>;
-  events: Table<ScheduledEvent>; rules: Table<AutomodRule>; requests: Table<JoinRequest>;
+  events: Table<ScheduledEvent>; rules: Table<AutomodRule>; requests: Table<JoinRequest>; sounds: Table<SoundboardSound>;
   /** Voice and presence are live state. They start empty after a restart, as on Discord. */
   voice = new Map<string, VoiceState>();
+  /** Open stages, by channel. */
+  stages = new Map<ID, Stage>();
+  /** When the first person joined, in seconds, by channel. */
+  voiceStart = new Map<ID, number>();
   presences = new Map<ID, Presence>();
   /** The address in links to files. The server sets it. */
   baseUrl = "";
@@ -90,7 +95,7 @@ export class World {
     this.audit = new Table(db, "audit"); this.files = new Files(db);
     this.threadMembers = new Table(db, "thread_member"); this.emojis = new Table(db, "emoji"); this.stickers = new Table(db, "sticker");
     this.webhooks = new Table(db, "webhook"); this.invites = new Table(db, "invite"); this.templates = new Table(db, "template");
-    this.events = new Table(db, "scheduled_event"); this.rules = new Table(db, "automod_rule"); this.requests = new Table(db, "join_request");
+    this.events = new Table(db, "scheduled_event"); this.rules = new Table(db, "automod_rule"); this.requests = new Table(db, "join_request"); this.sounds = new Table(db, "sound");
     if (this.users.size === 0) this.seed();
   }
 
@@ -326,9 +331,11 @@ export class World {
     for (const [k, m] of [...this.threadMembers]) if (channels.has(m.thread_id)) this.threadMembers.delete(k);
     for (const m of [...this.messages.values()]) if (channels.has(m.channel_id)) this.forget(m);
     for (const c of channels) this.channels.delete(c);
-    for (const table of [this.roles, this.members, this.bans, this.audit, this.emojis, this.stickers, this.webhooks, this.invites, this.templates, this.events, this.rules, this.requests] as Table<{ guild_id: ID }>[])
+    for (const table of [this.roles, this.members, this.bans, this.audit, this.emojis, this.stickers, this.webhooks, this.invites, this.templates, this.events, this.rules, this.requests, this.sounds] as Table<{ guild_id: ID }>[])
       for (const [k, v] of [...table]) if (v.guild_id === id) table.delete(k);
     for (const [k, v] of [...this.voice]) if (v.guild_id === id) this.voice.delete(k);
+    for (const [k, v] of [...this.stages]) if (v.guild_id === id) this.stages.delete(k);
+    for (const c of channels) this.voiceStart.delete(c);
     this.guilds.delete(id);
     this.emit({ t: "GUILD_DELETE", guild_id: id, d: { id } });
   }
@@ -536,6 +543,7 @@ export class World {
     if (!c.guild_id) return c; // Closing a direct message only hides it.
     this.channel(actor, id, P.MANAGE_CHANNELS);
     for (const v of [...this.voice.values()]) if (v.channel_id === id) this.#endVoice(v);
+    if (this.stages.has(id)) endStage(this, this.stages.get(id)!, actor, true);
     for (const t of this.threadsOf(c.guild_id)) if (t.parent_id === id) this.dropChannel(t);
     this.dropChannel(c, false);
     this.emit({ t: "CHANNEL_DELETE", guild_id: c.guild_id, channel_id: id, d: wire.channel(this, c) });
@@ -755,7 +763,7 @@ export class World {
     this.emit({ t: "GUILD_MEMBER_UPDATE", guild_id: m.guild_id, d: { ...wire.member(this, m), guild_id: m.guild_id } });
   }
 
-  // ---- Voice (who is where; there is no sound) ----
+  // ---- Voice (who is where; voice.ts has the sound) ----
   #checkVoiceEdit(actor: Actor, guildId: ID, userId: ID, patch: Fields): (() => void) | null {
     if (patch.channel_id === undefined && patch.mute == null && patch.deaf == null) return null;
     const v = this.voice.get(`${guildId}:${userId}`);
@@ -770,23 +778,35 @@ export class World {
         this.writeAudit(guildId, actor, 27, null, { options: { count: "1" } });
         return;
       }
-      this.#saveVoice({ ...v, channel_id: to?.id ?? v.channel_id, mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf });
+      this.saveVoice({ ...v, channel_id: to?.id ?? v.channel_id, mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf });
       if (to) this.writeAudit(guildId, actor, 26, null, { options: { channel_id: to.id, count: "1" } });
       this.writeAudit(guildId, actor, 24, userId, { changes: diff(v, { mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf }, ["mute", "deaf"]) });
     };
   }
   #voiceChannel(actor: Actor, guildId: ID, id: ID): Channel {
     const c = this.channel(actor, id, P.CONNECT);
-    if (c.guild_id !== guildId || c.type !== 2) throw new ApiError(400, 50024, "Cannot execute action on this channel type");
+    if (c.guild_id !== guildId || c.type !== 2 && c.type !== 13) throw new ApiError(400, 50024, "Cannot execute action on this channel type");
     return c;
   }
-  #saveVoice(v: VoiceState) {
+  saveVoice(v: VoiceState) {
+    const old = this.voice.get(`${v.guild_id}:${v.user_id}`)?.channel_id;
+    // In another channel, the right to speak starts again.
+    if (old !== v.channel_id) { const c = this.channels.get(v.channel_id)!; v = { ...v, request_to_speak: null, suppress: c.type === 13 || !(this.permissions(v.user_id, v.guild_id, c) & P.SPEAK) }; }
     this.voice.set(`${v.guild_id}:${v.user_id}`, v);
     this.emit({ t: "VOICE_STATE_UPDATE", guild_id: v.guild_id, d: wire.voiceState(this, v, v.channel_id) });
+    for (const id of new Set([old, v.channel_id])) if (id) this.#countVoice(v.guild_id, id);
+  }
+  /** A voice session starts with the first person and ends with the last. */
+  #countVoice(guild_id: ID, id: ID) {
+    const busy = [...this.voice.values()].some((v) => v.channel_id === id);
+    if (busy === this.voiceStart.has(id)) return;
+    if (busy) this.voiceStart.set(id, Math.floor(Date.now() / 1000)); else this.voiceStart.delete(id);
+    this.emit({ t: "VOICE_CHANNEL_START_TIME_UPDATE", guild_id, channel_id: id, d: { id, guild_id, voice_start_time: this.voiceStart.get(id) ?? null } });
   }
   #endVoice(v: VoiceState) {
     this.voice.delete(`${v.guild_id}:${v.user_id}`);
     this.emit({ t: "VOICE_STATE_UPDATE", guild_id: v.guild_id, d: wire.voiceState(this, v, null) });
+    this.#countVoice(v.guild_id, v.channel_id);
   }
 
   /** A user joins, moves, mutes themself, or leaves (channel_id null). */
@@ -808,9 +828,10 @@ export class World {
       mute: old?.mute ?? false, deaf: old?.deaf ?? false,
       self_mute: patch.self_mute ?? old?.self_mute ?? false, self_deaf: patch.self_deaf ?? old?.self_deaf ?? false,
       self_video: patch.self_video ?? old?.self_video ?? false, self_stream: patch.self_stream ?? old?.self_stream ?? false,
+      suppress: old?.suppress ?? false, request_to_speak: old?.request_to_speak ?? null,
     };
-    this.#saveVoice(v);
-    return v;
+    this.saveVoice(v);
+    return this.voice.get(`${guildId}:${userId}`)!;
   }
   voiceStateOf(actor: Actor, guildId: ID, userId: ID) {
     this.guild(actor, guildId);
@@ -1122,7 +1143,7 @@ export class World {
   }
 
   /** Things that happen with time. The server calls this again and again. */
-  tick(now = Date.now()): void { archiveOld(this, now); endPolls(this, now); endInvites(this, now); runEvents(this, now); }
+  tick(now = Date.now()): void { archiveOld(this, now); endPolls(this, now); endInvites(this, now); runEvents(this, now); endStages(this, now); }
 
   auditLog(actor: Actor, guildId: ID, q: { limit: number; user_id?: ID; target_id?: ID; action_type?: number; before?: ID; after?: ID }) {
     this.guild(actor, guildId, P.VIEW_AUDIT_LOG);
@@ -1161,9 +1182,9 @@ export class World {
     const bots = [...this.apps.values()].map((a) => ({ app: a, user: this.users.get(a.id)! }));
     for (const { app } of bots) for (const g of this.guildsOf(app.id))
       this.emit({ t: "GUILD_DELETE", guild_id: g.id, only_app: app.id, d: { id: g.id } });
-    for (const t of [this.users, this.guilds, this.roles, this.channels, this.members, this.bans, this.messages, this.audit, this.threadMembers, this.emojis, this.stickers, this.webhooks, this.invites, this.templates, this.events, this.rules, this.requests]) t.clear();
+    for (const t of [this.users, this.guilds, this.roles, this.channels, this.members, this.bans, this.messages, this.audit, this.threadMembers, this.emojis, this.stickers, this.webhooks, this.invites, this.templates, this.events, this.rules, this.requests, this.sounds]) t.clear();
     for (const [id] of [...this.presences]) if (!bots.some((b) => b.app.id === id)) this.presences.delete(id);
-    this.voice.clear();
+    this.voice.clear(); this.stages.clear(); this.voiceStart.clear();
     this.files.clear();
     for (const { user } of bots) this.users.set(user.id, { ...user, avatar: null });
     this.seed();

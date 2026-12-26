@@ -10,11 +10,14 @@ import { createRest, json, Limits } from "./rest.ts";
 import { openDb } from "./store.ts";
 import * as wire from "./wire.ts";
 import { World } from "./world.ts";
+import { VoiceServer, type VoiceData } from "./voice.ts";
+import { standardSound } from "./features/sounds.ts";
 
 export interface Options { port?: number; host?: string; dbPath?: string; password?: string;
   /** True in a container that shares its port with 127.0.0.1 only. The port rule of the container then does the work of `host`. */
   container?: boolean }
 interface LiveData { kind: "live"; stop?: () => void }
+type SocketData = GatewayData | VoiceData | LiveData;
 
 const same = (a: string, b: string) => {
   const hash = (s: string) => createHash("sha256").update(s).digest();
@@ -41,6 +44,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     if (kind === "embed" && owner === "avatars") return defaultAvatar(parseInt(name ?? "0", 10) || 0);
     if (kind === "stickers" && wire.packSticker(owner?.replace(/\.\w+$/, "") ?? "")) return defaultAvatar(Number(owner!.replace(/\.\w+$/, "").slice(-1)));
     if (kind === "emojis" || kind === "stickers") return world.files.response(`${kind}/${owner?.replace(/\.\w+$/, "")}`);
+    if (kind === "soundboard-sounds") return standardSound(owner ?? "") ?? world.files.response(`${kind}/${owner?.replace(/\.\w+$/, "")}`);
     if (kind === "attachments") {
       const key = `attachments/${owner}/${name}`;
       if (password && !same(query.get("hm") ?? "", world.sign(key).slice(4))) return new Response("This link is not valid.", { status: 403 });
@@ -66,7 +70,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     return null;
   };
 
-  const server = Bun.serve<GatewayData | LiveData>({
+  const server = Bun.serve<SocketData>({
     port, hostname: host,
     async fetch(req, srv) {
       const url = new URL(req.url);
@@ -88,6 +92,11 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
         const compress = url.searchParams.get("compress");
         return srv.upgrade(req, { data: { kind: "gateway", compress, url: gatewayUrl } }) ? undefined : new Response("WebSocket needed", { status: 426 });
       }
+      // A bot brings a token for this, so the address has no password.
+      if (path === "/voice" || path === "/voice/") {
+        const at = url.hostname.replace(/^\[|\]$/g, "");
+        return srv.upgrade(req, { data: { kind: "voice", host: at === "localhost" ? "127.0.0.1" : at, version: Math.min(8, Number(url.searchParams.get("v")) || 8) } }) ? undefined : new Response("WebSocket needed", { status: 426 });
+      }
       // Links to files use the address that the bot uses.
       if (path.startsWith("/api/")) world.baseUrl = url.origin;
       if (path.startsWith("/cdn/")) return cdn(path, url.searchParams);
@@ -106,17 +115,27 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     websocket: {
       open(ws) {
         if (ws.data.kind === "gateway") return gateway.open(ws as ServerWebSocket<GatewayData>);
+        if (ws.data.kind === "voice") return voice.open(ws as ServerWebSocket<VoiceData>);
+        listeners.add(ws);
         const a = world.onEvent((e) => ws.send(JSON.stringify({ type: "event", ...e, ...(e.guild_id === null && e.channel_id ? { recipient_ids: world.channels.get(e.channel_id)?.recipient_ids } : {}) })));
         const b = log.onEntry((e) => ws.send(JSON.stringify({ type: "log", ...e })));
-        ws.data.stop = () => { a(); b(); };
+        ws.data.stop = () => { a(); b(); listeners.delete(ws); };
       },
-      message(ws, raw) { if (ws.data.kind === "gateway") gateway.message(ws as ServerWebSocket<GatewayData>, raw); },
-      close(ws, code) { if (ws.data.kind === "gateway") gateway.close(ws as ServerWebSocket<GatewayData>, code); else ws.data.stop?.(); },
+      message(ws, raw) {
+        if (ws.data.kind === "gateway") return gateway.message(ws as ServerWebSocket<GatewayData>, raw);
+        if (ws.data.kind === "voice") return voice.message(ws as ServerWebSocket<VoiceData>, raw);
+        let m: any;
+        try { m = JSON.parse(raw.toString()); } catch { return; }
+        if (m?.type === "say") voice.say(String(m.user_id), String(m.guild_id), Buffer.from(String(m.data), "base64"));
+      },
+      close(ws, code) { if (ws.data.kind === "gateway") gateway.close(ws as ServerWebSocket<GatewayData>, code); else if (ws.data.kind === "voice") voice.close(ws as ServerWebSocket<VoiceData>); else ws.data.stop?.(); },
     },
   });
+  const voice = new VoiceServer(world, gateway, log, ["localhost", "::1", "[::1]"].includes(host) ? "127.0.0.1" : host, server.port!), listeners = new Set<ServerWebSocket<SocketData>>();
+  voice.onSound = (sound) => { const text = JSON.stringify({ type: "sound", ...sound }); for (const ws of listeners) ws.send(text); };
   const clock = setInterval(() => world.tick(), 5000);
   clock.unref();
   const origin = `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${server.port}`;
   world.baseUrl = origin;
-  return { url: origin, world, log, gateway, limits, interactions, stop: async () => { clearInterval(clock); gateway.stop(); await server.stop(true); db.close(); } };
+  return { url: origin, world, log, gateway, limits, interactions, stop: async () => { clearInterval(clock); gateway.stop(); voice.stop(); await server.stop(true); db.close(); } };
 }

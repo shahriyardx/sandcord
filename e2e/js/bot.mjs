@@ -3,6 +3,8 @@ import {
   ActionRowBuilder, ApplicationCommandType, ButtonBuilder, ButtonStyle, ChannelType, Client, ContainerBuilder, ContextMenuCommandBuilder, EmbedBuilder, Events, GatewayIntentBits as I,
   LabelBuilder, MessageFlags, ModalBuilder, SlashCommandBuilder, StringSelectMenuBuilder, TextInputBuilder, TextInputStyle,
 } from "discord.js";
+import { AudioPlayerStatus, createAudioPlayer, createAudioResource, entersState, joinVoiceChannel, StreamType, VoiceConnectionStatus } from "@discordjs/voice";
+import { createReadStream } from "node:fs";
 connect();
 
 const client = new Client({ intents: Object.values(I).filter((x) => typeof x === "number") });
@@ -67,6 +69,22 @@ client.on(Events.GuildMemberAdd, async (member) => {
 client.on(Events.MessageCreate, async (message) => {
   if (message.content === "!extras") await message.channel.send(await extras(message).then(() => "extras ok", (e) => `extras failed: ${e.stack}`.slice(0, 1900)));
   if (message.content === "!heard") await message.channel.send(`heard ${heard.size} of 10: ${[...heard]}`);
+  if (message.content === "!sound") {
+    const channel = message.member.voice.channel;
+    const line = joinVoiceChannel({ channelId: channel.id, guildId: channel.guild.id, adapterCreator: channel.guild.voiceAdapterCreator, selfDeaf: false });
+    try {
+      await entersState(line, VoiceConnectionStatus.Ready, 8000);
+      const player = createAudioPlayer();
+      line.subscribe(player);
+      player.play(createAudioResource(createReadStream(new URL("../beep.ogg", import.meta.url)), { inputType: StreamType.OggOpus }));
+      await entersState(player, AudioPlayerStatus.Playing, 5000);
+      await entersState(player, AudioPlayerStatus.Idle, 5000);
+      await message.channel.send("played");
+      const packet = await new Promise((done) => line.receiver.subscribe(message.author.id).once("data", done));
+      await message.channel.send(`you said ${packet}`);
+    } catch (e) { await message.channel.send(`sound failed: ${e.stack}`); }
+    line.destroy();
+  }
   if (message.content === "!ping") await message.reply("pong");
   if (message.content === "!card") {
     const picture = Buffer.from(await (await fetch(message.author.displayAvatarURL({ extension: "png" }))).arrayBuffer());

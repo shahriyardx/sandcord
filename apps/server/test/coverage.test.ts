@@ -5,7 +5,6 @@ import { routes } from "./spec.ts";
 
 /** Calls that later versions bring. Remove a line when its version is done. */
 const later = [
-  /soundboard|stage-instance|\/voice\/regions/,
   /lobb|entitlement|sku|subscription|role-connection|activity|partner-sdk|\/oauth2\/(?!applications)|attachment|connections|target-users|insight/, /\/users\/@me\/guilds\/.*\/member/,
 ];
 

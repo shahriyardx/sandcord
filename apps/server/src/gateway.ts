@@ -7,6 +7,7 @@ import { ApiError, type App, type ID, type WorldEvent } from "./types.ts";
 import * as wire from "./wire.ts";
 import type { Limits } from "./rest.ts";
 import type { World } from "./world.ts";
+import { guildSound, soundsOf } from "./features/sounds.ts";
 
 const I = {
   GUILDS: 1 << 0, GUILD_MEMBERS: 1 << 1, GUILD_MODERATION: 1 << 2, GUILD_EXPRESSIONS: 1 << 3, GUILD_INTEGRATIONS: 1 << 4, GUILD_WEBHOOKS: 1 << 5, GUILD_INVITES: 1 << 6, GUILD_VOICE_STATES: 1 << 7, GUILD_PRESENCES: 1 << 8, GUILD_MESSAGES: 1 << 9,
@@ -23,7 +24,7 @@ function intentFor(t: string, isDm: boolean): number {
   if (t.startsWith("MESSAGE_POLL_")) return isDm ? I.DIRECT_MESSAGE_POLLS : I.GUILD_MESSAGE_POLLS;
   if (isDm) return t.startsWith("MESSAGE_REACTION") ? I.DIRECT_MESSAGE_REACTIONS : t === "TYPING_START" ? I.DIRECT_MESSAGE_TYPING : I.DIRECT_MESSAGES;
   if (t === "PRESENCE_UPDATE") return I.GUILD_PRESENCES;
-  if (t === "VOICE_STATE_UPDATE") return I.GUILD_VOICE_STATES;
+  if (t === "VOICE_STATE_UPDATE" || t === "VOICE_CHANNEL_EFFECT_SEND") return I.GUILD_VOICE_STATES;
   if (t === "GUILD_AUDIT_LOG_ENTRY_CREATE") return I.GUILD_MODERATION;
   if (t.startsWith("MESSAGE_REACTION")) return I.GUILD_MESSAGE_REACTIONS;
   if (t.startsWith("MESSAGE_")) return I.GUILD_MESSAGES;
@@ -106,6 +107,8 @@ class Session {
 
 export class Gateway {
   #sessions = new Map<string, Session>();
+  /** A bot joined a voice channel. The voice server sets it. */
+  onVoice: (appId: ID, guildId: ID) => void = () => {};
   constructor(private world: World, private log: Log, private limits: Limits) {
     world.onEvent((e) => { for (const s of this.#sessions.values()) this.#route(s, e); });
   }
@@ -113,11 +116,13 @@ export class Gateway {
   /** Bots that are online now. */
   online(): ID[] { return [...new Set([...this.#sessions.values()].filter((s) => s.conn).map((s) => s.app.id))]; }
 
-  /** Sends an event to the one connected shard that has the server. Gives false if the bot is offline. */
-  deliver(appId: ID, guildId: ID | null, t: string, d: any): boolean {
-    const s = [...this.#sessions.values()].find((x) => x.app.id === appId && x.conn && this.#onShard(x, guildId));
+  /** `d` can be a function that gets the address the bot uses.
+   *  Sends an event to the one connected shard that has the server. Gives false if the bot is offline. */
+  deliver(appId: ID, guildId: ID | null, t: string, d: any, session?: string): boolean {
+    const s = [...this.#sessions.values()].find((x) => (!session || x.id === session) && x.app.id === appId && x.conn && this.#onShard(x, guildId));
     if (!s) return false;
-    this.log.add({ kind: "event", app_id: appId, t, d });
+    if (typeof d === "function") d = d(new URL(s.conn!.ws.data.url).host);
+    this.log.add({ kind: "event", app_id: appId, t, d: t === "VOICE_SERVER_UPDATE" ? { ...d, token: "(hidden)" } : d });
     s.dispatch(t, d);
     return true;
   }
@@ -159,6 +164,7 @@ export class Gateway {
     if (e.t === "GUILD_AUDIT_LOG_ENTRY_CREATE" && !(this.world.permissions(app.id, e.guild_id) & P.VIEW_AUDIT_LOG)) return skip("bot cannot see the audit log");
     if (e.t.startsWith("AUTO_MODERATION_") && !(this.world.permissions(app.id, e.guild_id) & P.MANAGE_GUILD)) return skip("bot does not have the permission MANAGE_GUILD");
     if (e.t.startsWith("INVITE_") && !(this.world.permissions(app.id, e.guild_id, c) & P.MANAGE_CHANNELS)) return skip("bot does not have the permission MANAGE_CHANNELS");
+    if (e.t === "VOICE_CHANNEL_EFFECT_SEND" && this.world.voice.get(`${e.guild_id}:${app.id}`)?.channel_id !== e.channel_id) return skip("bot is not in this voice channel");
     let d = e.d;
     if (e.t === "GUILD_CREATE") {
       const g = this.world.guilds.get(e.guild_id!);
@@ -220,8 +226,13 @@ export class Gateway {
     if (!conn.session) return conn.close(4003, "Not authenticated.");
     if (p.op === 8) return this.#requestMembers(conn.session, p.d ?? {});
     if (p.op === 3) return this.#setPresence(conn.session, p.d ?? {});
-    if (p.op === 4) return this.#setVoice(conn.session, p.d ?? {});
-    if (p.op === 31) return; // The soundboard comes with version 4.
+    if (p.op === 4) {
+      // discord.py misses the answer if it comes at once. Real Discord is never that fast.
+      const s = conn.session;
+      return void setTimeout(() => { if (this.#sessions.has(s.id)) this.#setVoice(s, p.d ?? {}); }, 50);
+    }
+    if (p.op === 31) return this.#requestSounds(conn.session, p.d ?? {});
+    if (p.op === 43) return this.#requestChannelInfo(conn.session, p.d ?? {});
     conn.close(4001, "Unknown opcode.");
   }
 
@@ -281,11 +292,21 @@ export class Gateway {
   #setVoice(s: Session, d: any): void {
     const guild_id = String(d.guild_id);
     try {
-      const v = this.world.setVoice(s.app.id, guild_id, { ...d, channel_id: d.channel_id ?? null, session_id: s.id });
-      // No endpoint means "wait for a voice server". The sound part of voice comes with version 4.
-      if (v) s.dispatch("VOICE_SERVER_UPDATE", { token: "fakecord", guild_id, endpoint: null });
+      if (this.world.setVoice(s.app.id, guild_id, { ...d, channel_id: d.channel_id ?? null, session_id: s.id })) this.onVoice(s.app.id, guild_id);
     } catch (e) { this.#refused(s, "voice", e); }
   }
+  #requestSounds(s: Session, d: any): void {
+    for (const guild_id of [...new Set([d.guild_ids ?? []].flat().map(String))]) if (this.world.member(guild_id, s.app.id) && this.#onShard(s, guild_id))
+      this.#answer(s, "SOUNDBOARD_SOUNDS", { guild_id, soundboard_sounds: soundsOf(this.world, guild_id).map((x) => guildSound(this.world, x)) });
+  }
+  /** Gives the channels that have something to tell. */
+  #requestChannelInfo(s: Session, d: any): void {
+    const guild_id = String(d.guild_id), want = (k: string) => [d.fields ?? []].flat().includes(k), w = this.world;
+    if (!w.member(guild_id, s.app.id)) return;
+    const channels = w.channelsOf(guild_id).filter((c) => (c.type === 2 || c.type === 13) && w.permissions(s.app.id, guild_id, c) & P.VIEW_CHANNEL && (want("status") && c.status || want("voice_start_time") && w.voiceStart.has(c.id)));
+    this.#answer(s, "CHANNEL_INFO", { guild_id, channels: channels.map((c) => ({ id: c.id, ...(want("status") ? { status: c.status ?? null } : {}), ...(want("voice_start_time") ? { voice_start_time: w.voiceStart.get(c.id) ?? null } : {}) })) });
+  }
+  #answer(s: Session, t: string, d: unknown): void { this.log.add({ kind: "event", app_id: s.app.id, t, d }); s.dispatch(t, d); }
   /** Discord ignores a wrong presence or voice request. We also write it in the log. */
   #refused(s: Session, what: string, e: unknown): void {
     if (!(e instanceof ApiError)) throw e;

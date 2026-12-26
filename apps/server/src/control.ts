@@ -12,6 +12,7 @@ import { errorBody, json, type Limits } from "./rest.ts";
 import { ApiError } from "./types.ts";
 import * as wire from "./wire.ts";
 import { SYSTEM, type World } from "./world.ts";
+import { voiceEffect } from "./features/sounds.ts";
 
 /** The API of our own web pages, at /fakecord. It can act as any fake user. */
 export function createControl(world: World, gateway: Gateway, log: Log, limits: Limits, interactions: Interactions): Hono {
@@ -90,6 +91,8 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   /** Moves the clock, so that you do not wait for a thread to archive or a poll to end. */
   post("/tick", (b) => world.tick(Date.now() + (Number(b.minutes) || 0) * 60_000));
   post("/typing", (b) => world.typing(id(b, "user_id"), id(b, "channel_id")));
+  /** Shows an emoji in the voice channel that the person is in. */
+  post("/voice/effect", (b) => voiceEffect(world, id(b, "user_id"), world.voice.get(`${b.guild_id}:${b.user_id}`)?.channel_id ?? "", { emoji: id(b, "emoji") }));
   post("/voice", (b) => world.setVoice(id(b, "user_id"), id(b, "guild_id"), b));
   post("/presence", (b) => world.setPresence(id(b, "user_id"), b));
   post("/user", (b) => wire.user(b.user_id ? world.editUser(id(b, "user_id"), b) : world.createUser(b.username, b.global_name ? { global_name: String(b.global_name) } : {})));

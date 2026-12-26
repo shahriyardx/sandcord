@@ -3,6 +3,8 @@ import { checkCommand, permissionsOf } from "./commands.ts";
 import { automod } from "./features/automod.ts";
 import { community } from "./features/community.ts";
 import { expressions } from "./features/expressions.ts";
+import { sounds } from "./features/sounds.ts";
+import { stages } from "./features/stage.ts";
 import { invites } from "./features/invites.ts";
 import { polls } from "./features/polls.ts";
 import { scheduled } from "./features/scheduled.ts";
@@ -392,10 +394,8 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.delete("/guilds/:guild/bans/:user", (c) => { world.unban(me(c), c.req.param("guild"), target(c)); return none(); });
   r.post("/guilds/:guild/bulk-ban", (c) => { const b = object(c.get("body")); return json(world.bulkBan(me(c), c.req.param("guild"), b.user_ids, banSeconds(b))); });
 
-  // ---- Voice (no sound yet) ----
+  // ---- Voice ----
   r.get("/guilds/:guild/voice-states/:user", (c) => json(world.voiceStateOf(me(c), c.req.param("guild"), target(c))));
-  // These two change speaker rights in a stage channel. Stage channels come with version 4.
-  r.patch("/guilds/:guild/voice-states/:user", (c) => { world.voiceStateOf(me(c), c.req.param("guild"), target(c)); return none(); });
   r.put("/channels/:channel/voice-status", (c) => { world.setVoiceStatus(me(c), c.req.param("channel"), object(c.get("body")).status); return none(); });
 
   // ---- Channels ----
@@ -445,7 +445,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.delete(`${msgs}/:message`, (c) => { world.deleteMessage(me(c), c.req.param("channel"), c.req.param("message")); return none(); });
 
   const kit: Kit = { world, interactions, me, self, appOf, ownApp, guildOf, target, show };
-  for (const mount of [threads, expressions, polls, webhooks, invites, scheduled, automod, community]) mount(r, kit);
+  for (const mount of [threads, expressions, polls, webhooks, invites, scheduled, automod, community, sounds, stages]) mount(r, kit);
 
   // ---- Reactions ----
   const reactions = `${msgs}/:message/reactions`;

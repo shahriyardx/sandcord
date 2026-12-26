@@ -1,12 +1,14 @@
 "use strict";
 const { spawnSync } = require("node:child_process");
 const dns = require("node:dns");
+const net = require("node:net");
+const tls = require("node:tls");
 const { createRequire } = require("node:module");
 const path = require("node:path");
 const { promisify } = require("node:util");
 
 const DEFAULT_URL = "http://127.0.0.1:4500";
-const BLOCKED = /(^|\.)(discord\.com|discord\.gg|discordapp\.com|discordapp\.net)\.?$/i;
+const BLOCKED = /(^|\.)(discord\.com|discord\.gg|discordapp\.com|discordapp\.net|discord\.media)\.?$/i;
 let connected = false;
 
 function connect(url) {
@@ -34,6 +36,8 @@ const check = (target) => { if (BLOCKED.test(hostOf(target))) throw blockedError
 
 /** Gives the fakecord address for a real Discord address, or the same address for all others. */
 function redirect(target, url) {
+  // Voice libraries always use wss://, and fakecord has no encryption.
+  if (`${target?.url ?? target}`.startsWith(url.replace(/^http:/, "wss:") + "/voice")) return `${target}`.replace("wss:", "ws:");
   if (!BLOCKED.test(hostOf(target))) return target;
   const u = new URL(target.url ?? target);
   if (/^(cdn\.|media\.)/.test(u.hostname)) return `${url}/cdn${u.pathname}${u.search}`;
@@ -54,6 +58,13 @@ function blockDiscord(url) {
     if (BLOCKED.test(host)) throw blockedError(host);
     return realAsync.call(dns.promises, host, options);
   };
+  // The "ws" package in Node opens the line of wss:// here. For fakecord it must be a plain line.
+  const { hostname, port } = new URL(url), realTls = tls.connect;
+  if (url.startsWith("http:")) tls.connect = function connect(...args) {
+    const o = args[0];
+    return o && typeof o === "object" && o.host === hostname && String(o.port) === (port || "80") ? net.connect(o) : realTls.apply(tls, args);
+  };
+
   dns.lookup[promisify.custom] = lookupAsync;
   dns.promises.lookup = lookupAsync;
 
@@ -69,27 +80,44 @@ function blockDiscord(url) {
   };
 }
 
-/** Changes each copy of @discordjs/rest that the bot can load. Returns how many it found. */
+/** Changes each copy of discord.js's packages that the bot can load. Returns how many copies of @discordjs/rest it found. */
 function patchDiscordJs(url) {
+  if (process.versions.bun) patchAll("@discordjs/voice", (voice) => patchVoice(voice, url));
+  return patchAll("@discordjs/rest", (rest) => patchRest(rest, url));
+}
+function patchAll(name, patch) {
   const main = path.resolve(process.argv[1] || "index.js"), files = new Set();
   // The bot can start as "node bot.js", as "node .", or from another program such as pm2.
   for (const from of [main, path.join(main, "index.js"), path.resolve("index.js")]) {
     const here = createRequire(from);
-    const find = (load) => { try { files.add(load().resolve("@discordjs/rest")); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; } };
+    const find = (load) => { try { files.add(load().resolve(name)); } catch (e) { if (e.code !== "MODULE_NOT_FOUND") throw e; } };
     find(() => here);
     // The bot can have its own copy next to the copy inside discord.js.
     find(() => createRequire(here.resolve("discord.js")));
   }
   for (const file of files) {
-    patchRest(require(file), url);
+    patch(require(file));
     // "import" and "require" load two different files of the same package.
     const other = file.endsWith(".mjs") ? file.replace(/\.mjs$/, ".js") : file.replace(/\.js$/, ".mjs");
-    try { patchRest(require(other), url); } catch (e) {
+    try { patch(require(other)); } catch (e) {
       // Old Node versions cannot load it here. The bot then stops with a clear "blocked" error.
       if (!["MODULE_NOT_FOUND", "ERR_REQUIRE_ESM"].includes(e.code)) throw e;
     }
   }
   return files.size;
+}
+
+/** In Bun, no code can see how "ws" opens wss://. So this puts a plain connection in its place. */
+function patchVoice({ Networking }, url) {
+  const make = Networking?.prototype.createWebSocket;
+  if (make) Networking.prototype.createWebSocket = function (...args) {
+    const line = make.apply(this, args), old = line.ws, to = old && redirect(old.url, url);
+    if (!old || to === old.url) return line;
+    line.ws = new old.constructor(to);
+    for (const event of ["onmessage", "onopen", "onerror", "onclose"]) { line.ws[event] = old[event]; old[event] = () => {}; }
+    old.close();
+    return line;
+  };
 }
 
 function patchRest({ DefaultRestOptions, REST }, url) {

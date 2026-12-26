@@ -13,7 +13,7 @@ import sys
 import urllib.request
 
 DEFAULT_URL = "http://127.0.0.1:4500"
-_BLOCKED = ("discord.com", "discord.gg", "discordapp.com", "discordapp.net")
+_BLOCKED = ("discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media")
 _connected = False
 
 
@@ -94,6 +94,17 @@ def _discord_http(module, url: str) -> None:
         module.Route.BASE = f"{url}/api/v{value}"
 
     module._set_api_version = set_api_version
+
+    # Voice always uses wss://, and fakecord has no encryption.
+    voice = url.split("/")[2] if url.startswith("http://") else None
+    real_connect = module.HTTPClient.ws_connect
+
+    async def ws_connect(self, address, **kwargs):
+        if voice and address.startswith(f"wss://{voice}/voice"):
+            address = "ws" + address[3:]
+        return await real_connect(self, address, **kwargs)
+
+    module.HTTPClient.ws_connect = ws_connect
 
 
 def _discord_gateway(module, url: str) -> None:
