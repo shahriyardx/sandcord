@@ -9,7 +9,7 @@ import { RulesGate } from "./safety.tsx";
 import { appItems, CommandBar, Components, dismiss, type Slash, slashes } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy, memberMenu, MemberList, showProfile } from "./members.tsx";
-import { can, type Channel, channelOf, colorOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore, isMuted, type MenuItem, muteItem, readItem, fresh } from "./store.ts";
+import { can, type Channel, channelOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore, isMuted, type MenuItem, muteItem, readItem, fresh } from "./store.ts";
 import { Forum, newThread, showThreads, ThreadChip, threadMenu } from "./threads.tsx";
 import { Avatar, confirm, mediaUrl, openMenu, Tag, GuildIcon } from "./ui.tsx";
 

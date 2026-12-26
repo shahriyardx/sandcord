@@ -13,7 +13,7 @@ import { checkRedirect, checkScope, findLogin, oauth } from "./features/oauth.ts
 import { shop } from "./features/shop.ts";
 import { threads } from "./features/threads.ts";
 import { webhooks } from "./features/webhooks.ts";
-import { botIdFromToken, isId, newId, parseJson } from "./ids.ts";
+import { botIdFromToken, newId, parseJson } from "./ids.ts";
 import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";

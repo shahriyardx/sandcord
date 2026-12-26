@@ -2,7 +2,7 @@ import { Input } from "@/components/ui/input";
 // Threads and forums.
 import { Choice, options } from "./controls.tsx";
 import { Button } from "@/components/ui/button";
-import { Lock, MessageSquare, MessagesSquare, Pin, Plus, X } from "./icons.tsx";
+import { Lock, MessageSquare, MessagesSquare, Pin, Plus } from "./icons.tsx";
 import { useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, openChannel, refresh, useLoad } from "./api.ts";
@@ -10,7 +10,7 @@ import { EmojiImg, withOwnEmoji } from "./extras.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy } from "./members.tsx";
 import { can, type Channel, get, type Guild, isForum, type MenuItem, type Message, nameOf, set, type Tag, useStore } from "./store.ts";
-import { ask, Avatar, CloseButton, confirm, Dialog, openMenu, openModal } from "./ui.tsx";
+import { ask, Avatar, confirm, Dialog, openMenu, openModal } from "./ui.tsx";
 
 export const threadsOf = (g: Guild, parent: string) => g.threads.filter((t) => t.parent_id === parent);
 const lastTime = (t: Channel) => Number(BigInt(t.last_message_id ?? t.id) >> 22n) + 1420070400000;

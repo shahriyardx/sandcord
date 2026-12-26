@@ -1,13 +1,13 @@
 // Emoji, stickers, polls, forwards, invites and events: the smaller things in and around messages.
 import { Button } from "@/components/ui/button";
-import { CalendarDays, Forward, MapPin, Volume2, X } from "./icons.tsx";
+import { CalendarDays, Forward, MapPin, Volume2 } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, control, openGuild, useLoad } from "./api.ts";
 import { withEmoji } from "./emoji.ts";
 import { time } from "./markdown.tsx";
 import { copy } from "./members.tsx";
-import { can, type Channel, type Emoji, get, type Guild, guildOf, hex, isText, type Message, nameOf, set, type Sticker, toast, type User, useStore } from "./store.ts";
+import { can, type Channel, type Emoji, get, type Guild, guildOf, hex, isText, type Message, nameOf, type Sticker, toast, type User, useStore } from "./store.ts";
 import { ask, Avatar, CloseButton, confirm, Dialog, GuildIcon, openModal } from "./ui.tsx";
 
 // ---- Emoji and stickers ----

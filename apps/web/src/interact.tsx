@@ -4,7 +4,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Input } from "@/components/ui/input";
 import { Choice, ColorPick, Combo, Tick, Toggle, type Option } from "./controls.tsx";
 import { Button } from "@/components/ui/button";
-import { Check, ChevronDown, ExternalLink, File as FileIcon, LoaderCircle, MoreHorizontal, X } from "./icons.tsx";
+import { ExternalLink, File as FileIcon, LoaderCircle, MoreHorizontal, X } from "./icons.tsx";
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
 import { openBuy, showActivity } from "./apps.tsx";
 import { control, interact } from "./api.ts";

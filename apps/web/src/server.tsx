@@ -2,7 +2,7 @@
 import { Choice, options, Toggle } from "./controls.tsx";
 import { Button } from "@/components/ui/button";
 import { Plus } from "./icons.tsx";
-import { type ReactNode, useState } from "react";
+import { type ReactNode } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, control, useLoad } from "./api.ts";
 import { EmojiImg, emojiText, inviteLink, newInvite, parseEmoji, StickerImg } from "./extras.tsx";

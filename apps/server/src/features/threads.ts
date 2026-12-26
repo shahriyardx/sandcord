@@ -3,7 +3,7 @@ import { P } from "../permissions.ts";
 import { type C, idOf, json, type Kit, limitOf, none, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Channel, type ID, type Message, type ThreadMember } from "../types.ts";
 import * as wire from "../wire.ts";
-import { type Actor, bits, diff, int, invalidForm, missingAccess, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
+import { type Actor, bits, diff, int, invalidForm, missingAccess, missingPermissions, str, unknown, type World } from "../world.ts";
 import { newId } from "../ids.ts";
 
 export const THREADS = { durations: [60, 1440, 4320, 10080] };
