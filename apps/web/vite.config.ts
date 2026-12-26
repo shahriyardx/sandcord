@@ -1,8 +1,19 @@
 import react from "@vitejs/plugin-react";
-import { defineConfig } from "vite";
+import type { ClientRequest, IncomingMessage } from "node:http";
+import { defineConfig, type ProxyOptions } from "vite";
 
 const server = "http://127.0.0.1:4500";
-const proxy = { target: server, changeOrigin: true, ws: true, headers: { origin: server } };
+/** The server refuses other websites by their origin. So only the origin of our own page may change. */
+export const devOrigin = (origin: string | undefined, host: string | undefined) => (origin === `http://${host}` ? server : origin);
+const proxy: ProxyOptions = {
+  target: server, changeOrigin: true, ws: true,
+  configure: (p) => {
+    for (const event of ["proxyReq", "proxyReqWs"] as const) p.on(event, (out: ClientRequest, req: IncomingMessage) => {
+      const origin = devOrigin(req.headers.origin, req.headers.host);
+      if (origin) out.setHeader("origin", origin);
+    });
+  },
+};
 
 export default defineConfig({
   plugins: [react()],

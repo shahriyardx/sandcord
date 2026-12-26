@@ -15,7 +15,7 @@
     "setup": "bun install && cd e2e/py && uv sync",
     "check": "bun run --filter '*' check",
     "test": "bun run test:server && bun run test:helpers && bun run test:e2e",
-    "test:server": "bun test apps/server",
+    "test:server": "bun test apps/server apps/web",
     "test:helpers": "node --test packages/fakecord-js && bun test packages/fakecord-js && python3 -m unittest discover -s packages/fakecord-python",
     "test:e2e": "bun test e2e",
     "compile": "bun run build && bun scripts/compile.ts"

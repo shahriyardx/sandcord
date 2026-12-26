@@ -51,7 +51,7 @@ const RULES: Rule[] = [
   [/^\|\|(.+?)\|\|/s, (m, i, k) => <Spoiler key={k}>{i(m[1]!)}</Spoiler>],
   [/^<(@&|@!?|#)(\d{17,20})>/, (m, _i, k) => mention(m[1]!, m[2]!, k)],
   [/^@(everyone|here)\b/, (m, _i, k) => <span key={k} className="mention">{m[0]}</span>],
-  [/^<t:(-?\d{1,13})(?::([tTdDfFR]))?>/, (m, _i, k) => <time key={k} className="stamp" title={time(Number(m[1]) * 1000, "F")}>{time(Number(m[1]) * 1000, m[2])}</time>],
+  [/^<t:(-?\d{1,13})(?::([tTdDfFR]))?>/, (m, _i, k) => (Math.abs(Number(m[1])) > 8.64e12 ? m[0] : <time key={k} className="stamp" title={time(Number(m[1]) * 1000, "F")}>{time(Number(m[1]) * 1000, m[2])}</time>)],
   [/^<\/([^:>]+):\d+>/, (m, _i, k) => <span key={k} className="mention">/{m[1]}</span>],
   [/^<a?:(\w+):(\d+)>/, (m, _i, k) => <span key={k} title={`:${m[1]}:`}>:{m[1]}:</span>],
   [/^\[([^\]]+)\]\(<?(https?:\/\/[^\s)>]+)>?\)/, (m, i, k) => link(m[2]!, i(m[1]!), k)],
@@ -59,14 +59,16 @@ const RULES: Rule[] = [
   [/^https?:\/\/[^\s<]+[^\s<.,:;"')\]!?*_~|]/, (m, _i, k) => link(m[0], m[0], k)],
 ];
 
-function inline(text: string): ReactNode[] {
+// Marks inside marks stop at 10 levels, so hard text cannot freeze the page.
+function inline(text: string, depth = 0): ReactNode[] {
+  if (depth > 10) return [text];
   const out: ReactNode[] = [];
   let plain = "", key = 0;
   const flush = () => { if (plain) out.push(plain); plain = ""; };
   for (let i = 0; i < text.length;) {
     const before = text[i - 1] ?? " ", rest = text.slice(i);
     const hit = /[\\`*_~|<@[h]/.test(text[i]!) && RULES.map(([re, make]) => ({ m: re.exec(rest), make, re })).find((x) => x.m && !(x.re.source.startsWith("^_(") && /\w/.test(before)));
-    if (hit && hit.m) { flush(); out.push(hit.make(hit.m, inline, key++)); i += hit.m[0].length; }
+    if (hit && hit.m) { flush(); out.push(hit.make(hit.m, (t) => inline(t, depth + 1), key++)); i += hit.m[0].length; }
     else { plain += text[i]; i++; }
   }
   flush();
