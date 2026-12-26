@@ -1,8 +1,9 @@
 {
   "name": "sandcord",
-  "version": "0.1.0",
+  "version": "0.0.1",
   "description": "A Discord sandbox on your own computer. Test your bot with no alt account.",
   "license": "MIT",
+  "homepage": "https://sandcord.com",
   "keywords": ["discord", "discord-bot", "testing", "simulator", "discord.js", "local"],
   "bin": { "sandcord": "bin.cjs" },
   "main": "index.cjs",
@@ -13,8 +14,6 @@
     "test": "node --test"
   },
   "optionalDependencies": {
-    "@oven/bun-darwin-aarch64": "1.4.0",
-    "@oven/bun-darwin-x64": "1.4.0",
     "@oven/bun-linux-aarch64": "1.4.0",
     "@oven/bun-linux-aarch64-musl": "1.4.0",
     "@oven/bun-linux-x64": "1.4.0",

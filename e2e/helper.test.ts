@@ -4,6 +4,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BOT, setup, TOKEN } from "@sandcord/server/test/helpers.ts";
+import { python } from "./python.ts";
 
 const app = join(import.meta.dir, "js/app");
 for (const [runtime, exe] of [["Node", "node"], ["Bun", process.execPath]] as const) {
@@ -34,7 +35,7 @@ asyncio.run(main())`;
   const s = setup();
   try {
     for (const first of [true, false]) {
-      const p = Bun.spawn([join(import.meta.dir, "py/.venv/bin/python"), "-c", code(first)], { env: { ...process.env, SANDCORD_URL: s.url, PYTHONPATH: join(import.meta.dir, "../packages/pypi/src") }, stdout: "pipe", stderr: "pipe" });
+      const p = Bun.spawn([python, "-c", code(first)], { env: { ...process.env, SANDCORD_URL: s.url, PYTHONPATH: join(import.meta.dir, "../packages/pypi/src") }, stdout: "pipe", stderr: "pipe" });
       const [out, err] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text()]);
       expect(out.trim() || err).toBe("8");
     }

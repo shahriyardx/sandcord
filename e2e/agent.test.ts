@@ -2,6 +2,7 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { join } from "node:path";
 import { TOKEN } from "@sandcord/server/test/helpers.ts";
+import { python } from "./python.ts";
 
 const cli = [process.execPath, join(import.meta.dir, "../apps/server/src/cli.ts")], env = { ...process.env, SANDCORD_URL: "", SANDCORD_PASSWORD: "a b" };
 let server: Bun.Subprocess<"ignore", "pipe", "pipe">, bot: Bun.Subprocess;
@@ -19,7 +20,7 @@ beforeAll(async () => {
   for await (const part of server.stdout.pipeThrough(new TextDecoderStream() as any)) { text += part; if (text.includes("Ctrl+C")) break; }
   env.SANDCORD_URL = /http:\/\/127\.0\.0\.1:\d+/.exec(text)![0];
   expect(text).toContain("temporary");
-  bot = Bun.spawn([join(import.meta.dir, "py/.venv/bin/python"), join(import.meta.dir, "py/discordpy_bot.py")], { env: { ...process.env, TOKEN, SANDCORD_URL: `${env.SANDCORD_URL}/a%20b` }, stdout: "ignore", stderr: "ignore" });
+  bot = Bun.spawn([python, join(import.meta.dir, "py/discordpy_bot.py")], { env: { ...process.env, TOKEN, SANDCORD_URL: `${env.SANDCORD_URL}/a%20b` }, stdout: "ignore", stderr: "ignore" });
   expect((await run("status", "--wait", "--bot", "bot-1111")).code).toBe(0);
   for (let i = 0; i < 50 && !(await run("commands")).out.includes("/panel"); i++) await Bun.sleep(100);
 }, 60_000);

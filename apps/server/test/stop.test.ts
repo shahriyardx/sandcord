@@ -1,9 +1,9 @@
-// What bots see when sandcord stops. This needs the real program, because a test inside one process cannot stop it.
+// What bots see (Windows has no signals, so a test cannot press Ctrl+C there) when sandcord stops. This needs the real program, because a test inside one process cannot stop it.
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { Client } from "./helpers.ts";
 
-for (const signal of ["SIGINT", "SIGTERM"] as const) test(`${signal}: bots hear that they must connect again, and the program ends well`, async () => {
+for (const signal of ["SIGINT", "SIGTERM"] as const) test.skipIf(process.platform === "win32")(`${signal}: bots hear that they must connect again, and the program ends well`, async () => {
   const app = Bun.spawn([process.execPath, join(import.meta.dir, "../src/cli.ts"), "start", "--temp"], { stdout: "pipe", stderr: "inherit" });
   let text = "";
   for await (const part of app.stdout.pipeThrough(new TextDecoderStream() as any)) { text += part; if (text.includes("Ctrl+C")) break; }

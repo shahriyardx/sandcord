@@ -11,7 +11,7 @@ const python = /^version = "(.*)"$/m.exec(await Bun.file(join(pypi, "pyproject.t
 if (npm.version !== version || python !== version) throw new Error(`The versions differ: server ${version}, npm ${npm.version}, PyPI ${python}.`);
 
 // The oldest system that the Bun program supports.
-const TAGS: Record<string, string> = { "linux-x64": "manylinux_2_17_x86_64", "linux-arm64": "manylinux_2_17_aarch64", "darwin-x64": "macosx_13_0_x86_64", "darwin-arm64": "macosx_13_0_arm64", "windows-x64": "win_amd64" };
+const TAGS: Record<string, string> = { "linux-x64": "manylinux_2_17_x86_64", "linux-arm64": "manylinux_2_17_aarch64", "windows-x64": "win_amd64" };
 const here = `${process.platform === "win32" ? "windows" : process.platform}-${process.arch}`, all = process.argv[2] === "all";
 rmSync(dist, { recursive: true, force: true });
 await Bun.$`bun run compile ${all ? "all" : []}`.cwd(root);

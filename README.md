@@ -33,7 +33,7 @@ uvx sandcord start    # Python
 npx sandcord start    # Node
 ```
 
-Open <http://localhost:4500>, and right-click anything to see what you can do.
+It runs on Linux and Windows. Open <http://localhost:4500>, and right-click anything to see what you can do.
 The live log is at [`/admin`](http://localhost:4500/admin), and your bots are at
 [`/developers`](http://localhost:4500/developers).
 

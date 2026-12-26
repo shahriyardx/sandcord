@@ -5,9 +5,9 @@ import { flat } from "@sandcord/server/src/components.ts";
 import { buy, createSku } from "@sandcord/server/src/features/shop.ts";
 import { vote } from "@sandcord/server/src/features/polls.ts";
 import { BOT, setup, TOKEN } from "@sandcord/server/test/helpers.ts";
+import { python } from "./python.ts";
 
 const dir = import.meta.dir;
-const python = join(dir, "py/.venv/bin/python");
 const bots: Record<string, string[]> = {
   "discord.js": ["node", join(dir, "js/bot.mjs")],
   "discord.js on Bun": [process.execPath, join(dir, "js/bot.mjs")],

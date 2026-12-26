@@ -3,8 +3,9 @@ import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { startServer } from "@sandcord/server/src/server.ts";
 import { BOT, TOKEN } from "@sandcord/server/test/helpers.ts";
+import { python } from "./python.ts";
 
-const python = join(import.meta.dir, "py/.venv/bin/python"), py = (f: string) => join(import.meta.dir, "py", f);
+const py = (f: string) => join(import.meta.dir, "py", f);
 /** uv keeps the forks in its own folder, because py-cord and discord.py have the same name. */
 const fork = (version: string) => ["uv", "run", "-q", "--no-project", "-p", "3.13", "--with", version, "--with", "audioop-lts", py("plain_dpy.py")];
 const bots: Record<string, [string[], string?]> = {

@@ -3,6 +3,7 @@ import { afterEach, expect, test } from "bun:test";
 import { mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { version } from "../package.json";
 
 const dir = mkdtempSync(join(tmpdir(), "sandcord-cli-")), cli = join(import.meta.dir, "../src/cli.ts");
 const run = (args: string[], env: Record<string, string> = {}) => Bun.spawn([process.execPath, cli, ...args], { env: { PATH: process.env.PATH!, HOME: dir, ...env }, stdout: "pipe", stderr: "pipe" });
@@ -23,7 +24,7 @@ test("a flag wins over the environment, and short flags work", async () => {
   expect(await start(["start"], { SANDCORD_PORT: port })).toContain(`:${port}/`);
 });
 test("help, version and mistakes", async () => {
-  expect(await end(["--version"])).toMatchObject({ out: "0.1.0\n", code: 0 });
+  expect(await end(["--version"])).toMatchObject({ out: `${version}\n`, code: 0 });
   // Alone, the command explains itself and starts nothing.
   for (const args of [[], ["help"]]) expect(await end(args)).toMatchObject({ code: 0, out: expect.stringContaining("sandcord start") });
   expect(await end(["strat"])).toMatchObject({ code: 1, err: expect.stringContaining("strat") });

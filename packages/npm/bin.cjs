@@ -18,6 +18,6 @@ app.on("error", () => {
   console.error("sandcord could not start: the Bun program for this system is missing. Install sandcord again without --omit=optional, or install Bun: https://bun.sh");
   process.exit(1);
 });
-// Ctrl+C reaches both programs. This one waits for the other.
-for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => app.kill(signal));
+// Ctrl+C reaches both programs. This one waits for the other. On Windows, kill() would end it with no goodbye to the bots.
+for (const signal of ["SIGINT", "SIGTERM", "SIGHUP"]) process.on(signal, () => { if (process.platform !== "win32") app.kill(signal); });
 app.on("exit", (code, signal) => process.exit(signal ? 0 : code));

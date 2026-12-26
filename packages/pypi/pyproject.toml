@@ -1,6 +1,6 @@
 [project]
 name = "sandcord"
-version = "0.1.0"
+version = "0.0.1"
 description = "A Discord sandbox on your own computer. Test your bot with no alt account."
 readme = "README.md"
 license = "MIT"
@@ -8,6 +8,9 @@ license-files = ["LICENSE", "PICTURES-LICENSE.md"]
 keywords = ["discord", "discord-bot", "testing", "simulator", "discord.py", "hikari"]
 requires-python = ">=3.10"
 dependencies = []
+
+[project.urls]
+Homepage = "https://sandcord.com"
 
 [build-system]
 requires = ["hatchling"]

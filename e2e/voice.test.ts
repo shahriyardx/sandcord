@@ -2,9 +2,10 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { BOT, setup, TOKEN } from "@sandcord/server/test/helpers.ts";
+import { python } from "./python.ts";
 
 const js = join(import.meta.dir, "js/bot.mjs");
-const bots: Record<string, string[]> = { "discord.js": ["node", js], "discord.js on Bun": [process.execPath, js], "discord.py": [join(import.meta.dir, "py/.venv/bin/python"), join(import.meta.dir, "py/discordpy_bot.py")] };
+const bots: Record<string, string[]> = { "discord.js": ["node", js], "discord.js on Bun": [process.execPath, js], "discord.py": [python, join(import.meta.dir, "py/discordpy_bot.py")] };
 
 for (const [name, cmd] of Object.entries(bots)) test.concurrent(`${name}: voice`, async () => {
   const s = setup(), bob = s.userId("bob"), voice = s.world.channelsOf(s.guildId).find((c) => c.type === 2)!.id;
