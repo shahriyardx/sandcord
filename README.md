@@ -23,7 +23,7 @@ works as always. You play everyone else: join as a new member, click its buttons
 its commands, get banned. No alt account, no test server, no internet.
 
 <p align="center">
-  <img src="assets/window.png" alt="The sandcord window. A bot has welcomed a new member, and a right-click menu shows what you can do with this person" width="100%">
+  <img src="assets/window.png" alt="The sandcord window: a server with channels, people in voice, members by role, and a bot that answers a slash command" width="100%">
 </p>
 
 ## Quick start
