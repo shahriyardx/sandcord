@@ -19,7 +19,7 @@ import { webhook } from "./features/webhooks.ts";
 import { moderate, moderateName } from "./features/automod.ts";
 import { integrationChanged } from "./features/community.ts";
 import { endEventsOf, runEvents, scheduledEvent } from "./features/scheduled.ts";
-import { newFace, newLook } from "./looks.ts";
+import { newFace, newIcon, newLook } from "./looks.ts";
 import { findEmoji } from "./features/expressions.ts";
 import { endStage, endStages } from "./features/stage.ts";
 import { syncLinks } from "./features/oauth.ts";
@@ -285,7 +285,7 @@ export class World {
     if (!isId(id)) throw invalidForm("id", "NUMBER_TYPE_COERCE", "An id has 17 to 20 digits.");
     if (this.guilds.has(id)) throw invalidForm("id", "ID_TAKEN", "This id is already in use.");
     this.requireUser(ownerId);
-    const g: Guild = { id, name, owner_id: ownerId, system_channel_id: null };
+    const g: Guild = { id, name, owner_id: ownerId, system_channel_id: null, icon: newIcon() };
     this.guilds.set(id, g);
     this.roles.set(id, {
       id, guild_id: id, name: "@everyone", color: 0, hoist: false, mentionable: false,

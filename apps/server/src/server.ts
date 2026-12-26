@@ -6,7 +6,7 @@ import { Gateway, type GatewayData } from "./gateway.ts";
 import { Interactions } from "./interactions.ts";
 import { Log } from "./log.ts";
 import { defaultAvatar } from "./files.ts";
-import { faces } from "./looks.ts";
+import { faces, icons } from "./looks.ts";
 import { pages } from "./pages.ts";
 import { createRest, json, Limits, NO_TOKEN } from "./rest.ts";
 import { openDb } from "./store.ts";
@@ -56,7 +56,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     // A webhook can use a picture from another website.
     const link = kind === "avatars" && world.files.get(`avatars/${owner}/${name?.replace(/\.\w+$/, "")}`);
     if (link && link.type === "text/x-link") return Response.redirect(Buffer.from(link.bytes).toString(), 302);
-    const face = kind === "avatars" && !link && faces.get(name?.replace(/\.\w+$/, "") ?? "");
+    const face = !link && (kind === "avatars" ? faces : kind === "icons" ? icons : undefined)?.get(name?.replace(/\.\w+$/, "") ?? "");
     if (face) return new Response(Buffer.from(face, "base64"), { headers: { "content-type": "image/png", "cache-control": "max-age=86400", "x-content-type-options": "nosniff" } });
     return world.files.response(`${kind}/${owner}/${name?.replace(/\.\w+$/, "")}`);
   };

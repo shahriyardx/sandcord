@@ -1,9 +1,12 @@
 // Names and pictures for made-up people.
 import data from "./data/faces.json";
+import symbols from "./data/icons.json";
 
 /** 152 small pictures from DiceBear (dicebear.com). All of these styles are CC0: free for every use. They are packed in, so no person's name goes to a website. */
 export const faces = new Map(Object.entries(data as Record<string, string>));
-const HASHES = [...faces.keys()];
+/** 75 icons for servers. See data/LICENSES.md. */
+export const icons = new Map(Object.entries(symbols as Record<string, string>));
+const HASHES = [...faces.keys()], ICONS = [...icons.keys()];
 
 const words = (text: string) => text.trim().split(/\s+/);
 const FIRST = words(`Noah Maya Leo Aisha Luca Hana Omar Zoe Mateo Priya Finn Yuki Elias Nina Kai Sofia Ravi Clara Jonas Amara Theo Mila Diego Ines Arjun Freya Hugo Leila Oscar Tara Milo Anya Felix Rosa Ivan Chloe Samir Emma Tomas Naomi Adrian Lucia Ethan Farah Oliver Mei Jamal Greta Victor Lena Caleb Nadia Marco Ivy Rayan Elsa Dylan Sara Niko Alma Jasper Rina Malik Eva Kenji Paula Owen Zara Emil Dina Hassan Ruby Pablo Iris Tariq Wren Anton Bella Rohan Molly`);
@@ -36,3 +39,4 @@ export function newLook(taken: Set<string>): { username: string; global_name: st
   return { username, global_name: maybe(.15) ? null : global_name, avatar: maybe(.86) ? pick(HASHES) : null };
 }
 export const newFace = () => pick(HASHES);
+export const newIcon = () => pick(ICONS);

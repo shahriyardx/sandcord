@@ -49,3 +49,15 @@ test("a person that you name yourself keeps the name and gets a picture", async 
     for (const name of ["sam", "kim", "lee"]) expect([name, s.world.users.get(s.userId(name))!.avatar]).toEqual([name, expect.stringMatching(/^[0-9a-f]{32}$/)]);
   } finally { await s.stop(); }
 });
+
+test("a new server gets an icon that bots can load, and the icon can still go away", async () => {
+  const s = setup();
+  try {
+    const r = await fetch(`${s.url}/fakecord/guild`, { method: "POST", body: JSON.stringify({ name: "Club", owner_id: s.userId("bob") }) }), g = await r.json() as any;
+    expect(g.icon).toMatch(/^[0-9a-f]{32}$/);
+    const img = await fetch(`${s.url}/cdn/icons/${g.id}/${g.icon}.png?size=128`);
+    expect([img.status, img.headers.get("content-type")]).toEqual([200, "image/png"]);
+    await fetch(`${s.url}/fakecord/as/system/guilds/${g.id}`, { method: "PATCH", body: '{"icon":null}', headers: { "content-type": "application/json" } });
+    expect(s.world.guilds.get(g.id)!.icon ?? null).toBeNull();
+  } finally { await s.stop(); }
+});
