@@ -1,0 +1,10 @@
+[project]
+name = "fakecord"
+version = "0.1.0"
+description = "Points your Discord bot to a local fakecord server"
+requires-python = ">=3.10"
+dependencies = []
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
