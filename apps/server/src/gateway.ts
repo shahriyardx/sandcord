@@ -9,9 +9,10 @@ import type { Limits } from "./rest.ts";
 import type { World } from "./world.ts";
 
 const I = {
-  GUILDS: 1 << 0, GUILD_MEMBERS: 1 << 1, GUILD_MODERATION: 1 << 2, GUILD_VOICE_STATES: 1 << 7, GUILD_PRESENCES: 1 << 8, GUILD_MESSAGES: 1 << 9,
+  GUILDS: 1 << 0, GUILD_MEMBERS: 1 << 1, GUILD_MODERATION: 1 << 2, GUILD_EXPRESSIONS: 1 << 3, GUILD_INTEGRATIONS: 1 << 4, GUILD_WEBHOOKS: 1 << 5, GUILD_INVITES: 1 << 6, GUILD_VOICE_STATES: 1 << 7, GUILD_PRESENCES: 1 << 8, GUILD_MESSAGES: 1 << 9,
   GUILD_MESSAGE_REACTIONS: 1 << 10, GUILD_MESSAGE_TYPING: 1 << 11,
   DIRECT_MESSAGES: 1 << 12, DIRECT_MESSAGE_REACTIONS: 1 << 13, DIRECT_MESSAGE_TYPING: 1 << 14, MESSAGE_CONTENT: 1 << 15,
+  GUILD_SCHEDULED_EVENTS: 1 << 16, AUTO_MODERATION_CONFIGURATION: 1 << 20, AUTO_MODERATION_EXECUTION: 1 << 21, GUILD_MESSAGE_POLLS: 1 << 24, DIRECT_MESSAGE_POLLS: 1 << 25,
 };
 const PRIVILEGED = I.GUILD_MEMBERS | I.GUILD_PRESENCES | I.MESSAGE_CONTENT;
 const intentName = (bit: number) => Object.entries(I).find(([, v]) => v === bit)![0];
@@ -19,6 +20,7 @@ const intentName = (bit: number) => Object.entries(I).find(([, v]) => v === bit)
 /** The intent that a bot needs for an event. 0 means none. */
 function intentFor(t: string, isDm: boolean): number {
   if (t === "USER_UPDATE") return 0;
+  if (t.startsWith("MESSAGE_POLL_")) return isDm ? I.DIRECT_MESSAGE_POLLS : I.GUILD_MESSAGE_POLLS;
   if (isDm) return t.startsWith("MESSAGE_REACTION") ? I.DIRECT_MESSAGE_REACTIONS : t === "TYPING_START" ? I.DIRECT_MESSAGE_TYPING : I.DIRECT_MESSAGES;
   if (t === "PRESENCE_UPDATE") return I.GUILD_PRESENCES;
   if (t === "VOICE_STATE_UPDATE") return I.GUILD_VOICE_STATES;
@@ -28,6 +30,13 @@ function intentFor(t: string, isDm: boolean): number {
   if (t.startsWith("GUILD_MEMBER_")) return I.GUILD_MEMBERS;
   if (t.startsWith("GUILD_BAN_")) return I.GUILD_MODERATION;
   if (t === "TYPING_START") return I.GUILD_MESSAGE_TYPING;
+  if (/^GUILD_(EMOJIS|STICKERS|SOUNDBOARD)/.test(t)) return I.GUILD_EXPRESSIONS;
+  if (t === "GUILD_INTEGRATIONS_UPDATE" || t.startsWith("INTEGRATION_")) return I.GUILD_INTEGRATIONS;
+  if (t === "WEBHOOKS_UPDATE") return I.GUILD_WEBHOOKS;
+  if (t.startsWith("INVITE_")) return I.GUILD_INVITES;
+  if (t.startsWith("GUILD_SCHEDULED_EVENT_")) return I.GUILD_SCHEDULED_EVENTS;
+  if (t.startsWith("AUTO_MODERATION_RULE_")) return I.AUTO_MODERATION_CONFIGURATION;
+  if (t === "AUTO_MODERATION_ACTION_EXECUTION") return I.AUTO_MODERATION_EXECUTION;
   return I.GUILDS;
 }
 
@@ -157,6 +166,13 @@ export class Gateway {
       d = wire.channel(this.world, c, app.id);
     } else if (e.t === "MESSAGE_CREATE" || e.t === "MESSAGE_UPDATE") {
       d = wire.redact(d, app.id, !!(intents & I.MESSAGE_CONTENT), e.guild_id === null);
+    } else if (e.t === "THREAD_CREATE" || e.t === "THREAD_UPDATE") {
+      d = { ...d, ...(c ? wire.channel(this.world, c, app.id) : {}) };
+    } else if (e.t === "THREAD_MEMBERS_UPDATE" && !(intents & I.GUILD_MEMBERS)) {
+      // Without the members intent a bot hears only about itself.
+      const added = d.added_members?.filter((m: any) => m.user_id === app.id), removed = d.removed_member_ids?.filter((id: ID) => id === app.id);
+      if (!added?.length && !removed?.length) return skip("missing intent GUILD_MEMBERS");
+      d = { ...d, added_members: added, removed_member_ids: removed };
     }
     this.log.add({ kind: "event", app_id: app.id, t: e.t, d, ...(s.conn ? {} : { waiting: true }) });
     s.dispatch(e.t, d);

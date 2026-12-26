@@ -1,22 +1,32 @@
 import { Hono, type Context } from "hono";
 import { checkCommand, permissionsOf } from "./commands.ts";
+import { expressions } from "./features/expressions.ts";
+import { invites } from "./features/invites.ts";
+import { polls } from "./features/polls.ts";
+import { threads } from "./features/threads.ts";
+import { webhooks } from "./features/webhooks.ts";
 import { botIdFromToken, isId, newId, parseJson } from "./ids.ts";
 import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
-import { ApiError, type App, type ID, type Message, type Upload } from "./types.ts";
+import { ApiError, type App, type Guild, type ID, type Message, type Upload } from "./types.ts";
 import * as wire from "./wire.ts";
 import { type Actor, invalidForm, SYSTEM, type World } from "./world.ts";
 
 /** `as` is set when one of our own pages acts as a fake user, or as "system" (the admin). */
 export interface RestEnv { gatewayUrl: string; as?: string }
 type Env = { Bindings: RestEnv; Variables: { app: App | undefined; actor: Actor; body: any; uploads: Upload[] } };
-type C = Context<Env>;
+export type C = Context<Env>;
+export type Router = Hono<Env>;
+/** What the files in features/ need to answer a request. */
+export interface Kit {
+  world: World; interactions: Interactions; me(c: C): Actor; self(c: C): ID; appOf(c: C): App; ownApp(c: C): App; guildOf(c: C, perm?: bigint): Guild; target(c: C, name?: string): ID; show(c: C, m: Message): any;
+}
 
 /** discord.py needs exactly "application/json", with no charset. */
 export const json = (data: unknown, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
-const none = () => new Response(null, { status: 204 });
+export const none = () => new Response(null, { status: 204 });
 export const errorBody = (e: ApiError) => ({ message: e.message, code: e.code, ...(e.errors ? { errors: e.errors } : {}), ...e.extra });
 
 async function readBody(req: Request): Promise<{ body: any; uploads: Upload[] }> {
@@ -35,15 +45,15 @@ async function readBody(req: Request): Promise<{ body: any; uploads: Upload[] }>
 function parse(text: string): any {
   try { return parseJson(text); } catch { throw new ApiError(400, 50109, "The request body contains invalid JSON."); }
 }
-const object = (v: any) => {
+export const object = (v: any) => {
   if (typeof v !== "object" || v === null || Array.isArray(v)) throw invalidForm("_root", "DICT_TYPE_CONVERT", "Only dictionaries may be used in a DictType");
   return v;
 };
-const list = (v: any): any[] => {
+export const list = (v: any): any[] => {
   if (!Array.isArray(v)) throw invalidForm("_root", "LIST_TYPE_CONVERT", "Only iterables may be used in a ListType");
   return v;
 };
-function numberOf(c: C, name: string, normal: number, min: number, max: number): number {
+export function numberOf(c: C, name: string, normal: number, min: number, max: number): number {
   const raw = c.req.query(name);
   if (raw === undefined) return normal;
   const n = Number(raw);
@@ -51,9 +61,9 @@ function numberOf(c: C, name: string, normal: number, min: number, max: number):
   return n;
 }
 /** Libraries write a yes in more than one way. */
-const yes = (c: C, name: string) => ["true", "True", "1"].includes(c.req.query(name) ?? "");
-const limitOf = (c: C, max: number, normal: number) => numberOf(c, "limit", normal, 1, max);
-function idOf(c: C, name: string): ID | undefined {
+export const yes = (c: C, name: string) => ["true", "True", "1"].includes(c.req.query(name) ?? "");
+export const limitOf = (c: C, max: number, normal: number) => numberOf(c, "limit", normal, 1, max);
+export function idOf(c: C, name: string): ID | undefined {
   const v = c.req.query(name);
   if (v !== undefined && !/^\d{1,20}$/.test(v)) throw invalidForm(name, "NUMBER_TYPE_COERCE", "Value is not snowflake.");
   return v;
@@ -280,12 +290,6 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     const answer = interactions.callback(c.req.param("id"), c.req.param("token"), object(c.get("body")), c.get("uploads"));
     return yes(c, "with_response") ? json(answer) : none();
   });
-  const hook = "/webhooks/:hook/:token", full = (c: C, m: Message) => json(wire.message(world, m, c.req.param("hook")));
-  r.post(hook, (c) => full(c, interactions.followUp(c.req.param("hook"), c.req.param("token"), object(c.get("body")), c.get("uploads"))));
-  const hooked = (c: C) => interactions.find(c.req.param("hook")!, c.req.param("token")!, c.req.param("message")!);
-  r.get(`${hook}/messages/:message`, (c) => full(c, hooked(c)));
-  r.patch(`${hook}/messages/:message`, (c) => full(c, world.rewrite(hooked(c), object(c.get("body")), c.get("uploads"))));
-  r.delete(`${hook}/messages/:message`, (c) => { world.removeMessage(hooked(c)); return none(); });
 
   // ---- Servers ----
   r.get("/guilds/:guild", (c) => { const g = guildOf(c); return json({ ...wire.guild(world, g), ...(yes(c, "with_counts") ? counts(g.id) : {}) }); });
@@ -436,6 +440,9 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   });
   r.patch(`${msgs}/:message`, (c) => json(show(c, world.editMessage(self(c), c.req.param("channel"), c.req.param("message"), object(c.get("body")), c.get("uploads")))));
   r.delete(`${msgs}/:message`, (c) => { world.deleteMessage(me(c), c.req.param("channel"), c.req.param("message")); return none(); });
+
+  const kit: Kit = { world, interactions, me, self, appOf, ownApp, guildOf, target, show };
+  for (const mount of [threads, expressions, polls, webhooks, invites]) mount(r, kit);
 
   // ---- Reactions ----
   const reactions = `${msgs}/:message/reactions`;

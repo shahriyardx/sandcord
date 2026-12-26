@@ -1,4 +1,6 @@
 import { Hono } from "hono";
+import { findInvite, guildFromTemplate, setVanity, useInvite } from "./features/invites.ts";
+import { vote } from "./features/polls.ts";
 import type { Gateway } from "./gateway.ts";
 import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
@@ -40,6 +42,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
         ...wire.guild(world, g), permissions: world.permissions(me.id, g.id).toString(),
         channels: world.channelsOf(g.id).map((x) => ({ ...wire.channel(world, x), permissions: world.permissions(me.id, g.id, x).toString() }))
           .filter((x) => BigInt(x.permissions) & P.VIEW_CHANNEL),
+        threads: world.threadsOf(g.id).filter((t) => world.permissions(me.id, g.id, t) & P.VIEW_CHANNEL).map((t) => ({ ...wire.channel(world, t, me.id), permissions: world.permissions(me.id, g.id, t).toString() })),
         members: world.membersOf(g.id).map((m) => ({ ...wire.member(world, m), status: world.presence(m.user_id).status, activities: world.presence(m.user_id).activities })),
         voice_states: [...world.voice.values()].filter((v) => v.guild_id === g.id),
       })),
@@ -59,11 +62,12 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     return b[key];
   };
 
-  /** Give user_id for an existing user, or username (and maybe id) for a new one. */
+  /** Give user_id for an existing user, or username (and maybe id) for a new one. With `invite` in place of guild_id, the use of the invite counts. */
   post("/join", (b) => {
-    const guild = world.guild(SYSTEM, id(b, "guild_id"));
+    if (b.invite) findInvite(world, String(b.invite));
+    else world.guild(SYSTEM, id(b, "guild_id"));
     const userId = b.user_id ?? world.createUser(String(b.username || `user${Math.floor(Math.random() * 10000)}`), b.id ? { id: String(b.id) } : {}).id;
-    return wire.member(world, world.join(guild.id, userId));
+    return wire.member(world, b.invite ? useInvite(world, String(b.invite), userId) : world.join(b.guild_id, userId));
   });
   post("/leave", (b) => world.leave(id(b, "guild_id"), id(b, "user_id")));
   post("/kick", (b) => world.kick(SYSTEM, id(b, "guild_id"), id(b, "user_id")));
@@ -79,11 +83,16 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     world.removeMessage(m);
   });
   post("/reaction", (b) => world.react(id(b, "user_id"), id(b, "channel_id"), id(b, "message_id"), id(b, "emoji"), b.on !== false));
+  /** answer_ids is the full new vote. An empty list takes the vote back. */
+  post("/poll/vote", (b) => vote(world, id(b, "user_id"), id(b, "channel_id"), id(b, "message_id"), b.answer_ids));
+  /** Moves the clock, so that you do not wait for a thread to archive or a poll to end. */
+  post("/tick", (b) => world.tick(Date.now() + (Number(b.minutes) || 0) * 60_000));
   post("/typing", (b) => world.typing(id(b, "user_id"), id(b, "channel_id")));
   post("/voice", (b) => world.setVoice(id(b, "user_id"), id(b, "guild_id"), b));
   post("/presence", (b) => world.setPresence(id(b, "user_id"), b));
   post("/user", (b) => wire.user(b.user_id ? world.editUser(id(b, "user_id"), b) : world.createUser(b.username, b.global_name ? { global_name: String(b.global_name) } : {})));
-  post("/guild", (b) => wire.guild(world, world.createGuild(b.name, id(b, "owner_id"))));
+  post("/guild", (b) => wire.guild(world, b.template ? guildFromTemplate(world, String(b.template), b.name, id(b, "owner_id")) : world.createGuild(b.name, id(b, "owner_id"))));
+  post("/vanity", (b) => setVanity(world, id(b, "guild_id"), b.code));
   post("/guild/delete", (b) => world.deleteGuild(b.user_id ?? SYSTEM, id(b, "guild_id")));
   post("/populate", (b) => {
     world.populate(id(b, "guild_id"), b.count);

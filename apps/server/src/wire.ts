@@ -1,7 +1,8 @@
 // Turns our records into the JSON shapes of Discord API v10.
+import { P } from "./permissions.ts";
 import type { World } from "./world.ts";
 import type {
-  App, Attachment, AuditEntry, Channel, Command, Guild, GuildSettings, ID, InteractionInfo, Member, Message, Overwrite, Role, User, VoiceState,
+  App, Attachment, AuditEntry, Channel, Command, Emoji, Guild, GuildSettings, ID, InteractionInfo, Member, Message, Overwrite, Poll, Role, Sticker, ThreadMember, User, VoiceState,
 } from "./types.ts";
 
 export const user = (u: User) => ({
@@ -39,16 +40,55 @@ export const channel = (w: World, c: Channel, viewer?: ID | null): any => {
     id: c.id, type: 1, last_message_id: c.last_message_id, last_pin_timestamp: c.last_pin_timestamp ?? null, flags: 0,
     recipients: c.recipient_ids!.filter((id) => id !== viewer).map((id) => user(w.users.get(id)!)),
   };
+  if (c.thread) return thread(w, c, viewer);
   const base = {
     id: c.id, type: c.type, guild_id: c.guild_id, name: c.name, position: c.position, parent_id: c.parent_id,
-    permission_overwrites: c.overwrites.map(overwrite), flags: 0,
+    permission_overwrites: c.overwrites.map(overwrite), flags: c.flags ?? 0,
   };
   if (c.type === 4) return base;
-  const text = { ...base, topic: c.topic, nsfw: c.nsfw ?? false, last_message_id: c.last_message_id, last_pin_timestamp: c.last_pin_timestamp ?? null, rate_limit_per_user: c.rate_limit_per_user ?? 0 };
-  return c.type === 2
+  const text = { ...base, topic: c.topic, nsfw: c.nsfw ?? false, last_message_id: c.last_message_id, last_pin_timestamp: c.last_pin_timestamp ?? null, rate_limit_per_user: c.rate_limit_per_user ?? 0,
+    ...(c.default_auto_archive_duration ? { default_auto_archive_duration: c.default_auto_archive_duration } : {}), ...(c.default_thread_rate_limit_per_user ? { default_thread_rate_limit_per_user: c.default_thread_rate_limit_per_user } : {}) };
+  if (c.type === 15 || c.type === 16) return {
+    ...text, available_tags: c.available_tags ?? [], default_reaction_emoji: c.default_reaction_emoji ?? null, default_sort_order: c.default_sort_order ?? null, default_forum_layout: c.default_forum_layout ?? 0, default_tag_setting: c.default_tag_setting ?? null,
+  };
+  return c.type === 2 || c.type === 13
     ? { ...text, bitrate: c.bitrate ?? 64000, user_limit: c.user_limit ?? 0, rtc_region: null, status: c.status ?? null }
     : text;
 };
+
+export const threadMember = (w: World, m: ThreadMember, full = false) => ({
+  id: m.thread_id, user_id: m.user_id, join_timestamp: m.join_timestamp, flags: m.flags,
+  ...(full ? { member: member(w, w.member(w.channels.get(m.thread_id)!.guild_id!, m.user_id)!) } : {}),
+});
+const thread = (w: World, c: Channel, viewer?: ID | null) => {
+  const t = c.thread!, me = viewer && w.threadMembers.get(`${c.id}:${viewer}`), parent = w.channels.get(c.parent_id!);
+  return {
+    id: c.id, type: c.type, guild_id: c.guild_id, parent_id: c.parent_id, owner_id: t.owner_id, name: c.name, last_message_id: c.last_message_id, last_pin_timestamp: c.last_pin_timestamp ?? null,
+    rate_limit_per_user: c.rate_limit_per_user ?? 0, flags: c.flags ?? 0, message_count: t.message_count, total_message_sent: t.total_message_sent,
+    member_count: Math.min(50, threadMembers(w, c.id).length),
+    thread_metadata: { archived: t.archived, archive_timestamp: t.archive_timestamp, auto_archive_duration: t.auto_archive_duration, locked: t.locked, create_timestamp: t.create_timestamp, ...(c.type === 12 ? { invitable: t.invitable } : {}) },
+    ...(parent?.available_tags ? { applied_tags: t.applied_tags } : {}), ...(me ? { member: threadMember(w, me) } : {}),
+  };
+};
+export const threadMembers = (w: World, id: ID) => [...w.threadMembers.values()].filter((m) => m.thread_id === id);
+export const threadList = (w: World, list: Channel[], viewer: ID | null) => ({
+  threads: list.map((t) => channel(w, t, viewer)), members: list.flatMap((t) => { const m = viewer && w.threadMembers.get(`${t.id}:${viewer}`); return m ? [threadMember(w, m)] : []; }),
+});
+
+export const guildEmoji = (w: World, e: Emoji, withUser = false) => ({
+  id: e.id, name: e.name, roles: e.roles, require_colons: true, managed: false, animated: e.animated, available: true,
+  ...(withUser && w.users.has(e.user_id) ? { user: user(w.users.get(e.user_id)!) } : {}),
+});
+export const guildSticker = (w: World, s: Sticker, withUser = false) => ({
+  id: s.id, name: s.name, tags: s.tags, type: 2, format_type: s.format_type, description: s.description, available: true, guild_id: s.guild_id,
+  ...(withUser && w.users.has(s.user_id) ? { user: user(w.users.get(s.user_id)!) } : {}),
+});
+/** The one sticker pack that everybody has. The pictures are our own. */
+export const PACK = {
+  id: "100000000000000000", sku_id: "100000000000000000", name: "fakecord basics", description: "Simple stickers for tests",
+  stickers: ["Hello", "Yes", "No", "Party", "Oops", "Love"].map((name, i) => ({ id: String(100000000000000001n + BigInt(i)), name, tags: name.toLowerCase(), type: 1, format_type: 1, description: name, pack_id: "100000000000000000", sort_value: i })),
+};
+export const packSticker = (id: ID) => PACK.stickers.find((s) => s.id === id);
 
 export const DEFAULT_SETTINGS: GuildSettings = {
   description: null, verification_level: 0, default_message_notifications: 0, explicit_content_filter: 0, afk_channel_id: null,
@@ -56,11 +96,14 @@ export const DEFAULT_SETTINGS: GuildSettings = {
   premium_progress_bar_enabled: false,
 };
 
+/** What the server can do. Bots look at this list before they use some calls. */
+const features = (_w: World, g: Guild): string[] => [...(g.vanity ? ["VANITY_URL"] : [])];
+
 export const guild = (w: World, g: Guild) => ({
   id: g.id, name: g.name, icon: g.icon ?? null, home_header: null, splash: null, discovery_splash: null, owner_id: g.owner_id,
-  roles: w.rolesOf(g.id).map(role), emojis: [], stickers: [], features: [], mfa_level: 0, application_id: null,
+  roles: w.rolesOf(g.id).map(role), emojis: [...w.emojis.values()].filter((e) => e.guild_id === g.id).map((e) => guildEmoji(w, e)), stickers: [...w.stickers.values()].filter((s) => s.guild_id === g.id).map((s) => guildSticker(w, s)), features: features(w, g), mfa_level: 0, application_id: null,
   system_channel_id: g.system_channel_id, max_members: 500000, max_presences: null, max_video_channel_users: 25,
-  max_stage_video_channel_users: 50, vanity_url_code: null, banner: null, premium_tier: 0, premium_subscription_count: 0,
+  max_stage_video_channel_users: 50, vanity_url_code: g.vanity?.code ?? null, banner: null, premium_tier: 0, premium_subscription_count: 0,
   safety_alerts_channel_id: null, nsfw_level: 0, nsfw: false, widget_enabled: false, widget_channel_id: null, region: "deprecated",
   incidents_data: null, ...DEFAULT_SETTINGS, ...g.settings,
 });
@@ -80,7 +123,8 @@ export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean, 
     ...guild(w, g), joined_at: w.member(g.id, appId)!.joined_at, large: members.length > 250, unavailable: false,
     member_count: members.length,
     members: members.filter((m) => allMembers || m.user_id === appId).map((m) => member(w, m)),
-    channels: w.channelsOf(g.id).map((c) => channel(w, c)), threads: [],
+    channels: w.channelsOf(g.id).map((c) => channel(w, c)),
+    threads: w.threadsOf(g.id).filter((t) => !t.thread!.archived && w.permissions(appId, g.id, t) & P.VIEW_CHANNEL).map((t) => channel(w, t, appId)),
     presences: presences ? members.filter((m) => w.presence(m.user_id).status !== "offline").map((m) => presence(w, g.id, m.user_id)) : [],
     voice_states: [...w.voice.values()].filter((v) => v.guild_id === g.id).map((v) => { const { guild_id: _, member: __, ...rest } = voiceState(w, v, v.channel_id); return rest; }),
     stage_instances: [], guild_scheduled_events: [], soundboard_sounds: [],
@@ -96,7 +140,15 @@ export const voiceState = (w: World, v: VoiceState, channelId: ID | null) => {
   };
 };
 
-export const emoji = (e: string) => ({ id: null, name: e });
+export const emoji = (w: World, e: string) => {
+  const own = /^(\w+):(\d+)$/.exec(e);
+  return own ? { id: own[2]!, name: w.emojis.get(own[2]!)?.name ?? own[1]!, animated: w.emojis.get(own[2]!)?.animated ?? false } : { id: null, name: e };
+};
+
+const poll = (p: Poll, viewer?: ID | null) => ({
+  question: p.question, answers: p.answers, expiry: p.expiry, allow_multiselect: p.allow_multiselect, layout_type: p.layout_type,
+  results: { is_finalized: p.finalized, answer_counts: Object.entries(p.votes).filter(([, ids]) => ids.length).map(([id, ids]) => ({ id: Number(id), count: ids.length, me_voted: !!viewer && ids.includes(viewer) })) },
+});
 
 export const attachment = (w: World, channelId: ID, a: Attachment) => {
   const path = `attachments/${channelId}/${a.id}`, url = `${w.baseUrl}/cdn/${path}/${encodeURIComponent(a.filename)}${w.sign(path)}`;
@@ -115,7 +167,11 @@ const interaction = (w: World, m: Message) => ({
   ...(m.interaction!.type === 2 ? { interaction: { id: m.interaction!.id, type: 2, name: m.interaction!.name, user: user(w.users.get(m.interaction!.user_id)!) } } : {}),
 });
 
+/** A webhook writes with a name and a picture of its own. */
+const author = (w: World, m: Message) => (m.webhook_author ? { ...user({ id: m.webhook_id!, global_name: null, bot: true, ...m.webhook_author }), bot: true } : user(w.users.get(m.author_id)!));
+
 export const message = (w: World, m: Message, viewer?: ID | null, withReply = true): any => {
+  const own = w.channels.get(m.id);
   const reply = m.reply_to ? w.messages.get(m.reply_to) : undefined;
   const attachments = (m.attachments ?? []).map((a) => attachment(w, m.channel_id, a));
   // "attachment://name" in an embed or a component means a file of the same message.
@@ -137,17 +193,24 @@ export const message = (w: World, m: Message, viewer?: ID | null, withReply = tr
   };
   const components = links(m.components).map(fill);
   return {
-    id: m.id, channel_id: m.channel_id, author: user(w.users.get(m.author_id)!), content: m.content,
+    id: m.id, channel_id: m.channel_id, author: author(w, m), content: m.content,
     timestamp: m.timestamp, edited_timestamp: m.edited_timestamp, tts: m.tts ?? false,
     mention_everyone: m.mention_everyone, mentions: m.mention_ids.map((id) => user(w.users.get(id)!)),
     mention_roles: m.mention_role_ids, attachments, embeds, components,
-    pinned: !!m.pinned_at, type: m.type, flags: m.flags,
+    pinned: !!m.pinned_at, type: m.type, flags: m.flags | (own?.thread ? 32 : 0),
+    ...(own?.thread ? { thread: channel(w, own, viewer) } : {}), ...(m.position !== undefined ? { position: m.position } : {}), ...(m.poll ? { poll: poll(m.poll, viewer) } : {}),
+    ...(m.sticker_ids ? { sticker_items: m.sticker_ids.flatMap((id) => { const s = w.stickers.get(id) ?? packSticker(id); return s ? [{ id, name: s.name, format_type: s.format_type }] : []; }) } : {}),
+    ...(m.snapshot ? { message_snapshots: [{ message: m.snapshot }] } : {}),
     ...(m.webhook_id ? { webhook_id: m.webhook_id } : {}), ...(m.application_id ? { application_id: m.application_id } : {}),
     ...(m.interaction ? interaction(w, m) : {}),
     reactions: m.reactions.map((r) => ({
-      emoji: emoji(r.emoji), count: r.user_ids.length, count_details: { burst: 0, normal: r.user_ids.length },
+      emoji: emoji(w, r.emoji), count: r.user_ids.length, count_details: { burst: 0, normal: r.user_ids.length },
       burst_colors: [], me: viewer ? r.user_ids.includes(viewer) : false, me_burst: false, burst_count: 0,
     })),
+    ...(m.reference ? {
+      message_reference: m.reference,
+      ...(withReply && m.type === 21 ? { referenced_message: w.messages.has(m.reference.message_id!) ? message(w, w.messages.get(m.reference.message_id!)!, viewer, false) : null } : {}),
+    } : {}),
     ...(m.reply_to ? {
       message_reference: { type: 0, channel_id: m.channel_id, message_id: m.reply_to, ...(w.channels.get(m.channel_id)?.guild_id ? { guild_id: w.channels.get(m.channel_id)!.guild_id } : {}) },
       ...(withReply && m.type === 19 ? { referenced_message: reply ? message(w, reply, viewer, false) : null } : {}),
@@ -159,6 +222,7 @@ export const message = (w: World, m: Message, viewer?: ID | null, withReply = tr
 export const redact = (msg: any, appId: ID, hasContentIntent: boolean, isDm = false): any => {
   if (hasContentIntent || isDm || msg.author.id === appId || msg.mentions.some((u: any) => u.id === appId)) return msg;
   const out = { ...msg, content: "", embeds: [], components: [], attachments: [] };
+  delete out.poll;
   if (out.referenced_message) out.referenced_message = redact(out.referenced_message, appId, false);
   return out;
 };

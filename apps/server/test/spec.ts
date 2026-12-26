@@ -6,6 +6,8 @@ import spec from "./discord-openapi.json";
 const ajv = new Ajv2020({ strict: false, allErrors: true });
 addFormats(ajv);
 for (const f of ["int32", "int64", "snowflake", "double", "nonce", "uri"]) ajv.addFormat(f, true);
+// The file lacks type 1 (a forward), but the documentation has it.
+(spec as any).components.schemas.MessageReferenceType.oneOf.push({ const: 1 });
 ajv.addSchema({ $id: "discord", ...(spec as object) });
 
 export const routes = Object.entries(spec.paths as Record<string, Record<string, any>>).flatMap(([path, methods]) =>

@@ -62,8 +62,10 @@ export function mayUse(w: World, app: App, command: Command, userId: ID, c: Chan
   const b = command.body as Any;
   if (!c.guild_id) return command.guild_id === null && (b.contexts ? b.contexts.includes(1) : b.dm_permission !== false);
   if (command.guild_id !== null ? command.guild_id !== c.guild_id : b.contexts && !b.contexts.includes(0)) return false;
+  // A thread follows the rules of its channel.
+  if (c.thread) c = w.channels.get(c.parent_id!) ?? c;
   if (b.nsfw && !c.nsfw) return false;
-  const guild = c.guild_id, member = w.member(guild, userId), perms = w.permissions(userId, guild, c);
+  const guild = c.guild_id!, member = w.member(guild, userId), perms = w.permissions(userId, guild, c);
   if (!member || !(perms & P.USE_APPLICATION_COMMANDS)) return false;
   if (perms & P.ADMINISTRATOR || perms === ALL) return true;
 

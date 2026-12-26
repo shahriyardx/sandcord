@@ -17,14 +17,20 @@ export class Files {
   delete(key: string): void { this.db.query("DELETE FROM file WHERE key = ?").run(key); }
   clear(): void { this.db.run("DELETE FROM file"); }
 
+  /** Reads a picture from a data URI. */
+  image(dataUri: unknown, field: string, max = MAX_FILE): { type: string; bytes: Uint8Array } {
+    const m = /^data:(image\/(?:png|jpeg|jpg|gif|webp|avif));base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUri)), bytes = m && new Uint8Array(Buffer.from(m[2]!, "base64"));
+    if (!m || !imageSize(bytes!)) throw new ApiError(400, 50035, "Invalid Form Body", { [field]: { _errors: [{ code: "BASE_TYPE_REQUIRED", message: "Invalid image data" }] } });
+    if (bytes!.length > max) throw new ApiError(400, 50035, "Invalid Form Body", { [field]: { _errors: [{ code: "BINARY_TYPE_MAX_SIZE", message: `File cannot be larger than ${max / 1024} kb.` }] } });
+    return { type: m[1]!, bytes: bytes! };
+  }
+
   /** Stores a picture that came as a data URI. Gives its hash, or null for "remove the picture". */
   putImage(kind: string, ownerId: string, dataUri: unknown): string | null {
     if (dataUri === null || dataUri === "") return null;
-    const m = /^data:(image\/(?:png|jpeg|jpg|gif|webp));base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUri));
-    const bytes = m && new Uint8Array(Buffer.from(m[2]!, "base64"));
-    if (!m || !imageSize(bytes!)) throw new ApiError(400, 50035, "Invalid Form Body", { [kind]: { _errors: [{ code: "BASE_TYPE_REQUIRED", message: "Invalid image data" }] } });
-    const hash = new Bun.CryptoHasher("md5").update(bytes!).digest("hex");
-    this.put(`${kind}/${ownerId}/${hash}`, m[1]!, bytes!);
+    const { type, bytes } = this.image(dataUri, kind);
+    const hash = new Bun.CryptoHasher("md5").update(bytes).digest("hex");
+    this.put(`${kind}/${ownerId}/${hash}`, type, bytes);
     return hash;
   }
 

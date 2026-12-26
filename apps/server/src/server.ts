@@ -8,6 +8,7 @@ import { defaultAvatar } from "./files.ts";
 import { pages } from "./pages.ts";
 import { createRest, json, Limits } from "./rest.ts";
 import { openDb } from "./store.ts";
+import * as wire from "./wire.ts";
 import { World } from "./world.ts";
 
 export interface Options { port?: number; host?: string; dbPath?: string; password?: string;
@@ -38,11 +39,16 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
   const cdn = (path: string, query: URLSearchParams): Response => {
     const [, kind, owner, name, file] = path.slice(4).split("/").map(safeDecode);
     if (kind === "embed" && owner === "avatars") return defaultAvatar(parseInt(name ?? "0", 10) || 0);
+    if (kind === "stickers" && wire.packSticker(owner?.replace(/\.\w+$/, "") ?? "")) return defaultAvatar(Number(owner!.replace(/\.\w+$/, "").slice(-1)));
+    if (kind === "emojis" || kind === "stickers") return world.files.response(`${kind}/${owner?.replace(/\.\w+$/, "")}`);
     if (kind === "attachments") {
       const key = `attachments/${owner}/${name}`;
       if (password && !same(query.get("hm") ?? "", world.sign(key).slice(4))) return new Response("This link is not valid.", { status: 403 });
       return world.files.response(key, file?.replace(/["\\\r\n]/g, "_"));
     }
+    // A webhook can use a picture from another website.
+    const link = kind === "avatars" && world.files.get(`avatars/${owner}/${name?.replace(/\.\w+$/, "")}`);
+    if (link && link.type === "text/x-link") return Response.redirect(Buffer.from(link.bytes).toString(), 302);
     return world.files.response(`${kind}/${owner}/${name?.replace(/\.\w+$/, "")}`);
   };
 
@@ -108,7 +114,9 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
       close(ws, code) { if (ws.data.kind === "gateway") gateway.close(ws as ServerWebSocket<GatewayData>, code); else ws.data.stop?.(); },
     },
   });
+  const clock = setInterval(() => world.tick(), 5000);
+  clock.unref();
   const origin = `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${server.port}`;
   world.baseUrl = origin;
-  return { url: origin, world, log, gateway, limits, interactions, stop: async () => { gateway.stop(); await server.stop(true); db.close(); } };
+  return { url: origin, world, log, gateway, limits, interactions, stop: async () => { clearInterval(clock); gateway.stop(); await server.stop(true); db.close(); } };
 }

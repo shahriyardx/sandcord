@@ -31,19 +31,47 @@ export interface GuildSettings {
   afk_channel_id: ID | null; afk_timeout: number; rules_channel_id: ID | null; public_updates_channel_id: ID | null;
   preferred_locale: string; system_channel_flags: number; premium_progress_bar_enabled: boolean;
 }
-export interface Guild { id: ID; name: string; owner_id: ID; system_channel_id: ID | null; icon?: string | null; settings?: Partial<GuildSettings> }
+export interface Guild { id: ID; name: string; owner_id: ID; system_channel_id: ID | null; icon?: string | null; settings?: Partial<GuildSettings>;
+  /** The short address of the server. */
+  vanity?: { code: string; uses: number };
+}
 export interface Role {
   id: ID; guild_id: ID; name: string; color: number; hoist: boolean; mentionable: boolean;
   permissions: string; position: number; bot_id: ID | null;
 }
 export interface Overwrite { id: ID; type: 0 | 1; allow: string; deny: string }
-/** Types: 0 text, 1 direct message, 2 voice, 4 category, 5 announcement. */
+/** Types: 0 text, 1 direct message, 2 voice, 4 category, 5 announcement, 10 to 12 threads, 13 stage, 15 forum, 16 media. */
 export interface Channel {
   id: ID; guild_id: ID | null; type: number; name: string; topic: string | null; position: number;
   parent_id: ID | null; overwrites: Overwrite[]; last_message_id: ID | null;
   nsfw?: boolean; rate_limit_per_user?: number; bitrate?: number; user_limit?: number; last_pin_timestamp?: string | null;
-  status?: string | null; recipient_ids?: ID[];
+  status?: string | null; recipient_ids?: ID[]; flags?: number;
+  default_auto_archive_duration?: number; default_thread_rate_limit_per_user?: number;
+  /** Forums only. */
+  available_tags?: ForumTag[]; default_reaction_emoji?: { emoji_id: ID | null; emoji_name: string | null } | null; default_sort_order?: number | null; default_forum_layout?: number; default_tag_setting?: string | null;
+  thread?: Thread;
 }
+export interface ForumTag { id: ID; name: string; moderated: boolean; emoji_id: ID | null; emoji_name: string | null }
+export interface Thread {
+  owner_id: ID; archived: boolean; archive_timestamp: string; auto_archive_duration: number; locked: boolean; invitable: boolean;
+  create_timestamp: string; message_count: number; total_message_sent: number; applied_tags: ID[];
+}
+export interface ThreadMember { thread_id: ID; user_id: ID; join_timestamp: string; flags: number }
+/** guild_id is null for the emoji of a bot. */
+export interface Emoji { id: ID; guild_id: ID | null; app_id: ID | null; name: string; animated: boolean; roles: ID[]; user_id: ID }
+export interface Sticker { id: ID; guild_id: ID; name: string; tags: string; description: string | null; format_type: number; user_id: ID }
+/** Types: 1 normal, 2 from a followed channel. */
+export interface Webhook { id: ID; type: number; guild_id: ID; channel_id: ID; name: string; avatar: string | null; token: string | null; user_id: ID; app_id: ID | null; source_channel_id?: ID }
+export interface Invite {
+  code: string; guild_id: ID; channel_id: ID; inviter_id: ID; max_age: number; max_uses: number; temporary: boolean; uses: number; created_at: string; role_ids: ID[];
+  target_type?: number; target_user_id?: ID; target_app_id?: ID;
+}
+export interface Template { code: string; guild_id: ID; name: string; description: string | null; usage_count: number; creator_id: ID; created_at: string; updated_at: string; data: unknown }
+export interface Poll {
+  question: { text: string }; answers: { answer_id: number; poll_media: { text?: string; emoji?: { id: ID | null; name: string | null; animated?: boolean } } }[];
+  expiry: string; allow_multiselect: boolean; layout_type: number; finalized: boolean; votes: Record<number, ID[]>;
+}
+
 export interface GuildChannel extends Channel { guild_id: ID }
 export interface Member {
   guild_id: ID; user_id: ID; nick: string | null; roles: ID[]; joined_at: string; timeout_until: string | null;
@@ -59,11 +87,19 @@ export interface Message {
   embeds: unknown[]; components: unknown[]; reply_to: ID | null; flags: number;
   mention_ids: ID[]; mention_role_ids: ID[]; mention_everyone: boolean;
   reactions: { emoji: string; user_ids: ID[] }[];
-  /** 0 normal, 6 pin notice, 7 member joined, 19 reply, 20 slash command, 23 command on a user or message. */
+  /** 0 normal, 6 pin notice, 7 member joined, 19 reply, 20 slash command, 23 command on a user or message,
+   *  12 followed channel, 18 thread made, 21 first message of a thread, 24 automod alert, 46 poll result. */
   type: number; attachments?: Attachment[]; pinned_at?: string | null; tts?: boolean;
   application_id?: ID; webhook_id?: ID; interaction?: InteractionInfo;
   /** Only this person can see the message. */
   ephemeral_to?: ID;
+  /** The name and picture of a webhook message. */
+  webhook_author?: { username: string; avatar: string | null };
+  /** Points to a message or channel in another place. `reply_to` is for the same channel. */
+  reference?: { type: number; guild_id?: ID; channel_id: ID; message_id?: ID };
+  /** The copy that a forward keeps, in Discord's format. */
+  snapshot?: any;
+  poll?: Poll; sticker_ids?: ID[]; position?: number;
 }
 export interface VoiceState {
   guild_id: ID; user_id: ID; channel_id: ID; session_id: string; self_mute: boolean; self_deaf: boolean; mute: boolean; deaf: boolean;
