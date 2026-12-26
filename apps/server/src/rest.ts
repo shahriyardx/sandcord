@@ -45,12 +45,14 @@ async function readBody(req: Request): Promise<{ body: any; uploads: Upload[] }>
       if (typeof v === "string") { fields[key] = v; continue; }
       uploads.push({ field: key, key: /^files\[(\d+)\]$/.exec(key)?.[1] ?? String(uploads.length), filename: v.name, type: v.type.split(";")[0]!, bytes: new Uint8Array(await v.arrayBuffer()) });
     }
-    return { body: fields.payload_json ? parse(String(fields.payload_json)) : fields, uploads };
+    return { body: fromForm(fields), uploads };
   }
   const text = await req.text();
-  if ((req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")) return { body: Object.fromEntries(new URLSearchParams(text)), uploads: [] };
+  if ((req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")) return { body: fromForm(Object.fromEntries(new URLSearchParams(text))), uploads: [] };
   return { body: text ? parse(text) : {}, uploads: [] };
 }
+/** Libraries put the JSON in one field when they send a form. */
+function fromForm(fields: Record<string, any>): any { return fields.payload_json ? parse(String(fields.payload_json)) : fields; }
 /** Takes the secrets out of what we write in the log. */
 const SECRET = new Set(["access_token", "refresh_token", "client_secret", "code_verifier", "id_token", "external_auth_token", "secret"]);
 const hide = (v: any): any => (v && typeof v === "object" && !Array.isArray(v)

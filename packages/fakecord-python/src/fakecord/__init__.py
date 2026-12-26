@@ -1,4 +1,4 @@
-"""Points a discord.py or hikari bot to a local fakecord server.
+"""Points a bot (discord.py, py-cord, disnake, nextcord, hikari) to a local fakecord server.
 
     import fakecord
     fakecord.connect()
@@ -28,7 +28,7 @@ def connect(url: str | None = None) -> None:
         return
     url = (url or os.environ.get("FAKECORD_URL") or DEFAULT_URL).rstrip("/")
     if not _is_running(url):
-        raise FakecordError(f"fakecord is not running at {url}. Start it with: fakecord start")
+        raise FakecordError(f"fakecord is not running at {url}. Start it: run 'bun start' in the fakecord folder.")
 
     _block_discord()
     for name, patch in _PATCHES.items():
@@ -86,14 +86,15 @@ def _hikari(module, url: str) -> None:
 
 
 def _discord_http(module, url: str) -> None:
-    module.Route.BASE = f"{url}/api/v{module.INTERNAL_API_VERSION}"
-    real = module._set_api_version
-
-    def set_api_version(value):
-        real(value)
-        module.Route.BASE = f"{url}/api/v{value}"
-
-    module._set_api_version = set_api_version
+    route = module.Route
+    if hasattr(route, "API_BASE_URL"):  # py-cord
+        route.API_BASE_URL = url + "/api/v{API_VERSION}"
+    else:
+        route.BASE = f"{url}/api/{route.BASE.rsplit('/', 1)[1]}"
+    # discord.py and disnake have a function that sets the address again.
+    for name in ("_set_api_version", "_workaround_set_api_version"):
+        if hasattr(module, name):
+            setattr(module, name, _keep_address(getattr(module, name), route, url))
 
     # Voice always uses wss://, and fakecord has no encryption.
     voice = url.split("/")[2] if url.startswith("http://") else None
@@ -107,9 +108,18 @@ def _discord_http(module, url: str) -> None:
     module.HTTPClient.ws_connect = ws_connect
 
 
+def _keep_address(real, route, url: str):
+    def set_api_version(value):
+        real(value)
+        route.BASE = f"{url}/api/v{value}"
+
+    return set_api_version
+
+
 def _discord_gateway(module, url: str) -> None:
     import yarl
 
+    # Only discord.py has a fixed address. The others ask the API for it.
     module.DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL(url.replace("http", "ws", 1) + "/gateway")
 
 
@@ -120,9 +130,12 @@ def _discord_asset(module, url: str) -> None:
 _PATCHES = {
     "aiohttp.connector": _aiohttp,
     "hikari.urls": _hikari,
-    "discord.http": _discord_http,
-    "discord.gateway": _discord_gateway,
-    "discord.asset": _discord_asset,
+    # py-cord also has the name "discord".
+    **{
+        f"{library}.{part}": patch
+        for library in ("discord", "disnake", "nextcord")
+        for part, patch in (("http", _discord_http), ("gateway", _discord_gateway), ("asset", _discord_asset))
+    },
 }
 
 

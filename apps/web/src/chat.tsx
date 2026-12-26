@@ -264,13 +264,16 @@ function hints(word: string, guild?: Guild): Hint[] {
   return [];
 }
 
+/** Text and files that are not sent yet, for each channel and person. */
+const drafts = new Map<string, { text: string; files: File[] }>();
 function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
-  const s = useStore(), [text, setText] = useState(""), [files, setFiles] = useState<File[]>([]), [ping, setPing] = useState(true), [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
+  const s = useStore(), key = `${channel.id} ${s.me}`, [text, setText] = useState(drafts.get(key)?.text ?? ""), [files, setFiles] = useState<File[]>(drafts.get(key)?.files ?? []), [ping, setPing] = useState(true), [picker, setPicker] = useState<{ x: number; y: number } | null>(null);
   const area = useRef<HTMLTextAreaElement>(null), file = useRef<HTMLInputElement>(null), typed = useRef(0), [caret, setCaret] = useState(0), [pick, setPick] = useState(0);
   const [slash, setSlash] = useState<Slash | null>(null);
   const isCommand = text.startsWith("/") && !text.includes("\n"), word = isCommand ? text : /(?:^|\s)([@#:][^\s@#:]*)$/.exec(text.slice(0, caret))?.[1];
   const list: Hint[] = !word ? [] : !isCommand ? hints(word, guild)
     : slashes(s.commands).filter((x) => `/${x.name}`.startsWith(word.trimEnd().toLowerCase())).slice(0, 25).map((x) => ({ text: `/${x.name}${x.command.id}`, label: <><Avatar user={x.command.bot} size={24} /><b>/{x.name}</b> {x.description}</>, note: x.command.bot.username, slash: x }));
+  useEffect(() => { drafts.set(key, { text, files }); }, [text, files]);
   useEffect(() => setPick(0), [word]);
   useEffect(() => { if (s.reply) area.current?.focus(); }, [s.reply]);
   useLayoutEffect(() => { const a = area.current; if (a) { a.style.height = "auto"; a.style.height = `${Math.min(a.scrollHeight, innerHeight / 2)}px`; } }, [text]);
@@ -289,7 +292,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
         content: withOwnEmoji(before.text.trim()), ...(before.reply ? { message_reference: { message_id: before.reply.id }, allowed_mentions: { parse: ["users", "roles", "everyone"], replied_user: ping } } : {}),
       }, { files: before.files, self: true });
       typed.current = 0;
-    } catch { setText(before.text); setFiles(before.files); set({ reply: before.reply }); }
+    } catch { drafts.set(key, before); setText(before.text); setFiles(before.files); set({ reply: before.reply }); }
   };
   const keys = (e: KeyboardEvent) => {
     if (list.length && (e.key === "ArrowDown" || e.key === "ArrowUp")) { e.preventDefault(); setPick((pick + (e.key === "ArrowDown" ? 1 : list.length - 1)) % list.length); return; }

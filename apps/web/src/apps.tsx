@@ -174,7 +174,7 @@ export function Activities({ only, app }: { only?: string; app?: string }) {
   if (!all.length) return <p>No activity runs now. It starts when a bot answers a command or button with “launch activity”.</p>;
   return <>{all.map((a): ReactNode => <div key={a.instance_id}>
     <p><b>{nameFor(a.application_id)}</b> runs in #{server!.guilds.flatMap((g) => g.channels).find((c) => c.id === a.location.channel_id)?.name ?? "a private chat"}. fakecord does not show the app itself, only who is in it.</p>
-    {a.users.map((u) => <div key={u} className="person"><Avatar user={server!.users.find((x) => x.id === u)!} /><span><b>{nameFor(u)}</b></span><button className="button gray" onClick={() => go(a, u, false)}>Leaves</button></div>)}
+    {a.users.filter((u) => server!.users.some((x) => x.id === u)).map((u) => <div key={u} className="person"><Avatar user={server!.users.find((x) => x.id === u)!} /><span><b>{nameFor(u)}</b></span><button className="button gray" onClick={() => go(a, u, false)}>Leaves</button></div>)}
     <div className="row"><select aria-label="Someone joins" value="" onChange={(e) => go(a, e.target.value, true)}><option value="">Someone joins…</option>{people(server!).filter((u) => !a.users.includes(u.id)).map((u) => <option key={u.id} value={u.id}>{u.username}</option>)}</select><button className="button gray" onClick={() => copy(a.instance_id)}>Copy ID</button></div>
   </div>)}</>;
 }

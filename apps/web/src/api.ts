@@ -48,12 +48,12 @@ export const read = (path: string) => call(`/fakecord/${path}`);
 
 // ---- Keeping the page up to date ----
 export async function refresh(): Promise<void> {
-  const server: Server = await call("/fakecord/state");
-  let me = get().me;
+  const was = get().me, server: Server = await call("/fakecord/state");
+  let me = was;
   if (!me || !server.users.some((u) => u.id === me && !u.bot)) me = (server.users.find((u) => u.id === server.guilds[0]?.owner_id) ?? server.users.find((u) => !u.bot))!.id;
   const view: View = await call(`/fakecord/view/${me}`);
   const s = get();
-  if (s.view && s.me !== me && s.me !== null) return; // The person changed while we loaded.
+  if (s.me !== was) return; // The person changed while we loaded.
   const guildId = s.guildId === "home" || view.guilds.some((g) => g.id === s.guildId) ? s.guildId : view.guilds[0]?.id ?? "home";
   set({ server, view, me, guildId });
   const c = channelOf(get());

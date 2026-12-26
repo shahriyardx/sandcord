@@ -46,7 +46,7 @@ export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolea
 const saved = (key: string) => { try { return localStorage.getItem(`fakecord.${key}`); } catch { return null; } };
 let state: State = {
   server: null, view: null, me: saved("me"), guildId: saved("guild") ?? "", channelId: saved("channel"), messages: [], hasMore: false, commands: [], typing: {}, unread: {}, reply: null, editing: null,
-  power: false, connected: false, showMembers: true, speaking: {}, talking: null, menu: null, modal: null, question: null, toasts: [],
+  power: false, connected: false, showMembers: !(globalThis.innerWidth <= 1000), speaking: {}, talking: null, menu: null, modal: null, question: null, toasts: [],
 };
 const listeners = new Set<() => void>();
 export const get = () => state;

@@ -1,0 +1,32 @@
+import { afterEach, expect, test } from "bun:test";
+import { refresh } from "../src/api.ts";
+import { get, set } from "../src/store.ts";
+
+const real = globalThis.fetch, user = (id: string) => ({ id, username: id, bot: false });
+let users: any[] = [], hold: Promise<void> | null = null;
+const view = (id: string) => ({ me: user(id), guilds: [], dms: [] });
+const start = () => {
+  globalThis.fetch = (async (url: string) => {
+    const who = /view\/(.+)/.exec(url)?.[1], body = url.endsWith("/state") ? { users, guilds: [], bots: [] } : who ? view(who) : [];
+    if (who && hold) await hold;
+    return Response.json(body);
+  }) as any;
+};
+afterEach(() => { globalThis.fetch = real; hold = null; set({ me: null, view: null, server: null }); });
+
+test("after 'delete everything' the page takes a new person", async () => {
+  start(); users = [user("new")];
+  set({ me: "old", view: view("old") as any });
+  await refresh();
+  expect([get().me, get().view!.me.id]).toEqual(["new", "new"]);
+});
+test("a slow answer for the last person does not undo a switch", async () => {
+  start(); users = [user("a"), user("b")];
+  set({ me: "a", view: view("a") as any });
+  let go!: () => void; hold = new Promise((f) => { go = f; });
+  const slow = refresh();
+  await Bun.sleep(5);
+  set({ me: "b", view: null }); // The switch.
+  go(); await slow;
+  expect(get().me).toBe("b");
+});

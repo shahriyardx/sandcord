@@ -14,7 +14,7 @@ let connected = false;
 function connect(url) {
   if (connected || (process.env.FAKECORD || "").toLowerCase() === "off") return;
   url = (url || process.env.FAKECORD_URL || DEFAULT_URL).replace(/\/+$/, "");
-  if (!isRunning(url)) throw new Error(`fakecord is not running at ${url}. Start it with: fakecord start`);
+  if (!isRunning(url)) throw new Error(`fakecord is not running at ${url}. Start it: run 'bun start' in the fakecord folder.`);
   blockDiscord(url);
   const found = patchDiscordJs(url);
   connected = true;
@@ -22,11 +22,11 @@ function connect(url) {
   if (!found) console.error("[fakecord] discord.js was not found. Only fetch() goes to fakecord. All other calls to real Discord are blocked.");
 }
 
-/** A second process does the check, because connect() must finish before the bot's next line. */
+/** A second process does the check, because connect() must finish before the bot's next line. BUN_BE_BUN: a bot made with "bun build --compile" must not start itself here. */
 function isRunning(url) {
   const code = `fetch(process.argv[1] + "/fakecord/health", { signal: AbortSignal.timeout(3000) })
     .then((r) => r.json()).then((j) => process.exit(j.fakecord === true ? 0 : 1), () => process.exit(1))`;
-  return spawnSync(process.execPath, ["-e", code, url], { env: { ...process.env, NODE_OPTIONS: "" } }).status === 0;
+  return spawnSync(process.execPath, ["-e", code, url], { env: { ...process.env, NODE_OPTIONS: "", BUN_BE_BUN: "1" } }).status === 0;
 }
 
 const blockedError = (host) => new Error(`fakecord blocked a connection to real Discord (${host})`);
@@ -37,7 +37,7 @@ const check = (target) => { if (BLOCKED.test(hostOf(target))) throw blockedError
 /** Gives the fakecord address for a real Discord address, or the same address for all others. */
 function redirect(target, url) {
   // Voice libraries always use wss://, and fakecord has no encryption.
-  if (`${target?.url ?? target}`.startsWith(url.replace(/^http:/, "wss:") + "/voice")) return `${target}`.replace("wss:", "ws:");
+  if (`${target?.url ?? target}`.startsWith(`wss://${new URL(url).host}/voice`) && url.startsWith("http:")) return `${target}`.replace("wss:", "ws:");
   if (!BLOCKED.test(hostOf(target))) return target;
   const u = new URL(target.url ?? target);
   if (/^(cdn\.|media\.)/.test(u.hostname)) return `${url}/cdn${u.pathname}${u.search}`;

@@ -21,7 +21,8 @@ const GROUPS: [string, (keyof typeof P)[]][] = [
 const CHANNEL_GROUPS = GROUPS.map(([g, keys]): [string, (keyof typeof P)[]] => [g, g === "Server" ? ["VIEW_CHANNEL", "MANAGE_CHANNELS", "MANAGE_ROLES", "MANAGE_WEBHOOKS"] : g === "Members" ? ["CREATE_INSTANT_INVITE"] : g === "Advanced" ? [] : keys]);
 
 function Full({ title, tabs }: { title: string; tabs: [string, () => ReactNode][] }) {
-  const [tab, setTab] = useState(0);
+  // A tab can go away while it is open, for example when the person loses a role.
+  const [open, setTab] = useState(0), tab = tabs[open] ? open : 0;
   return (
     <Dialog className="full" label={title}>
       <nav><h2>{title}</h2>{tabs.map(([name], i) => <button key={name} className={i === tab ? "on" : ""} aria-current={i === tab} onClick={() => setTab(i)}>{name}</button>)}</nav>

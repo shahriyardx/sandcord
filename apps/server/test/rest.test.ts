@@ -41,6 +41,11 @@ test("a bot sends an embed through a form", async () => {
   expect((await r.json()).embeds).toEqual([{ type: "rich", title: "Hi" }]);
 });
 
+test("a message also works as a plain web form, as py-cord sends it", async () => {
+  const r = await fetch(`${s.url}/api/v10/channels/${s.channelId}/messages`, { method: "POST", body: new URLSearchParams({ payload_json: JSON.stringify({ content: "hi" }) }), headers: { authorization: `Bot ${TOKEN}` } });
+  expect((await r.json()).content).toBe("hi");
+});
+
 test("bad input gives a Discord error, not a crash", async () => {
   const path = `/channels/${s.channelId}/messages`;
   expect((await s.api("POST", path, "{broken")).body.code).toBe(50109);

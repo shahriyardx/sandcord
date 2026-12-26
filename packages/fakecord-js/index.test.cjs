@@ -33,6 +33,33 @@ test("fetch goes to fakecord for the API and the login addresses", async () => {
   assert.deepEqual(out.trim().split("\n"), ["/api/oauth2/token", "/.well-known/openid-configuration", "/oauth2/authorize?a=1"]);
 });
 
+if (globalThis.Bun) {
+  test("voice stays a plain line when fakecord has a password", async () => {
+    const lines = [], server = http.createServer((_, res) => res.end('{"fakecord":true}')).listen(0, "127.0.0.1");
+    server.on("upgrade", (_, c) => { lines.push("plain"); c.destroy(); }).on("clientError", (_, c) => { lines.push("encrypted"); c.destroy(); });
+    await new Promise((f) => server.once("listening", f));
+    const at = `127.0.0.1:${server.address().port}`;
+    const code = `require("./index.cjs").connect("http://${at}/secret"); new WebSocket("wss://${at}/voice").onclose = () => process.exit()`;
+    const child = require("node:child_process").spawn(process.execPath, ["-e", code], { cwd: __dirname });
+    await new Promise((f) => child.once("close", f));
+    server.close();
+    assert.deepEqual(lines, ["plain"]);
+  });
+  test("a bot in one file (bun build --compile) starts one time only", async () => {
+    const { mkdtempSync, rmSync, writeFileSync } = require("node:fs"), { join } = require("node:path");
+    const dir = mkdtempSync(join(require("node:os").tmpdir(), "fakecord-"));
+    writeFileSync(join(dir, "bot.js"), `const n = +(process.env.DEPTH ?? 0); process.env.DEPTH = n + 1; if (n) process.exit(9);
+      require(${JSON.stringify(join(__dirname, "index.cjs"))}).connect("http://127.0.0.1:" + process.argv.at(-1)); console.log("started");`);
+    const server = http.createServer((_, res) => res.end('{"fakecord":true}')).listen(0, "127.0.0.1");
+    await new Promise((f) => server.once("listening", f));
+    const go = (cmd, args) => new Promise((done) => { const c = require("node:child_process").spawn(cmd, args, { cwd: dir }); let out = ""; c.stdout.on("data", (d) => { out += d; }); c.once("close", () => done(out)); });
+    await go(process.execPath, ["build", "--compile", "bot.js", "--outfile", "bot"]);
+    const out = await go(join(dir, "bot"), [String(server.address().port)]);
+    server.close(); rmSync(dir, { recursive: true });
+    assert.equal(out.trim(), "started");
+  }, 30000);
+}
+
 // The address does not exist, so a leak in this test reaches nobody.
 test("blocks real Discord on every road", async () => {
   const server = http.createServer((_, res) => res.end('{"fakecord":true}')).listen(0, "127.0.0.1");

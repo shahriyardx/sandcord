@@ -25,9 +25,17 @@ Other ways to start:
 
 ## Connect a bot
 
-Add two lines before the code that creates the bot. Then run the bot as usual.
+First, install the helper one time in the folder of your bot. The helpers are not
+on PyPI or npm yet, so use the path of your fakecord folder:
 
-Python (discord.py, hikari):
+    uv add --editable /path/to/fakecord/packages/fakecord-python
+    pip install -e /path/to/fakecord/packages/fakecord-python
+    npm install /path/to/fakecord/packages/fakecord-js
+    bun add /path/to/fakecord/packages/fakecord-js
+
+Then add two lines before the code that creates the bot. Run the bot as usual.
+
+Python (discord.py, py-cord, disnake, nextcord, hikari):
 
     import fakecord
     fakecord.connect()

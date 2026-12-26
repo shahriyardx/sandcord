@@ -81,12 +81,15 @@ function AppEmoji({ id }: { id: string }) {
 }
 
 function Connect() {
-  const url = location.origin.replace("localhost", "127.0.0.1"), other = url !== "http://127.0.0.1:4500" ? `"${url}"` : "";
+  // fakecord needs a password on every address that is not this computer.
+  const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname), url = location.origin.replace("localhost", "127.0.0.1") + (local ? "" : "/PASSWORD"), other = url !== "http://127.0.0.1:4500" ? `"${url}"` : "";
   const snippets: [string, string, string][] = [
-    ["Python: discord.py, hikari and libraries made from discord.py", `import fakecord\nfakecord.connect(${other})\n\n# your bot, with no other change`, "Start it as always, for example: uv run main.py"],
+    ["Python: discord.py, py-cord, disnake, nextcord and hikari", `import fakecord\nfakecord.connect(${other})\n\n# your bot, with no other change`, "Start it as always, for example: uv run main.py"],
     ["JavaScript and TypeScript: discord.js", `import { connect } from "fakecord";\nconnect(${other});\n\n// your bot, with no other change`, "Start it as always, for example: node bot.js or bun bot.ts"],
     ["Any other language or library", `API address:      ${url}/api/v10\nGateway address:  ${url.replace("http", "ws")}/gateway\nPictures address: ${url}/cdn`, "Find the settings for these addresses in your library."],
   ];
-  return <div className="cards">{snippets.map(([title, code, note]) => <Card key={title} title={title}><pre>{code}</pre><div className="row"><button className="button gray" onClick={() => copy(code)}><Copy size={16} /> Copy</button></div><p>{note}</p></Card>)}
+  return <div className="cards">
+    <Card title="Install the helper"><p>Do this one time, in the folder of your bot. Put the path of your fakecord folder in place of /path/to/fakecord.</p><pre>{"Python:     uv add --editable /path/to/fakecord/packages/fakecord-python\nPython:     pip install -e /path/to/fakecord/packages/fakecord-python\nJavaScript: npm install /path/to/fakecord/packages/fakecord-js\nBun:        bun add /path/to/fakecord/packages/fakecord-js"}</pre>{!local && <p>In the code below, put your fakecord password in place of PASSWORD.</p>}</Card>
+    {snippets.map(([title, code, note]) => <Card key={title} title={title}><pre>{code}</pre><div className="row"><button className="button gray" onClick={() => copy(code)}><Copy size={16} /> Copy</button></div><p>{note}</p></Card>)}
     <Card title="Go back to real Discord"><p>Set FAKECORD=off, or remove the two lines. While fakecord is on, your bot cannot reach real Discord.</p></Card></div>;
 }
