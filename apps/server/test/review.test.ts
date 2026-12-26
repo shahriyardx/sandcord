@@ -70,13 +70,28 @@ test("a browser app can log in from an address that the app has saved, and from 
   const bearer = { headers: { authorization: `Bearer ${access_token}` } };
   const r = await ask("/api/v10/users/@me", mine, bearer);
   expect([r.status, r.headers.get("access-control-allow-origin"), (await r.json() as any).id]).toEqual([200, mine, bob]);
-  expect((await ask("/api/oauth2/token", mine, { method: "POST", body: new URLSearchParams({ grant_type: "x", client_id: BOT }) })).status).toBe(400);
+  expect((await ask("/api/oauth2/token", mine, { method: "POST", body: new URLSearchParams({ grant_type: "refresh_token", refresh_token: "x", client_secret: "x", client_id: BOT }) })).status).toBe(400);
   // Everything else stays closed.
   expect((await ask("/api/v10/users/@me", "https://evil.example", bearer)).status).toBe(403);
   expect((await ask("/api/oauth2/token", "https://evil.example", { method: "POST" })).status).toBe(403);
   expect((await ask("/api/v10/users/@me", mine, { headers: { authorization: `Bot ${TOKEN}` } })).status).toBe(403);
   expect((await ask("/fakecord/state", mine)).status).toBe(403);
   expect((await ask("/fakecord/reset", mine, { method: "OPTIONS" })).status).toBe(403);
+});
+
+test("a browser login stays inside its own app, and the origin null is never good", async () => {
+  const mine = "http://localhost:3000", other = s.world.createApp("other");
+  s.world.apps.get(BOT)!.redirect_uris = [`${mine}/callback`, "myapp://callback"];
+  const token = (app: string, origin: string, body: Record<string, string>, headers: Record<string, string> = {}) =>
+    fetch(`${s.url}/api/oauth2/token`, { method: "POST", body: new URLSearchParams({ client_id: app, ...body }), headers: { origin, ...headers } }).then((r) => r.status);
+  const get = (origin: string, app: string) => fetch(`${s.url}/api/v10/users/@me`, { headers: { origin, authorization: `Bearer ${giveLogin(s.world, app, bob, ["identify"]).access_token}` } }).then((r) => r.status);
+  const code = { grant_type: "authorization_code", code: "x" }, refresh = { grant_type: "refresh_token", refresh_token: "x", client_secret: "x" };
+  expect([await token(BOT, "null", code), await get("null", BOT)]).toEqual([403, 403]);
+  expect([await token(other.id, mine, code), await get(mine, other.id)]).toEqual([403, 403]);
+  // This grant gives a token of the owner with no consent, so a website cannot use it.
+  expect(await token(BOT, mine, { grant_type: "client_credentials", client_secret: "x" })).toBe(403);
+  expect(await token(BOT, mine, code, { authorization: `Basic ${btoa(`${other.id}:x`)}` })).toBe(403);
+  expect([await token(BOT, mine, refresh), await get(mine, BOT)]).toEqual([400, 200]);
 });
 
 test("a command with bad places is refused, and the menu still works", async () => {

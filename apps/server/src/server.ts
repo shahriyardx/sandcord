@@ -1,4 +1,4 @@
-import { metadata } from "./features/oauth.ts";
+import { findLogin, metadata } from "./features/oauth.ts";
 import type { ServerWebSocket } from "bun";
 import { createHash, timingSafeEqual } from "node:crypto";
 import { createControl } from "./control.ts";
@@ -9,6 +9,7 @@ import { defaultAvatar } from "./files.ts";
 import { pages } from "./pages.ts";
 import { createRest, json, Limits } from "./rest.ts";
 import { openDb } from "./store.ts";
+import type { App } from "./types.ts";
 import * as wire from "./wire.ts";
 import { World } from "./world.ts";
 import { VoiceServer, type VoiceData } from "./voice.ts";
@@ -63,14 +64,25 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     return password && same(safeDecode(first), password) ? { prefix: `/${first}`, path: path.slice(first.length + 1) } : { prefix: "", path };
   };
   /** Stops other websites from using this server through the user's browser. */
-  const known = (from: string) => [...world.apps.values()].some((a) => a.redirect_uris?.some((u) => URL.canParse(u) && new URL(u).origin === from));
-  /** A login in the browser: only from an address that an app has saved, and only for the login and for a person's token. */
-  const mayLogIn = (req: Request, path: string, from: string): boolean =>
-    /^\/api\//.test(path) && known(from) && (req.method === "OPTIONS" || /^\/api(\/v\d+)?\/oauth2\/token(\/revoke)?$/.test(path) || /^Bearer /i.test(req.headers.get("authorization") ?? ""));
-  const refuseWebsite = (req: Request, url: URL): Response | null => {
+  /** "null" is the origin of any page in a closed frame, so it is never good. A saved address like myapp://x also has it. */
+  const saved = (app: App | undefined, from: string) => from !== "null" && !!app?.redirect_uris?.some((u) => URL.canParse(u) && new URL(u).origin === from);
+  /** A login in the browser: only from an address that the same app has saved, and only for the login and for a person's token. */
+  const mayLogIn = async (req: Request, path: string, from: string): Promise<boolean> => {
+    if (!path.startsWith("/api/")) return false;
+    if (req.method === "OPTIONS") return [...world.apps.values()].some((a) => saved(a, from));
+    const auth = req.headers.get("authorization");
+    if (auth) return /^Bearer /i.test(auth) && saved(world.apps.get(findLogin(world, auth.slice(7))?.app_id ?? ""), from);
+    const end = /^\/api(?:\/v\d+)?\/oauth2\/token(\/revoke)?$/.exec(path);
+    if (!end || req.method !== "POST" || !(req.headers.get("content-type") ?? "").startsWith("application/x-www-form-urlencoded")) return false;
+    const form = Object.fromEntries(new URLSearchParams(await req.clone().text())); // The same reading as in rest.ts.
+    if ("payload_json" in form) return false;
+    // "client_credentials" gives a token with no consent, so it is not for websites.
+    return saved(world.apps.get(form.client_id ?? ""), from) && (!!end[1] || form.grant_type === "authorization_code" || form.grant_type === "refresh_token");
+  };
+  const refuseWebsite = async (req: Request, url: URL): Promise<Response | null> => {
     if (!password && !isLoopback(url.hostname)) return json({ message: "Open fakecord on localhost.", code: 0 }, 403);
     const from = req.headers.get("origin");
-    if (from && from !== url.origin && !mayLogIn(req, cut(url.pathname).path, from)) return json({ message: "Requests from other websites are blocked.", code: 0 }, 403);
+    if (from && from !== url.origin && !(await mayLogIn(req, cut(url.pathname).path, from))) return json({ message: "Requests from other websites are blocked.", code: 0 }, 403);
     return null;
   };
   const pagePassword = `Basic ${Buffer.from(`fakecord:${password}`).toString("base64")}`;
@@ -84,7 +96,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     port, hostname: host,
     async fetch(req, srv) {
       const url = new URL(req.url);
-      const no = refuseWebsite(req, url);
+      const no = await refuseWebsite(req, url);
       if (no) return no;
 
       // Bots use the Authorization header for their token. So with a password, their address is http://host:port/PASSWORD.
