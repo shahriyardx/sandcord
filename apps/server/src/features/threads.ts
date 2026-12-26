@@ -37,7 +37,7 @@ export function addMember(w: World, c: Channel, user: ID): void {
   if (c.type === 12 && w.apps.has(user)) w.emit({ t: "THREAD_CREATE", guild_id: c.guild_id, channel_id: c.id, only_app: user, d: wire.channel(w, c, user) });
   changed(w, c, { added_members: [{ ...wire.threadMember(w, m, true), presence: wire.presence(w, c.guild_id, user) }] });
 }
-function removeMember(w: World, c: Channel, user: ID): void {
+export function removeMember(w: World, c: Channel, user: ID): void {
   if (!w.threadMembers.has(`${c.id}:${user}`)) return;
   changed(w, c, { removed_member_ids: [user] }, () => w.threadMembers.delete(`${c.id}:${user}`));
 }

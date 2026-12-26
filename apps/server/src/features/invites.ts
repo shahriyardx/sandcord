@@ -19,6 +19,7 @@ export function createInvite(w: World, actor: Actor, channelId: ID, b: Fields): 
   const max_age = b.max_age == null ? 86400 : int(b.max_age, "max_age", 0, 5184000), max_uses = b.max_uses == null ? 0 : int(b.max_uses, "max_uses", 0, 100), temporary = b.temporary === true;
   const inviter_id = actor ?? g.owner_id, target_type = b.target_type ?? null, role_ids: ID[] = [];
   if (Array.isArray(b.role_ids)) for (const id of b.role_ids) { if (!(w.permissions(actor, g.id) & P.MANAGE_ROLES)) throw missingPermissions(); role_ids.push(w.giveable(actor, g.id, String(id)).id); }
+  if (![null, 1, 2].includes(target_type)) throw invalidForm("target_type", "BASE_TYPE_CHOICES", "Value must be one of (1, 2).");
   if (target_type === 1 && !w.voice.has(`${g.id}:${b.target_user_id}`)) throw invalidForm("target_user_id", "GUILD_INVITE_INVALID_STREAMER", "The specified user is currently not streaming in this channel");
   if (target_type === 2 && !w.apps.has(String(b.target_application_id))) throw invalidForm("target_application_id", "GUILD_INVITE_INVALID_APPLICATION", "The specified application is not embedded");
   const old = [...w.invites.values()].find((i) => i.channel_id === channelId && i.inviter_id === inviter_id && i.max_age === max_age && i.max_uses === max_uses && i.temporary === temporary && !i.target_type && !i.target_ids && !i.role_ids.length);

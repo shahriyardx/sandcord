@@ -5,20 +5,20 @@ import { checkEmbeds, invalidForm } from "./embeds.ts";
 import { Files, imageSize } from "./files.ts";
 import { isId, newId } from "./ids.ts";
 import { ALL, computePermissions, DEFAULT_EVERYONE, DM_PERMISSIONS, isAbove, P } from "./permissions.ts";
-import { Table } from "./store.ts";
+import { Table, undoable } from "./store.ts";
 import {
   ApiError, type App, type AutomodRule, type Attachment, type AuditEntry, type Ban, type Channel, type Guild, type GuildSettings, type ID, type Member,
   type Message, type Overwrite, type Presence, type Emoji, type Invite, type JoinRequest, type Role, type ScheduledEvent, type SoundboardSound, type Stage, type Sticker, type Template, type ThreadMember, type Upload, type Webhook, type User, type Sku, type Entitlement, type Subscription, type Login, type LinkData, type Lobby, type Activity, type VoiceState, type WorldEvent,
 } from "./types.ts";
 import * as wire from "./wire.ts";
 
-import { archiveOld, deleteThread, editThread, isHidden, noteThreadPost, THREADS, threadsOfChannel } from "./features/threads.ts";
+import { archiveOld, deleteThread, editThread, isHidden, noteThreadPost, removeMember, THREADS, threadsOfChannel } from "./features/threads.ts";
 import { endPolls, newPoll } from "./features/polls.ts";
 import { endInvites } from "./features/invites.ts";
 import { webhook } from "./features/webhooks.ts";
 import { moderate, moderateName } from "./features/automod.ts";
 import { integrationChanged } from "./features/community.ts";
-import { runEvents, scheduledEvent } from "./features/scheduled.ts";
+import { endEventsOf, runEvents, scheduledEvent } from "./features/scheduled.ts";
 import { findEmoji } from "./features/expressions.ts";
 import { endStage, endStages } from "./features/stage.ts";
 import { syncLinks } from "./features/oauth.ts";
@@ -84,6 +84,8 @@ export class World {
   presences = new Map<ID, Presence>();
   /** The address in links to files. The server sets it. */
   baseUrl = "";
+  /** The password as a part of an address, or nothing. The server sets it. */
+  secretPath = "";
   /** The audit log reason of the action that runs now. */
   reason: string | null = null;
   /** Makes the last part of a file link, so that nobody can guess a link. The server sets it. */
@@ -110,7 +112,7 @@ export class World {
     return () => this.#listeners.delete(fn);
   }
   /** Saves everything that `fn` changes in one step, so that a crash cannot leave half of it. */
-  atomic<T>(fn: () => T): T { return this.#db.transaction(fn)(); }
+  atomic<T>(fn: () => T): T { return undoable(this.#db.transaction(fn)); }
   emit(e: WorldEvent): void { for (const fn of this.#listeners) fn(e); }
 
   // ---- Reading ----
@@ -342,6 +344,7 @@ export class World {
     for (const [k, v] of [...this.voice]) if (v.guild_id === id) this.voice.delete(k);
     for (const [k, v] of [...this.stages]) if (v.guild_id === id) this.stages.delete(k);
     for (const c of channels) this.voiceStart.delete(c);
+    for (const [k, a] of [...this.activities]) if (channels.has(a.location.channel_id)) this.activities.delete(k);
     this.guilds.delete(id);
     this.emit({ t: "GUILD_DELETE", guild_id: id, d: { id } });
   }
@@ -551,6 +554,7 @@ export class World {
     for (const v of [...this.voice.values()]) if (v.channel_id === id) this.#endVoice(v);
     if (this.stages.has(id)) endStage(this, this.stages.get(id)!, actor, true);
     for (const t of this.threadsOf(c.guild_id)) if (t.parent_id === id) this.dropChannel(t);
+    endEventsOf(this, id);
     this.dropChannel(c, false);
     this.emit({ t: "CHANNEL_DELETE", guild_id: c.guild_id, channel_id: id, d: wire.channel(this, c) });
     this.channels.delete(id);
@@ -571,6 +575,7 @@ export class World {
     for (const m of [...this.messages.values()]) if (m.channel_id === c.id) this.forget(m);
     for (const [k, m] of [...this.threadMembers]) if (m.thread_id === c.id) this.threadMembers.delete(k);
     for (const t of [this.webhooks, this.invites] as Table<{ channel_id: ID; source_channel_id?: ID }>[]) for (const [k, x] of [...t]) if (x.channel_id === c.id || x.source_channel_id === c.id) t.delete(k);
+    for (const [k, a] of [...this.activities]) if (a.location.channel_id === c.id) this.activities.delete(k);
     if (row) this.channels.delete(c.id);
   }
 
@@ -651,6 +656,7 @@ export class World {
     if (this.guilds.get(guildId)!.owner_id === userId) throw new ApiError(400, 50055, "Invalid guild. The owner cannot leave the server.");
     const u = this.users.get(userId)!, v = this.voice.get(`${guildId}:${userId}`);
     if (v) this.#endVoice(v);
+    for (const t of this.threadsOf(guildId)) removeMember(this, t, userId);
     this.members.delete(`${guildId}:${userId}`);
     if (u.bot) {
       this.emit({ t: "GUILD_DELETE", guild_id: guildId, only_app: userId, d: { id: guildId } });

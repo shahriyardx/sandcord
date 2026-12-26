@@ -52,6 +52,7 @@ export class VoiceServer {
   #udp!: Bun.udp.Socket<"buffer">;
   #open: Promise<void>;
   #nextSsrc = 1000;
+  #justMoved = "";
   /** The pages listen here, so that you can hear a bot. */
   onSound: (s: Sound) => void = () => {};
 
@@ -72,6 +73,7 @@ export class VoiceServer {
 
   /** The bot asked to join. It gets an address, but not when only its mute switch changed. */
   invite(user: ID, guild: ID): void {
+    if (this.#justMoved === `${guild}:${user}`) return; // The move gave it an address already.
     const l = this.#links.get(`${guild}:${user}`);
     if (!l?.ws) this.#give(user, guild);
   }
@@ -88,7 +90,7 @@ export class VoiceServer {
     if (!v) this.#voices.delete(key);
     if (!l) return;
     if (!v) this.#drop(key);
-    else if (v.channel_id !== l.channel) this.#give(user, guild);
+    else if (v.channel_id !== l.channel) { this.#give(user, guild); this.#justMoved = key; queueMicrotask(() => { this.#justMoved = ""; }); }
   }
   #drop(key: string): void {
     const l = this.#links.get(key);

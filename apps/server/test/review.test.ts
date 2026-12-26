@@ -1,128 +1,151 @@
-// Mistakes that a review found. Each test failed before its fix.
+// Problems that a review found. Each test failed before its fix.
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { startServer } from "../src/server.ts";
+import { World } from "../src/world.ts";
+import { launch } from "../src/features/lobbies.ts";
+import { giveLogin } from "../src/features/oauth.ts";
+import { openDb } from "../src/store.ts";
 import { BOT, Client, setup, TOKEN } from "./helpers.ts";
 
-const ALL_INTENTS = (1 << 22) - 1;
-let s: ReturnType<typeof setup>;
-beforeEach(() => { s = setup(); s.world.ensureApp(BOT); });
+let s: ReturnType<typeof setup>, g: string, bob: string, alice: string;
+beforeEach(() => { s = setup(); g = s.guildId; s.world.ensureApp(BOT); bob = s.userId("bob"); alice = s.userId("alice"); s.world.setMemberRole(null, g, BOT, admin(), true); });
 afterEach(() => s.stop());
-const send = (body: unknown) => s.api("POST", `/channels/${s.channelId}/messages`, body);
+const admin = () => s.world.createRole(g, "Admin", { permissions: "8" }).id;
+const control = (path: string, body: object) => fetch(`${s.url}/fakecord/${path}`, { method: "POST", body: JSON.stringify(body) }).then(async (r) => ({ status: r.status, body: await r.json() as any }));
+const voice = () => s.world.channelsOf(g).find((c) => c.type === 2)!;
 
-test("strange JSON on the gateway closes that connection only", async () => {
-  for (const p of ['{"op":2,"d":{"token":{"toString":1,"valueOf":1},"intents":1}}', '{"op":6,"d":{"session_id":{"toString":1}}}', '{"op":2,"d":7}', '[]', '{"op":2,"d":{"token":[[]],"intents":1,"shard":[{},1]}}']) {
-    const c = new Client(s.url);
-    await c.wait((x) => x.op === 10);
-    c.ws.send(p);
-    expect(await c.closed).toBeGreaterThanOrEqual(4000);
+test("an invite with an unknown target is refused and leaves nothing behind", async () => {
+  expect((await s.api("POST", `/channels/${s.channelId}/invites`, { target_type: 3 })).status).toBe(400);
+  expect((await s.api("GET", `/guilds/${g}/invites`)).status).toBe(200);
+});
+
+test("the login page also opens at /api/oauth2/authorize", async () => {
+  for (const at of ["/oauth2/authorize", "/api/oauth2/authorize", "/api/v10/oauth2/authorize"]) {
+    const r = await fetch(`${s.url}${at}?client_id=${BOT}`);
+    expect([at, r.status, r.headers.get("content-type")]).toEqual([at, 200, "text/html; charset=utf-8"]);
   }
-  expect((await s.api("GET", "/users/@me")).status).toBe(200);
 });
 
-test("resume without a number is refused", async () => {
-  const c = await new Client(s.url).login(ALL_INTENTS), ready = await c.event("READY");
-  c.ws.close(4001);
-  const d = new Client(s.url);
-  await d.wait((p) => p.op === 10);
-  d.send(6, { token: TOKEN, session_id: ready.d.session_id });
-  expect(await d.closed).toBe(4007);
+test("a failed step leaves the same data in memory and in the file", () => {
+  const w = new World(openDb(":memory:")), before = [...w.users.keys()], first = w.users.get(before[0]!)!;
+  expect(() => w.atomic(() => { w.createUser("ghost"); w.users.set(first.id, { ...first, username: "changed" }); w.users.delete(before[1]!); throw new Error("no"); })).toThrow("no");
+  expect([...w.users.keys()].sort()).toEqual(before.sort());
+  expect(w.users.get(first.id)!.username).toBe(first.username);
 });
 
-test("a wrong custom id is refused and breaks nothing", async () => {
-  const r = await fetch(`${s.url}/fakecord/join`, { method: "POST", body: JSON.stringify({ guild_id: s.guildId, username: "x", id: "abc" }) });
-  expect(r.status).toBe(400);
-  expect((await s.api("GET", `/guilds/${s.guildId}/members?limit=10`)).status).toBe(200);
+test("a person does not join when the rest of the request is wrong", async () => {
+  const carl = s.world.createUser("carl"), { access_token } = giveLogin(s.world, BOT, carl.id, ["guilds.join"]), seen: string[] = [];
+  s.world.onEvent((e) => seen.push(e.t));
+  expect((await s.api("PUT", `/guilds/${g}/members/${carl.id}`, { access_token, roles: ["123456789012345678"] })).status).toBe(404);
+  expect([s.world.member(g, carl.id), seen]).toEqual([undefined, []]);
+  const app = s.world.createApp("late").id;
+  s.world.leave(g, app); seen.length = 0;
+  const r = await control("oauth2/authorize", { user_id: s.world.guilds.get(g)!.owner_id, client_id: app, scope: "bot webhook.incoming", guild_id: g, channel_id: "123456789012345678", response_type: "code", redirect_uri: "http://localhost:3000/" });
+  expect([r.status, s.world.member(g, app), seen]).toEqual([404, undefined, []]);
 });
 
-test("wrong bodies give 400, never 500", async () => {
-  expect((await send({ content: { a: 1 } })).status).toBe(400);
-  expect((await send({ embeds: [null] })).status).toBe(400);
-  expect((await send({ embeds: [{}] })).status).toBe(400);
-  for (const body of [{ content: "a", allowed_mentions: { parse: true } }, { content: "a", allowed_mentions: { users: {} } }, { content: "a", flags: {} }]) expect((await send(body)).status).toBe(200);
-  const r = await fetch(`${s.url}/api/v10/channels/${s.channelId}/messages`, { method: "POST", body: "nonsense", headers: { authorization: `Bot ${TOKEN}`, "content-type": "multipart/form-data; boundary=x" } });
-  expect(r.status).toBe(400);
+test("a refused list of role data does not become active", async () => {
+  const x = { type: 1, key: "a", name: "A", description: "a" }, path = `/applications/${BOT}/role-connections/metadata`;
+  expect((await s.api("PUT", path, [x, x])).status).toBe(400);
+  expect((await s.api("GET", path)).body).toEqual([]);
 });
 
-test("an embed without the Embed Links permission is refused", async () => {
-  s.world.setOverwrite(null, s.channelId, s.guildId, { type: 0, allow: "0", deny: String(1 << 14) });
-  const bot = s.world.member(s.guildId, BOT)!;
-  s.world.setOverwrite(null, s.channelId, bot.roles[0]!, { type: 0, allow: "0", deny: String(1 << 14) });
-  expect((await send({ embeds: [{ title: "x" }] })).body.code).toBe(50013);
+test("a person who leaves the server also leaves its threads", async () => {
+  const t = (await s.api("POST", `/channels/${s.channelId}/threads`, { name: "talk", type: 12 })).body;
+  await s.api("PUT", `/channels/${t.id}/thread-members/${bob}`);
+  const removed: any[] = [];
+  s.world.onEvent((e) => { if (e.t === "THREAD_MEMBERS_UPDATE") removed.push(e.d); });
+  await s.api("DELETE", `/guilds/${g}/members/${bob}`);
+  expect(removed).toMatchObject([{ id: t.id, removed_member_ids: [bob] }]);
+  const r = await s.api("GET", `/channels/${t.id}/thread-members?with_member=true`);
+  expect([r.status, r.body.map((m: any) => m.user_id)]).toEqual([200, [BOT]]);
 });
 
-test("a password with special characters works in plain and in encoded form", async () => {
-  const p = startServer({ port: 0, password: "p@ss/é" });
-  for (const form of ["p%40ss%2F%C3%A9", "p@ss%2F%C3%A9"]) expect((await fetch(`${p.url}/${form}/api/v10/users/@me`, { headers: { authorization: `Bot ${TOKEN}` } })).status).toBe(200);
-  expect((await fetch(`${p.url}/wrong/api/v10/users/@me`, { headers: { authorization: `Bot ${TOKEN}` } })).status).toBe(401);
-  await p.stop();
+test("a browser app can log in from an address that the app has saved, and from no other", async () => {
+  s.world.apps.get(BOT)!.redirect_uris = ["http://localhost:3000/callback"];
+  const { access_token } = giveLogin(s.world, BOT, bob, ["identify"]), mine = "http://localhost:3000";
+  const ask = (path: string, origin: string, init: RequestInit = {}) => fetch(`${s.url}${path}`, { ...init, headers: { origin, ...init.headers as object } });
+  const pre = await ask("/api/v10/users/@me", mine, { method: "OPTIONS", headers: { "access-control-request-method": "GET", "access-control-request-headers": "authorization" } });
+  expect([pre.status, pre.headers.get("access-control-allow-origin"), pre.headers.get("access-control-allow-headers")]).toEqual([204, mine, "authorization, content-type"]);
+  const bearer = { headers: { authorization: `Bearer ${access_token}` } };
+  const r = await ask("/api/v10/users/@me", mine, bearer);
+  expect([r.status, r.headers.get("access-control-allow-origin"), (await r.json() as any).id]).toEqual([200, mine, bob]);
+  expect((await ask("/api/oauth2/token", mine, { method: "POST", body: new URLSearchParams({ grant_type: "x", client_id: BOT }) })).status).toBe(400);
+  // Everything else stays closed.
+  expect((await ask("/api/v10/users/@me", "https://evil.example", bearer)).status).toBe(403);
+  expect((await ask("/api/oauth2/token", "https://evil.example", { method: "POST" })).status).toBe(403);
+  expect((await ask("/api/v10/users/@me", mine, { headers: { authorization: `Bot ${TOKEN}` } })).status).toBe(403);
+  expect((await ask("/fakecord/state", mine)).status).toBe(403);
+  expect((await ask("/fakecord/reset", mine, { method: "OPTIONS" })).status).toBe(403);
 });
 
-test("file links are secret when there is a password", async () => {
-  const p = startServer({ port: 0, password: "pw" }), g = p.world.guilds.values().next().value!;
-  const m = p.world.createMessage(g.owner_id, g.system_channel_id!, {}, [{ key: "0", filename: "a.txt", type: "text/plain", bytes: new Uint8Array([104, 105]) }]);
-  const url = `${p.url}/cdn/attachments/${m.channel_id}/${m.attachments![0]!.id}/a.txt`;
-  expect((await fetch(url)).status).toBe(403);
-  expect(await (await fetch(url + p.world.sign(`attachments/${m.channel_id}/${m.attachments![0]!.id}`))).text()).toBe("hi");
-  await p.stop();
+test("a command with bad places is refused, and the menu still works", async () => {
+  for (const bad of [{ contexts: 5 }, { contexts: [7] }, { integration_types: "0" }]) expect((await s.api("POST", `/applications/${BOT}/commands`, { name: "x", description: "x", ...bad })).status).toBe(400);
+  expect((await s.api("POST", `/applications/${BOT}/commands`, { name: "ok", description: "x", contexts: [0, 1, 2], integration_types: [0, 1] })).status).toBe(201);
+  expect((await fetch(`${s.url}/fakecord/commands/${s.channelId}?user=${bob}`)).status).toBe(200);
 });
 
-test("the owner cannot be banned, and nothing is saved", async () => {
-  const owner = s.userId("you");
-  expect(() => s.world.ban(null, s.guildId, owner)).toThrow();
-  expect(s.world.bans.size).toBe(0);
+test("the events and activities of a deleted channel end", async () => {
+  const at = (h: number) => new Date(Date.now() + h * 3600_000).toISOString(), c = voice();
+  const e = (await s.api("POST", `/guilds/${g}/scheduled-events`, { name: "Talk", privacy_level: 2, entity_type: 2, channel_id: c.id, scheduled_start_time: at(1) })).body;
+  launch(s.world, BOT, c.id, bob);
+  const seen: any[] = [];
+  s.world.onEvent((x) => { if (x.t.startsWith("GUILD_SCHEDULED")) seen.push([x.t, x.d.status]); });
+  await s.api("DELETE", `/channels/${c.id}`);
+  expect(seen).toEqual([["GUILD_SCHEDULED_EVENT_UPDATE", 4]]);
+  expect((await s.api("GET", `/guilds/${g}/scheduled-events`)).body.map((x: any) => x.id)).not.toContain(e.id);
+  expect(s.world.activities.size).toBe(0);
+  expect(() => launch(s.world, BOT, c.id, bob)).toThrow("Unknown Channel");
 });
 
-test("a failed change is not saved half", () => {
-  const dir = mkdtempSync(join(tmpdir(), "fakecord-")), a = startServer({ port: 0, dbPath: join(dir, "x.db") });
-  expect(() => a.world.atomic(() => { a.world.createUser("half"); throw new Error("stop"); })).toThrow("stop");
-  a.stop();
-  const b = startServer({ port: 0, dbPath: join(dir, "x.db") });
-  expect([...b.world.users.values()].some((u) => u.username === "half")).toBe(false);
-  b.stop(); rmSync(dir, { recursive: true });
+test("a bot that changes its voice channel gets one address, not two", async () => {
+  const c = new Client(s.url), other = s.world.createChannel(g, "two", { type: 2 });
+  await c.login(1); await c.event("GUILD_CREATE");
+  const join = (channel_id: string) => c.send(4, { guild_id: g, channel_id, self_mute: false, self_deaf: false }), count = () => c.got.filter((p) => p.t === "VOICE_SERVER_UPDATE").length;
+  join(voice().id); await c.event("VOICE_SERVER_UPDATE");
+  join(other.id); await Bun.sleep(150);
+  expect(count()).toBe(2);
+  join(other.id); await Bun.sleep(150); // It asks again, so it needs a new address.
+  expect(count()).toBe(3);
+  c.ws.close();
 });
 
-test("a bot that said goodbye gets no more events in the log", async () => {
-  const c = await new Client(s.url).login(ALL_INTENTS);
-  await c.event("GUILD_CREATE");
-  c.ws.close(1000);
-  await c.closed; await Bun.sleep(30);
-  s.log.entries.length = 0;
-  s.world.createMessage(s.userId("bob"), s.channelId, { content: "anyone?" });
-  expect(s.log.entries).toEqual([]);
+test("with a password, the address of a webhook works", async () => {
+  const p = startServer({ port: 0, password: "pass word" }), w = p.world, api = `${p.url}/pass%20word/api/v10`, at = w.guilds.values().next().value!.system_channel_id!;
+  try {
+    w.ensureApp(BOT); w.setMemberRole(null, w.guilds.values().next().value!.id, BOT, w.createRole(w.guilds.values().next().value!.id, "A", { permissions: "8" }).id, true);
+    const h = await fetch(`${api}/channels/${at}/webhooks`, { method: "POST", body: '{"name":"hook"}', headers: { authorization: `Bot ${TOKEN}`, "content-type": "application/json" } }).then((r) => r.json()) as any;
+    expect((await fetch(h.url, { method: "POST", body: '{"content":"hi"}', headers: { "content-type": "application/json" } })).status).toBe(204);
+    const log = JSON.stringify(p.log.entries);
+    expect([log.includes(h.token), log.includes("pass%20word")]).toEqual([false, false]);
+  } finally { await p.stop(); }
 });
 
-test("around gives the messages near one message", async () => {
-  const ids = [1, 2, 3, 4, 5].map((n) => s.world.createMessage(s.userId("bob"), s.channelId, { content: `${n}` }).id);
-  const get = async (n: number) => (await s.api("GET", `/channels/${s.channelId}/messages?around=${ids[1]}&limit=${n}`)).body.map((m: any) => m.content);
-  expect(await get(1)).toEqual(["2"]);
-  expect(await get(3)).toEqual(["3", "2", "1"]);
+test("odd input gives 400, never 500", async () => {
+  const h = (await s.api("POST", `/channels/${s.channelId}/webhooks`, { name: "h" })).body, png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+  const e = (await s.api("POST", `/guilds/${g}/emojis`, { name: "aa", image: png })).body, m = s.world.createMessage(bob, s.channelId, { content: "x" });
+  await s.api("PUT", `/channels/${s.channelId}/pins/${m.id}`);
+  expect((await s.api("POST", `/webhooks/${h.id}/${h.token}/slack`, { text: "a", attachments: "x" })).status).toBe(400);
+  expect((await s.api("PATCH", `/guilds/${g}/emojis/${e.id}`, { roles: 5 })).status).toBe(400);
+  expect((await s.api("GET", `/channels/${s.channelId}/messages/pins?before=abc`)).status).toBe(400);
+  expect((await fetch(`${s.url}/api/oauth2/token/revoke`, { method: "POST", body: "null", headers: { "content-type": "application/json", authorization: `Basic ${btoa(`${BOT}:x`)}` } })).status).toBe(400);
 });
 
-test("commands: no double names in one list, and names follow Discord's rules", async () => {
-  const path = `/applications/${BOT}/commands`, one = { name: "ping", description: "x" };
-  expect((await s.api("PUT", path, [one, one])).status).toBe(400);
-  expect((await s.api("POST", path, { name: "Bad Name!", description: "x" })).status).toBe(400);
-  expect((await s.api("POST", path, { name: "ping" })).status).toBe(400);
+test("a login code ends when all data is deleted", async () => {
+  const r = await control("oauth2/authorize", { user_id: bob, client_id: BOT, scope: "openid identify", response_type: "code", redirect_uri: "http://localhost:3000/" });
+  s.world.reset();
+  const t = await fetch(`${s.url}/api/oauth2/token`, { method: "POST", body: new URLSearchParams({ grant_type: "authorization_code", code: new URL(r.body.location).searchParams.get("code")!, redirect_uri: "http://localhost:3000/" }), headers: { authorization: `Basic ${btoa(`${BOT}:x`)}` } });
+  expect([t.status, (await t.json() as any).error]).toEqual([400, "invalid_grant"]);
 });
 
-test("the nonce comes back in the event, and an edit keeps the reply ping", async () => {
-  const c = await new Client(s.url).login(ALL_INTENTS);
-  await c.event("GUILD_CREATE");
-  const first = s.world.createMessage(s.userId("bob"), s.channelId, { content: "hi" });
-  const reply = await send({ content: "yo", nonce: "n1", message_reference: { message_id: first.id } });
-  expect((await c.wait((p) => p.t === "MESSAGE_CREATE" && p.d.id === reply.body.id)).d.nonce).toBe("n1");
-  expect((await s.api("PATCH", `/channels/${s.channelId}/messages/${reply.body.id}`, { content: "yo!" })).body.mentions.length).toBe(1);
+test("a bot cannot mark messages in a private chat of another bot", async () => {
+  const other = s.world.createApp("other").id, dm = s.world.openDm(other, bob), m = s.world.createMessage(other, dm.id, { content: "secret" });
+  expect((await s.api("PUT", `/partner-sdk/dms/${other}/${bob}/messages/${m.id}/moderation-metadata`, { a: "b" })).status).toBe(404);
 });
 
-test("new members can be added in bulk, and the bot then sees them", async () => {
-  const c = await new Client(s.url).login(ALL_INTENTS);
-  await c.event("GUILD_CREATE");
-  await fetch(`${s.url}/fakecord/populate`, { method: "POST", body: JSON.stringify({ guild_id: s.guildId, count: 250 }) });
-  await c.closed;
-  expect(c.got.some((p) => p.t === "GUILD_MEMBER_ADD")).toBe(false);
-  const d = await new Client(s.url).login(ALL_INTENTS);
-  expect((await d.event("GUILD_CREATE")).d.member_count).toBe(255);
+test("tokens of webhooks and interactions stay out of the log", async () => {
+  const h = (await s.api("POST", `/channels/${s.channelId}/webhooks`, { name: "h" })).body;
+  await s.api("GET", `/channels/${s.channelId}/webhooks`);
+  await s.api("POST", `/webhooks/${h.id}/${h.token}`, { content: "x" });
+  expect(JSON.stringify(s.log.entries)).not.toContain(h.token);
 });

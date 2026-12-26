@@ -19,7 +19,7 @@ import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
 import { ApiError, type App, type Guild, type ID, type Login, type Message, type Upload } from "./types.ts";
 import * as wire from "./wire.ts";
-import { type Actor, invalidForm, SYSTEM, type World } from "./world.ts";
+import { type Actor, invalidForm, SYSTEM, type World, str } from "./world.ts";
 
 /** `as` is set when one of our own pages acts as a fake user, or as "system" (the admin). */
 export interface RestEnv { gatewayUrl: string; as?: string }
@@ -54,9 +54,10 @@ async function readBody(req: Request): Promise<{ body: any; uploads: Upload[] }>
 /** Libraries put the JSON in one field when they send a form. */
 function fromForm(fields: Record<string, any>): any { return fields.payload_json ? parse(String(fields.payload_json)) : fields; }
 /** Takes the secrets out of what we write in the log. */
+const hidePath = (path: string) => path.replace(/^(\/(?:webhooks|interactions)\/\d+\/)[^/]+/, "$1(hidden)");
 const SECRET = new Set(["access_token", "refresh_token", "client_secret", "code_verifier", "id_token", "external_auth_token", "secret"]);
-const hide = (v: any): any => (v && typeof v === "object" && !Array.isArray(v)
-  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET.has(k) || k === "code" && typeof v.grant_type === "string" || k === "token" && !("id" in v) || k === "webhook" ? "(hidden)" : x])) : v);
+const hide = (v: any): any => (Array.isArray(v) ? v.map(hide) : v && typeof v === "object" && !Array.isArray(v)
+  ? Object.fromEntries(Object.entries(v).map(([k, x]) => [k, SECRET.has(k) || k === "code" && typeof v.grant_type === "string" || k === "token" || k === "webhook" || k === "url" && typeof x === "string" && x.includes("/api/webhooks/") ? "(hidden)" : x])) : v);
 function parse(text: string): any {
   try { return parseJson(text); } catch { throw new ApiError(400, 50109, "The request body contains invalid JSON."); }
 }
@@ -163,7 +164,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     if (c.res.status === 429) { c.header("retry-after", String(Math.ceil(wait))); c.header("x-ratelimit-scope", "user"); }
     // The gateway address can hold the password, so it stays out of the log.
     const response = !path.startsWith("/gateway") && c.res.headers.get("content-type") === "application/json" ? await c.res.clone().json() : undefined;
-    log.add({ kind: "rest", app_id: c.get("app")?.id ?? c.get("login")?.app_id ?? null, method: c.req.method, path, status: c.res.status, request: hide(c.get("body")), response: hide(response) });
+    log.add({ kind: "rest", app_id: c.get("app")?.id ?? c.get("login")?.app_id ?? null, method: c.req.method, path: hidePath(path), status: c.res.status, request: hide(c.get("body")), response: hide(response) });
   });
 
   /** Who does this request. Null is the admin. */
@@ -388,6 +389,9 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     if (!login || login.user_id !== id || login.app_id !== me(c)) throw new ApiError(403, 50025, "Invalid OAuth2 access token");
     if (!login.scopes.includes("guilds.join")) throw new ApiError(403, 50026, "Missing required OAuth2 scope");
     if (world.member(g.id, id)) return none();
+    // Look first, because the server hears about a join at once.
+    if (nick != null) str(nick, "nick", 1, 32);
+    for (const role of list(roles ?? [])) world.giveable(me(c), g.id, String(role));
     return json(wire.member(world, world.atomic(() => {
       world.join(g.id, id);
       const extra = Object.fromEntries(Object.entries({ nick, roles, mute, deaf }).filter(([, v]) => v !== undefined));
@@ -452,7 +456,9 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   // ---- Pins, on the new and the old address ----
   r.get(`${msgs}/pins`, (c) => {
     world.channel(me(c), c.req.param("channel"), P.READ_MESSAGE_HISTORY);
-    const before = c.req.query("before"), all = world.pins(c.req.param("channel")).filter((m) => !before || m.pinned_at! < new Date(before).toISOString()), n = limitOf(c, 50, 50);
+    const before = c.req.query("before");
+    if (before && Number.isNaN(Date.parse(before))) throw invalidForm("before", "DATE_TIME_TYPE_PARSE", "Could not parse the time. Should be ISO8601.");
+    const all = world.pins(c.req.param("channel")).filter((m) => !before || m.pinned_at! < new Date(before).toISOString()), n = limitOf(c, 50, 50);
     return json({ items: all.slice(0, n).map((m) => ({ pinned_at: m.pinned_at, message: show(c, m) })), has_more: all.length > n });
   });
   r.get("/channels/:channel/pins", (c) => {

@@ -1,7 +1,7 @@
 // Emoji and stickers of servers and bots.
 import { newId } from "../ids.ts";
 import { P } from "../permissions.ts";
-import { type C, json, type Kit, none, object, type Router } from "../rest.ts";
+import { type C, json, type Kit, list, none, object, type Router } from "../rest.ts";
 import { ApiError, type Emoji, type ID, type Sticker } from "../types.ts";
 import * as wire from "../wire.ts";
 import { type Actor, diff, invalidForm, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
@@ -52,7 +52,7 @@ export function expressions(r: Router, { world: w, me, ownApp, guildOf }: Kit): 
     r.patch(`${base}/:emoji`, (c) => {
       const old = find(c), b = object(c.get("body")), at = place(c);
       if (!isApp) mayManage(w, me(c), at, old.user_id);
-      const e = { ...old, ...(b.name !== undefined ? { name: goodName(b.name) } : {}), ...(b.roles !== undefined && !isApp ? { roles: (b.roles ?? []).map((id: unknown) => w.role(at, String(id)).id) } : {}) };
+      const e = { ...old, ...(b.name !== undefined ? { name: goodName(b.name) } : {}), ...(b.roles !== undefined && !isApp ? { roles: list(b.roles ?? []).map((id: unknown) => w.role(at, String(id)).id) } : {}) };
       w.emojis.set(e.id, e);
       if (!isApp) { told(at); w.writeAudit(at, me(c), 61, e.id, { changes: diff(old, e, ["name", "roles"]) }); }
       return show(e);

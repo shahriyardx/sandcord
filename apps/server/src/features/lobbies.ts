@@ -37,7 +37,9 @@ export function endLobbies(w: World, now: number): void {
 }
 
 export function launch(w: World, appId: ID, channelId: ID, userId: ID): Activity {
-  const c = w.channels.get(channelId)!, launch_id = newId(), same = [...w.activities.values()].find((a) => a.application_id === appId && a.location.channel_id === c.id);
+  const c = w.channels.get(channelId);
+  if (!c) throw unknown("Channel", 10003);
+  const launch_id = newId(), same = [...w.activities.values()].find((a) => a.application_id === appId && a.location.channel_id === c.id);
   const a: Activity = same ? { ...same, users: [...new Set([...same.users, userId])] } : {
     application_id: appId, instance_id: `i-${launch_id}-${c.guild_id ? `gc-${c.guild_id}` : "pc"}-${c.id}`, launch_id, users: [userId],
     location: c.guild_id ? { id: `gc-${c.guild_id}-${c.id}`, kind: "gc", channel_id: c.id, guild_id: c.guild_id } : { id: `pc-${c.id}`, kind: "pc", channel_id: c.id },
@@ -139,9 +141,9 @@ export function lobbies(r: Router, { world: w, appOf, ownApp }: Kit): void {
 
   // ---- Accounts that a game makes for players without Discord ----
   r.put("/partner-sdk/dms/:one/:two/messages/:message/moderation-metadata", (c) => {
-    appOf(c);
+    const app = appOf(c), pair = [c.req.param("one"), c.req.param("two")];
     const m = w.messages.get(c.req.param("message")), people = m && w.channels.get(m.channel_id)?.recipient_ids, text = verdict(c.get("body"));
-    if (!m || !people || ![c.req.param("one"), c.req.param("two")].every((x) => people.includes(x))) throw unknown("Message", 10008);
+    if (!m || !people || !pair.every((x) => people.includes(x)) || pair.some((x) => x !== app.id && w.users.get(x)?.bot)) throw unknown("Message", 10008);
     w.messages.set(m.id, { ...m, moderation: text });
     return none();
   });

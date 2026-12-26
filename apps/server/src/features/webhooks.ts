@@ -2,7 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { newId } from "../ids.ts";
 import { P } from "../permissions.ts";
-import { type C, idOf, json, type Kit, none, object, type Router, yes } from "../rest.ts";
+import { type C, idOf, json, type Kit, list, none, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Channel, type ID, type Message, type Webhook } from "../types.ts";
 import * as wire from "../wire.ts";
 import { type Actor, diff, invalidForm, str, SYSTEM, unknown, type World } from "../world.ts";
@@ -35,7 +35,7 @@ export function webhook(w: World, h: Webhook, viewer: Actor, withUser = true) {
   const from = h.source_channel_id ? w.channels.get(h.source_channel_id) : undefined, g = from && w.guilds.get(from.guild_id!)!, open = h.token && (!h.app_id || h.app_id === viewer || viewer === SYSTEM || !withUser);
   return {
     id: h.id, type: h.type, name: h.name, avatar: h.avatar, channel_id: h.channel_id, guild_id: h.guild_id, application_id: h.app_id,
-    ...(withUser && w.users.has(h.user_id) ? { user: wire.user(w.users.get(h.user_id)!) } : {}), ...(open ? { token: h.token, url: `${w.baseUrl}/api/webhooks/${h.id}/${h.token}` } : {}),
+    ...(withUser && w.users.has(h.user_id) ? { user: wire.user(w.users.get(h.user_id)!) } : {}), ...(open ? { token: h.token, url: `${w.baseUrl}${w.secretPath}/api/webhooks/${h.id}/${h.token}` } : {}),
     ...(from ? { source_channel: { id: from.id, name: from.name }, source_guild: { id: g!.id, name: g!.name, icon: g!.icon ?? null } } : {}),
   };
 }
@@ -70,11 +70,11 @@ function slack(b: Fields): Fields {
   const links = (t: unknown) => (typeof t === "string" ? t.replace(/<(https?:[^|>]+)\|([^>]+)>/g, "[$2]($1)").replace(/<!(everyone|here|channel)>/g, (_m, x) => (x === "here" ? "@here" : "@everyone")) : undefined);
   return {
     content: links(b.text), username: b.username ?? undefined, avatar_url: b.icon_url ?? undefined,
-    embeds: (b.attachments ?? []).map((a: Fields) => ({
-      title: a.title ?? undefined, url: a.title_link ?? undefined, description: links([a.pretext, a.text].filter(Boolean).join("\n")) || undefined, color: color(a.color), timestamp: a.ts ? new Date(a.ts * 1000).toISOString() : undefined,
+    embeds: list(b.attachments ?? []).map((a: Fields) => ({
+      title: a?.title ?? undefined, url: a.title_link ?? undefined, description: links([a.pretext, a.text].filter(Boolean).join("\n")) || undefined, color: color(a.color), timestamp: a.ts ? new Date(a.ts * 1000).toISOString() : undefined,
       footer: a.footer ? { text: a.footer, icon_url: a.footer_icon ?? undefined } : undefined, author: a.author_name ? { name: a.author_name, url: a.author_link ?? undefined, icon_url: a.author_icon ?? undefined } : undefined,
       image: a.image_url ? { url: a.image_url } : undefined, thumbnail: a.thumb_url ? { url: a.thumb_url } : undefined,
-      fields: (a.fields ?? []).map((f: Fields) => ({ name: f.name ?? f.title ?? "\u200b", value: f.value ?? "\u200b", inline: f.inline ?? f.short ?? false })),
+      fields: list(a?.fields ?? []).map((f: Fields) => ({ name: f.name ?? f.title ?? "\u200b", value: f.value ?? "\u200b", inline: f.inline ?? f.short ?? false })),
     })),
   };
 }

@@ -84,6 +84,10 @@ export function endEvent(w: World, id: ID): void {
   const e = w.events.get(id);
   if (e?.status === 2) { const next = { ...e, status: 3 }; w.events.set(id, next); emit(w, "UPDATE", next); }
 }
+/** The channel of these events goes away: a plan is canceled, and an open event ends. */
+export function endEventsOf(w: World, channel: ID): void {
+  for (const e of [...w.events.values()]) if (e.channel_id === channel && e.status < 3) { const next = { ...e, status: e.status === 1 ? 4 : 3 }; w.events.set(e.id, next); emit(w, "UPDATE", next); }
+}
 /** A person presses "Interested". */
 export function setInterest(w: World, user: ID, id: ID, on: boolean, exceptionId?: ID): void {
   const e = w.events.get(id);

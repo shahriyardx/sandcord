@@ -93,13 +93,13 @@ export function authorize(w: World, b: Fields) {
     if (has("bot")) {
       if (!b.guild_id) throw invalidForm("guild_id", "BASE_TYPE_REQUIRED", "Choose a server.");
       guild_id = w.guild(user.id, String(b.guild_id), P.MANAGE_GUILD).id;
-      w.addBot(guild_id, app.id, permissions);
     }
     if (has("webhook.incoming")) {
       const h = createWebhook(w, user.id, String(b.channel_id ?? ""), { name: w.users.get(app.id)!.username });
       w.webhooks.set(h.id, { ...h, app_id: app.id });
       webhook_id = h.id;
     }
+    if (guild_id) w.addBot(guild_id, app.id, permissions); // Last, because the server hears about it at once.
     const kept = scopes.filter((s) => s !== "bot");
     if (!type) return { location: null };
     if (type === "token") return { location: back(giveLogin(w, app.id, user.id, kept), true) };
@@ -198,13 +198,13 @@ export function oauth(r: Router, { world: w, me, self, ownApp }: Kit): void {
       const { codes } = temp(w), x = codes.get(String(b.code));
       if (x && !x.challenge && !who.secret) return needSecret();
       codes.delete(String(b.code));
-      if (!x || x.app_id !== app.id || Date.now() - x.at > CODE_LIFE) return wrong("invalid_grant", 'Invalid "code" in request.');
+      if (!x || !w.users.has(x.user_id) || x.app_id !== app.id || Date.now() - x.at > CODE_LIFE) return wrong("invalid_grant", 'Invalid "code" in request.');
       if (x.redirect_uri !== b.redirect_uri) return wrong("invalid_grant", 'Invalid "redirect_uri" in request.');
       if (x.challenge && !same(hash(String(b.code_verifier ?? "")), x.challenge)) return wrong("invalid_grant", 'Invalid "code_verifier" in request.');
       const h = x.webhook_id ? w.webhooks.get(x.webhook_id) : undefined, g = x.guild_id ? w.guilds.get(x.guild_id) : undefined;
       return json({
         ...giveLogin(w, app.id, x.user_id, x.scopes, { refresh: true, public: !who.secret }), ...(x.scopes.includes("openid") ? { id_token: idToken(w, app.id, x.user_id, x.scopes, x.nonce) } : {}),
-        ...(g ? { guild: wire.guild(w, g) } : {}), ...(h ? { webhook: { ...webhook(w, h, SYSTEM, false), url: `${w.baseUrl}/api/webhooks/${h.id}/${h.token}` } } : {}),
+        ...(g ? { guild: wire.guild(w, g) } : {}), ...(h ? { webhook: { ...webhook(w, h, SYSTEM, false), url: `${w.baseUrl}${w.secretPath}/api/webhooks/${h.id}/${h.token}` } } : {}),
       });
     }
     if (grant === "refresh_token") {
@@ -224,7 +224,7 @@ export function oauth(r: Router, { world: w, me, self, ownApp }: Kit): void {
     return wrong(grant ? "unsupported_grant_type" : "invalid_request", "Grant type must be authorization_code, refresh_token or client_credentials.");
   });
   r.post("/oauth2/token/revoke", (c) => {
-    const who = clientOf(c, w), key = hash(String(c.get("body").token));
+    const who = clientOf(c, w), key = hash(String(object(c.get("body")).token));
     if (!who) return wrong("invalid_client", "Unknown client id.", 401);
     const l = [...w.logins].find(([k, l]) => (k === key || l.refresh === key) && l.app_id === who.app.id)?.[1];
     if (l && !who.secret && !l.public) return wrong("invalid_client", "Send the client secret.", 401);
@@ -249,15 +249,16 @@ export function oauth(r: Router, { world: w, me, self, ownApp }: Kit): void {
   r.put(meta, (c) => {
     const app = ownApp(c), items = list(c.get("body"));
     if (items.length > 5) throw invalidForm("_root", "BASE_TYPE_MAX_LENGTH", "Must be 5 or fewer in length.");
-    app.role_metadata = items.map((x) => {
+    const next = items.map((x) => {
       object(x);
       if (!Number.isInteger(x.type) || x.type < 1 || x.type > 8) throw bad("type", "Value must be one of (1, 2, 3, 4, 5, 6, 7, 8).");
       if (!/^[a-z0-9_]{1,50}$/.test(String(x.key))) throw invalidForm("key", "STRING_TYPE_REGEX", "Use 1 to 50 of a-z, 0-9 and _.");
       return { type: x.type, key: String(x.key), name: str(x.name, "name", 1, 100), description: str(x.description, "description", 1, 200), ...(x.name_localizations ? { name_localizations: x.name_localizations } : {}), ...(x.description_localizations ? { description_localizations: x.description_localizations } : {}) };
     });
     if (new Set(items.map((x) => x.key)).size !== items.length) throw bad("key", "Each key must be different.");
+    app.role_metadata = next;
     w.apps.set(app.id, app);
-    return json(app.role_metadata);
+    return json(next);
   });
 
   const link = "/users/@me/applications/:app/role-connection", keyOf = (c: C) => `${c.req.param("app")}:${person(c)}`;

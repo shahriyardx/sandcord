@@ -11,6 +11,7 @@ export class Log {
   entries: LogEntry[] = [];
   #listeners = new Set<(e: LogEntry) => void>();
   add(e: NewEntry): void {
+    if (e.kind === "event" && e.d && typeof e.d === "object" && "token" in e.d) e = { ...e, d: { ...e.d, token: "(hidden)" } };
     const entry = { at: new Date().toISOString(), ...e } as LogEntry;
     this.entries.push(entry);
     if (this.entries.length > 500) this.entries.shift();

@@ -48,6 +48,7 @@ export function checkCommand(b: Any): Any {
   if (type === 1 ? !goodName(b.name) : typeof b.name !== "string" || !/^.{1,32}$/su.test(b.name)) throw invalidForm("name", "APPLICATION_COMMAND_INVALID_NAME", "Command name is invalid");
   const perms = b.default_member_permissions;
   if (perms != null && !/^\d{1,20}$/.test(String(perms))) throw invalidForm("default_member_permissions", "NUMBER_TYPE_COERCE", `Value "${perms}" is not int.`);
+  for (const [k, most] of [["contexts", 2], ["integration_types", 1]] as const) if (b[k] != null && (!Array.isArray(b[k]) || b[k].some((x: unknown) => !Number.isInteger(x) || (x as number) < 0 || (x as number) > most))) throw invalidForm(k, "BASE_TYPE_CHOICES", `Must be a list of numbers from 0 to ${most}.`);
   const out: Any = { name: b.name, type, description: type === 1 ? describe(b.description, "description") : "" };
   if (type === 1) out.options = checkOptions(b.options, "options", 0) ?? [];
   out.default_member_permissions = perms == null ? null : String(perms);

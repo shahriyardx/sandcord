@@ -57,11 +57,20 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     return world.files.response(`${kind}/${owner}/${name?.replace(/\.\w+$/, "")}`);
   };
 
+  /** Takes the password out of an address. */
+  const cut = (path: string): { prefix: string; path: string } => {
+    const end = path.indexOf("/", 1), first = path.slice(1, end === -1 ? undefined : end);
+    return password && same(safeDecode(first), password) ? { prefix: `/${first}`, path: path.slice(first.length + 1) } : { prefix: "", path };
+  };
   /** Stops other websites from using this server through the user's browser. */
+  const known = (from: string) => [...world.apps.values()].some((a) => a.redirect_uris?.some((u) => URL.canParse(u) && new URL(u).origin === from));
+  /** A login in the browser: only from an address that an app has saved, and only for the login and for a person's token. */
+  const mayLogIn = (req: Request, path: string, from: string): boolean =>
+    /^\/api\//.test(path) && known(from) && (req.method === "OPTIONS" || /^\/api(\/v\d+)?\/oauth2\/token(\/revoke)?$/.test(path) || /^Bearer /i.test(req.headers.get("authorization") ?? ""));
   const refuseWebsite = (req: Request, url: URL): Response | null => {
     if (!password && !isLoopback(url.hostname)) return json({ message: "Open fakecord on localhost.", code: 0 }, 403);
     const from = req.headers.get("origin");
-    if (from && from !== url.origin) return json({ message: "Requests from other websites are blocked.", code: 0 }, 403);
+    if (from && from !== url.origin && !mayLogIn(req, cut(url.pathname).path, from)) return json({ message: "Requests from other websites are blocked.", code: 0 }, 403);
     return null;
   };
   const pagePassword = `Basic ${Buffer.from(`fakecord:${password}`).toString("base64")}`;
@@ -75,16 +84,13 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
     port, hostname: host,
     async fetch(req, srv) {
       const url = new URL(req.url);
-      let path = url.pathname;
       const no = refuseWebsite(req, url);
       if (no) return no;
 
       // Bots use the Authorization header for their token. So with a password, their address is http://host:port/PASSWORD.
-      let prefix = "";
-      if (password) {
-        const end = path.indexOf("/", 1), first = path.slice(1, end === -1 ? undefined : end);
-        if (same(safeDecode(first), password)) { prefix = `/${first}`; path = path.slice(prefix.length); }
-      }
+      let { prefix, path } = cut(url.pathname);
+      // Many apps open the login page at this address.
+      if (/^\/api(\/v\d+)?\/oauth2\/authorize$/.test(path) && req.method === "GET") path = "/oauth2/authorize";
       const isBot = path.startsWith("/api/") || path.startsWith("/.well-known/") || path === "/gateway" || path === "/gateway/";
       if (isBot && password && !prefix) return json({ message: "fakecord: put the password in the address, as http://host:port/PASSWORD", code: 0 }, 401);
       const gatewayUrl = `ws://${url.host}${prefix}/gateway`;
@@ -101,7 +107,13 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
       // Links to files use the address that the bot uses.
       if (path.startsWith("/api/")) world.baseUrl = url.origin;
       if (path.startsWith("/cdn/")) return cdn(path, url.searchParams);
-      if (path.startsWith("/api/")) return rest.fetch(new Request(new URL(path + url.search, url.origin), req), { gatewayUrl });
+      if (path.startsWith("/api/")) {
+        const from = req.headers.get("origin"), cors: Record<string, string> = from && from !== url.origin ? { "access-control-allow-origin": from, vary: "origin" } : {};
+        if (cors.vary && req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE" } });
+        const r = await rest.fetch(new Request(new URL(path + url.search, url.origin), req), { gatewayUrl });
+        for (const k in cors) r.headers.set(k, cors[k]!);
+        return r;
+      }
       if (path === "/.well-known/oauth-authorization-server" || path === "/.well-known/openid-configuration") return json(metadata(`${url.origin}${prefix}`));
       if (path === "/fakecord/health") return json({ fakecord: true });
       const guest = refuseGuest(req);
@@ -139,5 +151,6 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
   clock.unref();
   const origin = `http://${host.includes(":") && !host.startsWith("[") ? `[${host}]` : host}:${server.port}`;
   world.baseUrl = origin;
+  if (password) world.secretPath = `/${encodeURIComponent(password)}`;
   return { url: origin, world, log, gateway, limits, interactions, stop: async () => { clearInterval(clock); gateway.stop(); voice.stop(); await server.stop(true); db.close(); } };
 }

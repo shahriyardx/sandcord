@@ -83,6 +83,9 @@ Keep your client ID. Any client secret is good: fakecord does not check or store
 it. On the login page you choose which person you are. The developer page can
 make a login address for you, and it holds the list of redirect addresses.
 
+If your website logs people in from the browser, with no server of its own, save
+its redirect address on the developer page. fakecord blocks all other websites.
+
 A role can follow the data of an app: open the role in the server settings and
 press "Make this a linked role". A member gets it when the data fits.
 
