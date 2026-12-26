@@ -261,7 +261,7 @@ export class World {
   }
   createApp(name: string, id = newId()): App {
     return this.atomic(() => {
-      this.createUser(name, { id, bot: true });
+      this.createUser(name, { id, bot: true, avatar: newFace() });
       const app: App = { id, privileged_intents: (1 << 1) | (1 << 8) | (1 << 15), commands: [] };
       this.apps.set(id, app);
       const first = this.guilds.values().next().value;

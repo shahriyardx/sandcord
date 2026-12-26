@@ -70,3 +70,14 @@ test("the first people have a picture, and a person can get another one and keep
   expect(seen.size).toBeGreaterThan(3); expect(u().username).toBe("you");
   await s.stop();
 });
+
+test("each new bot has a picture, from the page and from a token", async () => {
+  const s = setup();
+  const made = await (await fetch(`${s.url}/sandcord/app`, { method: "POST", body: JSON.stringify({ name: "Testing" }) })).json() as { id: string };
+  for (const id of [made.id, s.world.ensureApp("222222222222222222").id]) {
+    const { avatar } = s.world.users.get(id)!;
+    expect(avatar).toMatch(/^[0-9a-f]{32}$/);
+    expect((await fetch(`${s.url}/cdn/avatars/${id}/${avatar}.png`)).status).toBe(200);
+  }
+  await s.stop();
+});
