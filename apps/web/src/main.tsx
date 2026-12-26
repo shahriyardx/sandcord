@@ -7,6 +7,7 @@ import { Developers } from "./developers.tsx";
 import { Discord } from "./discord.tsx";
 import { joinByInvite } from "./extras.tsx";
 import { get } from "./store.ts";
+import "@fontsource-variable/figtree";
 import "./style.css";
 import { ask, Overlays } from "./ui.tsx";
 

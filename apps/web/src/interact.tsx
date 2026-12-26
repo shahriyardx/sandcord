@@ -146,8 +146,8 @@ function ModalForm({ id, modal, bot }: { id: string; modal: Any; bot?: string })
       <div key={p.id} className="field" role="group" aria-label={label}><b>{label}{p.required && <em> *</em>}</b>{hint && <small>{hint}</small>}
         {p.type === 4 ? (p.style === 2 ? <textarea rows={4} {...common} onChange={(e) => put(e.target.value)} /> : <input {...common} onChange={(e) => put(e.target.value)} />)
           : p.type === 19 ? <input type="file" aria-label={label} multiple={p.max_values > 1} required={p.required} accept={p.file_types?.join(",")} onChange={async (e) => { const list = await readFiles(e.target.files); setFiles((f: Any) => ({ ...f, [p.custom_id]: list })); }} />
-          : p.type === 21 ? p.options.map((o: Any) => <label key={o.value} className="check"><input type="radio" name={p.custom_id} required={p.required} checked={v === o.value} onChange={() => put(o.value)} /><span>{o.label}{o.description && <small>{o.description}</small>}</span></label>)
-          : p.type === 22 ? p.options.map((o: Any) => <label key={o.value} className="check"><input type="checkbox" checked={v.includes(o.value)} onChange={(e) => put(e.target.checked ? [...v, o.value] : v.filter((x: string) => x !== o.value))} /><span>{o.label}{o.description && <small>{o.description}</small>}</span></label>)
+          : p.type === 21 ? p.options.map((o: Any) => <label key={o.value} className="check tick"><input type="radio" name={p.custom_id} required={p.required} checked={v === o.value} onChange={() => put(o.value)} /><span>{o.label}{o.description && <small>{o.description}</small>}</span></label>)
+          : p.type === 22 ? p.options.map((o: Any) => <label key={o.value} className="check tick"><input type="checkbox" checked={v.includes(o.value)} onChange={(e) => put(e.target.checked ? [...v, o.value] : v.filter((x: string) => x !== o.value))} /><span>{o.label}{o.description && <small>{o.description}</small>}</span></label>)
           : p.type === 28 ? <input type="color" aria-label={label} value={hex(v ?? 0)} onChange={(e) => put(parseInt(e.target.value.slice(1), 16))} />
           : <Select part={p} value={v} onChange={put} label={label} />}
       </div>

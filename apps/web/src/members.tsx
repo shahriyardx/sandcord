@@ -50,11 +50,11 @@ export function memberMenu(user: User, guild?: Guild): MenuItem[] {
 }
 export const leave = (guild: Guild, user: User) => confirm(`${nameOf(user, guild)} leaves ${guild.name}`, "Bots get the same event as for a real leave.", "Leave", () => control("leave", { guild_id: guild.id, user_id: user.id }));
 
-export function showProfile(user: User, e?: React.MouseEvent): void { e?.stopPropagation(); openModal(<Profile id={user.id} fallback={user} />); }
-function Profile({ id, fallback }: { id: string; fallback: User }) {
+export function showProfile(user: User, e?: React.MouseEvent): void { e?.stopPropagation(); openModal(<Profile id={user.id} fallback={user} by={e?.currentTarget.getBoundingClientRect()} />); }
+function Profile({ id, fallback, by }: { id: string; fallback: User; by?: DOMRect }) {
   const s = useStore(), guild = guildOf(s), m = guild?.members.find((x) => x.user.id === id), user = s.server?.users.find((u) => u.id === id) ?? fallback, self = id === s.me;
   return (
-    <Dialog label={`Profile of ${user.username}`} className="profile">
+    <Dialog label={`Profile of ${user.username}`} className={by ? "profile next" : "profile"} by={by}>
       <div className="banner" style={{ background: colorOf(id, guild) ?? "#5865f2" }} />
       <Avatar user={user} size={80} status={m?.status} />
       <h2>{nameOf(user, guild)} <Tag user={user} /></h2>

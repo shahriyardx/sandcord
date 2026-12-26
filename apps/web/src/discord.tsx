@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronDown, ChevronRight, Compass, Headphones, HeadphoneOff, Mic, MicOff, Plus, Settings, Shield, ShieldCheck, UserRound, UserRoundCog, Wrench } from "lucide-react";
+import { CalendarDays, ChevronDown, ChevronRight, CodeXml, FolderPlus, Hash, Headphones, HeadphoneOff, IdCard, Link2, LogOut, MessageCircle, Mic, MicOff, Plus, Settings, Shield, ShieldCheck, Trash2, UserPlus, UserRound, UserRoundCog, UsersRound, Wrench, X } from "lucide-react";
 import { useState } from "react";
 import { P } from "@fakecord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, openGuild, useLoad } from "./api.ts";
@@ -17,11 +17,16 @@ export function Discord() {
   if (!s.view || !s.server) return <div className="loading">Loading…</div>;
   return (
     <div className="discord">
-      <Rail />
-      <nav className="sidebar" aria-label="Channels">
-        {guild ? <Channels guild={guild} /> : <Home />}
+      <header className="top">
+        <span className="here">{guild ? <><i className="crumbicon"><GuildIcon guild={guild} size={18} /></i>{guild.name}</> : <><MessageCircle size={16} />Direct messages</>}</span>
+        <a className="icon" href="/admin" title="Admin panel" aria-label="Admin panel"><Wrench size={18} /></a>
+        <a className="icon" href="/developers" title="Developer dashboard" aria-label="Developer dashboard"><CodeXml size={18} /></a>
+      </header>
+      <div className="left">
+        <Rail />
+        <nav className="sidebar" aria-label="Channels">{guild ? <Channels guild={guild} /> : <Home />}</nav>
         <UserPanel />
-      </nav>
+      </div>
       <Chat />
       {guild && <MemberList guild={guild} />}
     </div>
@@ -50,13 +55,13 @@ export function join(g: Pick<Guild, "id" | "members">): void {
 function guildMenu(g: Guild): MenuItem[] {
   const may = (p: bigint) => can(g.permissions, p);
   return [
-    ...(may(P.CREATE_INSTANT_INVITE) ? [{ label: "Invite people…", onClick: () => { const c = g.channels.find((x) => x.id === g.system_channel_id) ?? g.channels.find(isText); if (c) newInvite(c, g); } }] : []), { label: "Events", onClick: () => showEvents(g.id) }, ...(g.roles.some((r) => r.links) ? [{ label: "Linked roles", onClick: () => linkedRoles(g) }] : []), "-",
-    { label: "Someone joins…", onClick: () => join(g) }, { label: "Fill with members…", onClick: () => fill(g) }, "-",
-    ...(may(P.MANAGE_GUILD) || may(P.MANAGE_ROLES) || may(P.BAN_MEMBERS) || may(P.VIEW_AUDIT_LOG) ? [{ label: "Server settings", onClick: () => openModal(<GuildSettings id={g.id} />) }] : []),
-    ...(may(P.MANAGE_CHANNELS) ? [{ label: "Create channel", onClick: () => newChannel(g, null) }, { label: "Create category", onClick: () => newChannel(g, null, 4) }] : []), "-",
-    ...(g.owner_id === get().me || get().power ? [{ label: "Delete server", danger: true, onClick: () => confirm(`Delete ${g.name}`, "This deletes the server and all its messages. You cannot undo it.", "Delete server", () => control("guild/delete", { guild_id: g.id, ...(get().power ? {} : { user_id: get().me }) })) }]
-      : [{ label: "Leave server", danger: true, onClick: () => leave(g, get().view!.me) }]), "-",
-    { label: "Copy server ID", onClick: () => copy(g.id) },
+    ...(may(P.CREATE_INSTANT_INVITE) ? [{ label: "Invite people…", icon: <UserPlus size={18} />, onClick: () => { const c = g.channels.find((x) => x.id === g.system_channel_id) ?? g.channels.find(isText); if (c) newInvite(c, g); } }] : []), { label: "Events", icon: <CalendarDays size={18} />, onClick: () => showEvents(g.id) }, ...(g.roles.some((r) => r.links) ? [{ label: "Linked roles", icon: <Link2 size={18} />, onClick: () => linkedRoles(g) }] : []), "-",
+    { label: "Someone joins…", icon: <UserRound size={18} />, onClick: () => join(g) }, { label: "Fill with members…", icon: <UsersRound size={18} />, onClick: () => fill(g) }, "-",
+    ...(may(P.MANAGE_GUILD) || may(P.MANAGE_ROLES) || may(P.BAN_MEMBERS) || may(P.VIEW_AUDIT_LOG) ? [{ label: "Server settings", icon: <Settings size={18} />, onClick: () => openModal(<GuildSettings id={g.id} />) }] : []),
+    ...(may(P.MANAGE_CHANNELS) ? [{ label: "Create channel", icon: <Hash size={18} />, onClick: () => newChannel(g, null) }, { label: "Create category", icon: <FolderPlus size={18} />, onClick: () => newChannel(g, null, 4) }] : []), "-",
+    ...(g.owner_id === get().me || get().power ? [{ label: "Delete server", icon: <Trash2 size={18} />, danger: true, onClick: () => confirm(`Delete ${g.name}`, "This deletes the server and all its messages. You cannot undo it.", "Delete server", () => control("guild/delete", { guild_id: g.id, ...(get().power ? {} : { user_id: get().me }) })) }]
+      : [{ label: "Leave server", icon: <LogOut size={18} />, danger: true, onClick: () => leave(g, get().view!.me) }]), "-",
+    { label: "Copy server ID", icon: <IdCard size={18} />, onClick: () => copy(g.id) },
   ];
 }
 
@@ -76,9 +81,7 @@ function Rail() {
       {item("home", "Direct messages", s.view!.dms.map((c) => c.id), <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden><path d="M10 25V8h13M10 16h10" stroke="currentColor" strokeWidth="4" fill="none" strokeLinecap="round" strokeLinejoin="round" /></svg>)}
       <hr />
       {s.view!.guilds.map((g) => item(g.id, g.name, g.channels.map((c) => c.id), <GuildIcon guild={g} />, guildMenu(g)))}
-      <li><button className="server green" aria-label="Add a server" title="Add a server" onClick={(e) => openMenu(e, [{ label: "Create a server…", onClick: newGuild }, { label: "Create from a template…", onClick: fromTemplate }, { label: "Join with an invite…", onClick: useAnInvite }])}><Plus size={24} /></button></li>
-      <li><a className="server green" href="/admin" title="Admin panel" aria-label="Admin panel"><Wrench size={20} /></a></li>
-      <li><a className="server green" href="/developers" title="Developer dashboard" aria-label="Developer dashboard"><Compass size={22} /></a></li>
+      <li><button className="server add" aria-label="Add a server" title="Add a server" onClick={(e) => openMenu(e, [{ label: "Create a server…", onClick: newGuild }, { label: "Create from a template…", onClick: fromTemplate }, { label: "Join with an invite…", onClick: useAnInvite }])}><Plus size={24} /></button></li>
     </ul></nav>
   );
 }
@@ -86,8 +89,9 @@ function Rail() {
 // ---- Channels ----
 function newChannel(g: Guild, parent: string | null, type?: number): void {
   ask(type === 4 ? "Create category" : "Create channel", [
-    { name: "name", label: "Name", required: true, max: 100 },
-    ...(type === 4 ? [] : [{ name: "type", label: "Type", type: "select" as const, value: String(type ?? 0), options: [["0", "Text"], ["2", "Voice"], ["5", "Announcement"], ["15", "Forum"], ["13", "Stage"]] as [string, string][] }]),
+    ...(type === 4 ? [] : [{ name: "type", label: "Channel type", type: "cards" as const, value: String(type ?? 0), options: [["0", "Text"], ["2", "Voice"], ["15", "Forum"], ["5", "Announcement"], ["13", "Stage"]] as [string, string][],
+      about: Object.fromEntries([[0, "Send messages, pictures, emoji and polls"], [2, "Talk together, or listen to a bot"], [15, "A place for posts and answers"], [5, "News that other servers can follow"], [13, "A few people speak, the others listen"]].map(([t, text]) => [t, [<ChannelIcon type={t as number} size={22} />, text] as [React.ReactNode, string]])) }]),
+    { name: "name", label: type === 4 ? "Category name" : "Channel name", required: true, max: 100, placeholder: type === 4 ? "New category" : "new-channel" },
     { name: "secret", label: "Private", type: "checkbox" as const, hint: "Only members with the right to manage, or the ones you choose later, can see it." },
   ], "Create", async (v) => {
     const c = await as("POST", `/guilds/${g.id}/channels`, { name: v.name, type: type ?? Number(v.type), parent_id: parent, ...(v.secret ? { permission_overwrites: [{ id: g.id, type: 0, allow: "0", deny: String(P.VIEW_CHANNEL) }] } : {}) });
@@ -138,13 +142,13 @@ function Channels({ guild: g }: { guild: Guild }) {
   const inside = (id: string | null) => g.channels.filter((c) => c.type !== 4 && (c.parent_id === id || (id === null && c.parent_id && !g.channels.some((x) => x.id === c.parent_id)))).sort(order);
   return (
     <>
-      <button className="title" onClick={(e) => openMenu({ preventDefault() {}, stopPropagation() {}, clientX: e.currentTarget.getBoundingClientRect().left + 10, clientY: 54 }, guildMenu(g))} onContextMenu={(e) => openMenu(e, guildMenu(g))}><span>{g.name}</span><ChevronDown size={18} /></button>
+      <button className="title" onClick={(e) => openMenu({ preventDefault() {}, stopPropagation() {}, clientX: e.currentTarget.getBoundingClientRect().left + 10, clientY: e.currentTarget.getBoundingClientRect().bottom + 6 }, guildMenu(g))} onContextMenu={(e) => openMenu(e, guildMenu(g))}><span>{g.name}</span><ChevronDown size={18} /></button>
       <div className="list">
         <ul>{!!events?.length && <li><div className="channel"><button onClick={() => showEvents(g.id)}><CalendarDays size={20} /><span>{events.length} {events.length === 1 ? "event" : "events"}{events.some((e) => e.status === 2) && " • now"}</span></button></div></li>}{inside(null).map(row)}</ul>
         {g.channels.filter((c) => c.type === 4).sort(order).map((c) => (
           <section key={c.id}>
             <div className="category" onContextMenu={(e) => openMenu(e, channelMenu(g, c))}>
-              <button aria-expanded={!shut.has(c.id)} onClick={() => { const next = new Set(shut); if (!next.delete(c.id)) next.add(c.id); setShut(next); }}>{shut.has(c.id) ? <ChevronRight size={12} /> : <ChevronDown size={12} />}{c.name}</button>
+              <button aria-expanded={!shut.has(c.id)} onClick={() => { const next = new Set(shut); if (!next.delete(c.id)) next.add(c.id); setShut(next); }}><span>{c.name}</span>{shut.has(c.id) ? <ChevronRight size={14} /> : <ChevronDown size={14} />}</button>
               {can(c.permissions, P.MANAGE_CHANNELS) && <button className="icon" aria-label={`Create a channel in ${c.name}`} onClick={() => newChannel(g, c.id)}><Plus size={18} /></button>}
             </div>
             <ul>{inside(c.id).filter((x) => !shut.has(c.id) || x.id === s.channelId || x.id in s.unread).map(row)}</ul>
@@ -157,15 +161,16 @@ function Channels({ guild: g }: { guild: Guild }) {
 const enter = (g: Guild, c: Channel) => control("voice", { user_id: get().me, guild_id: g.id, channel_id: c.id });
 
 function Home() {
+  const statusOf = (id: string) => { for (const g of s.view!.guilds) { const m = g.members.find((x) => x.user.id === id); if (m) return m.status; } return "offline"; };
   const s = useStore(), dms = [...s.view!.dms].sort((a, b) => Number(BigInt(b.last_message_id ?? b.id) - BigInt(a.last_message_id ?? a.id) > 0n) * 2 - 1);
   return (
     <>
       <div className="title"><span>Direct messages</span></div>
       <div className="list">
         <ul>{dms.map((c) => { const u = c.recipients![0]!; return (
-          <li key={c.id} className={`${s.channelId === c.id ? "on" : ""}${c.id in s.unread ? " fresh" : ""}`}><div className="channel"><button onClick={() => void openChannel(c.id)} onContextMenu={(e) => openMenu(e, memberMenu(u))}><Avatar user={u} /><span>{nameOf(u)} <Tag user={u} /></span></button>{(s.unread[c.id] ?? 0) > 0 && <b className="badge">{s.unread[c.id]}</b>}</div></li>); })}</ul>
+          <li key={c.id} className={`${s.channelId === c.id ? "on" : ""}${c.id in s.unread ? " fresh" : ""}`}><div className="channel"><button onClick={() => void openChannel(c.id)} onContextMenu={(e) => openMenu(e, memberMenu(u))}><Avatar user={u} status={statusOf(u.id)} /><span>{nameOf(u)}</span><Tag user={u} /></button>{(s.unread[c.id] ?? 0) > 0 && <b className="badge">{s.unread[c.id]}</b>}</div></li>); })}</ul>
         <h2 className="label">Everyone</h2>
-        <ul>{s.server!.users.filter((u) => u.id !== s.me && !dms.some((c) => c.recipients![0]!.id === u.id)).slice(0, 100).map((u) => <li key={u.id}><div className="channel"><button onClick={() => void openDm(u.id)} onContextMenu={(e) => openMenu(e, memberMenu(u))}><Avatar user={u} /><span>{nameOf(u)} <Tag user={u} /></span></button></div></li>)}</ul>
+        <ul>{s.server!.users.filter((u) => u.id !== s.me && !dms.some((c) => c.recipients![0]!.id === u.id)).slice(0, 100).map((u) => <li key={u.id}><div className="channel"><button onClick={() => void openDm(u.id)} onContextMenu={(e) => openMenu(e, memberMenu(u))}><Avatar user={u} status={statusOf(u.id)} /><span>{nameOf(u)}</span><Tag user={u} /></button></div></li>)}</ul>
       </div>
     </>
   );
@@ -181,7 +186,7 @@ function UserPanel() {
       {v && <VoicePanel g={g!} v={v} talking={s.talking} />}
       <div className="panel">
         <button className="who" title="Switch person" onClick={() => openModal(<Switcher />)} onContextMenu={(e) => openMenu(e, [status("online"), status("idle"), status("dnd"), status("offline"), "-", { label: "Set activity…", onClick: () => ask("Activity", [{ name: "type", label: "Type", type: "select", value: "0", options: [["0", "Playing"], ["2", "Listening to"], ["3", "Watching"], ["5", "Competing in"]] }, { name: "name", label: "Name", placeholder: "Leave empty to clear" }], "Save", (x) => control("presence", { user_id: me.id, activities: x.name ? [{ type: Number(x.type), name: x.name }] : [] })) }, { label: "Edit profile…", onClick: editMe }])}>
-          <Avatar user={me} status={s.view!.presence.status} /><span><b>{nameOf(me)}</b><small>Click to switch person</small></span></button>
+          <Avatar user={me} status={s.view!.presence.status} /><span><b>{nameOf(me)}</b><small>Switch person</small></span></button>
         <button className={v?.self_mute ? "icon red" : "icon"} aria-label="Mute" title={v ? "Mute" : "Join a voice channel first"} disabled={!v} aria-pressed={!!v?.self_mute} onClick={() => voice({ self_mute: !v!.self_mute })}>{v?.self_mute ? <MicOff size={18} /> : <Mic size={18} />}</button>
         <button className={v?.self_deaf ? "icon red" : "icon"} aria-label="Deafen" title={v ? "Deafen" : "Join a voice channel first"} disabled={!v} aria-pressed={!!v?.self_deaf} onClick={() => voice({ self_deaf: !v!.self_deaf })}>{v?.self_deaf ? <HeadphoneOff size={18} /> : <Headphones size={18} />}</button>
         <button className={s.power ? "icon power" : "icon"} aria-label="Admin power" aria-pressed={s.power} title={s.power ? "Admin power is ON: you can do everything" : "Admin power is OFF: you have the rights of this person"} onClick={() => set({ power: !s.power })}>{s.power ? <ShieldCheck size={18} /> : <Shield size={18} />}</button>
@@ -203,7 +208,7 @@ function Switcher() {
   const role = (id: string) => s.view!.guilds.flatMap((g) => (g.owner_id === id ? [`Owner of ${g.name}`] : [g.roles.filter((r) => r.id !== g.id && g.members.find((m) => m.user.id === id)?.roles.includes(r.id)).sort((a, b) => b.position - a.position)[0]?.name].filter(Boolean)))[0];
   return (
     <Dialog label="Switch person">
-      <header><h2>Who do you want to be?</h2></header>
+      <header><h2>Who do you want to be?</h2><button className="icon" aria-label="Close" onClick={() => set({ modal: null })}><X size={22} /></button></header>
       <div className="fields"><input autoFocus placeholder="Find a person" aria-label="Find a person" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter" && list[0]) { set({ modal: null }); void become(list[0].id); } }} />
         <div className="people">{list.slice(0, 100).map((u) => <button key={u.id} className={u.id === s.me ? "person on" : "person"} onClick={() => { set({ modal: null }); void become(u.id); }}><Avatar user={u} /><span><b>{nameOf(u)}</b><small>{u.username}{role(u.id) && ` • ${role(u.id)}`}</small></span></button>)}</div></div>
       <footer><button className="button" onClick={() => ask("New person", [{ name: "username", label: "Username", required: true, max: 32 }], "Create", async (v) => { const u = await control("user", { username: v.username }); if (get().guildId !== "home") await control("join", { guild_id: get().guildId, user_id: u.id }); set({ modal: null }); await become(u.id); })}><UserRound size={16} /> New person</button></footer>

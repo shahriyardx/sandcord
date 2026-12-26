@@ -1,4 +1,4 @@
-import { useSyncExternalStore } from "react";
+import { type ReactNode, useSyncExternalStore } from "react";
 
 export interface User { id: string; username: string; global_name: string | null; avatar: string | null; bot: boolean; dms_open?: boolean; connections?: { type: string; name: string }[] }
 export interface Member { user: User; nick: string | null; roles: string[]; joined_at: string; communication_disabled_until: string | null; status: string; activities: { name: string; type: number; state?: string }[]; mute: boolean; deaf: boolean }
@@ -41,7 +41,7 @@ export interface State {
   /** The people that make sound now. */ speaking: Record<string, true>; /** What we send to the voice channel. */ talking: "microphone" | "tone" | null;
   menu: { x: number; y: number; items: MenuItem[] } | null; /** `question` is a small window above `modal`. */ modal: React.ReactNode; question: React.ReactNode; toasts: { id: number; text: string; bad: boolean }[];
 }
-export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string };
+export type MenuItem = "-" | { label: string; danger?: boolean; checked?: boolean; color?: number; onClick?: () => unknown; children?: MenuItem[]; hint?: string; icon?: ReactNode };
 
 const saved = (key: string) => { try { return localStorage.getItem(`fakecord.${key}`); } catch { return null; } };
 let state: State = {

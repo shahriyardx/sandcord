@@ -9,7 +9,7 @@ export const mediaUrl = (url: string) => { const i = url.indexOf("/cdn/"); retur
 
 export function Avatar({ user, size = 32, status }: { user: User; size?: number; status?: string }) {
   return (
-    <span className="avatar" style={{ width: size, height: size }}>
+    <span className={status ? "avatar has" : "avatar"} style={{ width: size, height: size, "--size": `${size}px`, "--dot": `${size > 60 ? 18 : size > 36 ? 12 : 10}px` } as React.CSSProperties}>
       <img src={avatarUrl(user)} alt="" width={size} height={size} />
       {status && <i className={`status ${status}`} title={status} />}
     </span>
@@ -53,6 +53,7 @@ function MenuList({ items, x, y, nested = false }: { items: MenuItem[]; x: numbe
             <span>{it.label}</span>
             {it.hint && <small>{it.hint}</small>}
             {it.children && <ChevronRight size={16} />}
+            {it.icon}
             {it.checked !== undefined && <i className={it.checked ? "box on" : "box"}>{it.checked && <Check size={12} strokeWidth={4} />}</i>}
           </button>
         ))}
@@ -65,9 +66,18 @@ function MenuList({ items, x, y, nested = false }: { items: MenuItem[]; x: numbe
 // ---- Windows ----
 export const openModal = (modal: ReactNode) => set({ modal, menu: null });
 export const closeModal = () => set(get().question ? { question: null } : { modal: null });
-export function Dialog({ children, className = "", label }: { children: ReactNode; className?: string; label: string }) {
+export function Dialog({ children, className = "", label, by }: { children: ReactNode; className?: string; label: string; /** Open next to this part of the page. */ by?: DOMRect }) {
   const ref = useRef<HTMLDialogElement>(null);
-  useEffect(() => { ref.current!.showModal(); ref.current!.querySelector<HTMLElement>(".fields :is(input, textarea, select, button)")?.focus(); }, []);
+  useEffect(() => { ref.current!.showModal(); ref.current!.querySelector<HTMLElement>(".fields :is(input, textarea, select, button:not(.pickcard))")?.focus(); }, []);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    if (!by) return;
+    // Like a note next to the person: on the right, or on the left when there is no room.
+    const put = () => { const { offsetWidth: width, offsetHeight: height } = el, right = by.right + 12 + width < innerWidth; Object.assign(el.style, { margin: "0", left: `${Math.max(8, right ? by.right + 12 : by.left - width - 12)}px`, top: `${Math.max(8, Math.min(by.top, innerHeight - height - 8))}px` }); };
+    const watch = new ResizeObserver(put);
+    watch.observe(el);
+    return () => watch.disconnect();
+  }, [by]);
   return (
     <dialog ref={ref} className={className} aria-label={label} onClose={closeModal} onMouseDown={(e) => { if (e.target === ref.current && !className.includes("full")) closeModal(); }}>
       {children}
@@ -75,7 +85,7 @@ export function Dialog({ children, className = "", label }: { children: ReactNod
   );
 }
 
-export interface Field { name: string; label: string; type?: "text" | "number" | "textarea" | "select" | "checkbox" | "color" | "datetime-local" | "file" | "multi"; value?: any; options?: [string, string][]; required?: boolean; placeholder?: string; max?: number; min?: number; hint?: string; /** For files */ accept?: string }
+export interface Field { name: string; label: string; type?: "text" | "number" | "textarea" | "select" | "checkbox" | "color" | "datetime-local" | "file" | "multi" | "cards"; value?: any; options?: [string, string][]; /** For cards: a picture and one line of help for each option. */ about?: Record<string, [ReactNode, string]>; required?: boolean; placeholder?: string; max?: number; min?: number; hint?: string; /** For files */ accept?: string }
 /** Asks some questions in a small window. `done` gets the answers. The window stays open if `done` fails. */
 export function ask(title: string, fields: Field[], button: string, done: (values: Record<string, any>) => unknown, danger = false, text?: ReactNode): void {
   set({ question: <Ask key={Math.random()} {...{ title, fields, button, done, danger, text }} />, menu: null });
@@ -103,6 +113,7 @@ function Ask({ title, fields, button, done, danger, text }: { title: string; fie
 export function Input({ field: f, value, onChange, autoFocus }: { field: Field; value: any; onChange: (v: any) => void; autoFocus?: boolean }) {
   const common = { required: f.required, autoFocus, placeholder: f.placeholder };
   if (f.type === "checkbox") return <label className="check"><input type="checkbox" checked={!!value} onChange={(e) => onChange(e.target.checked)} /><span>{f.label}{f.hint && <small>{f.hint}</small>}</span></label>;
+  if (f.type === "cards") return <div className="field" role="radiogroup" aria-label={f.label}><b>{f.label}</b>{f.options!.map(([v, l]) => <button key={v} type="button" role="radio" aria-checked={value === v} className={value === v ? "pickcard on" : "pickcard"} onClick={() => onChange(v)}>{f.about?.[v]?.[0]}<span>{l}<small>{f.about?.[v]?.[1]}</small></span><i /></button>)}</div>;
   return (
     <label className="field"><b>{f.label}{f.required && <em> *</em>}</b>
       {f.type === "textarea" ? <textarea {...common} rows={4} maxLength={f.max} value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
@@ -115,6 +126,34 @@ export function Input({ field: f, value, onChange, autoFocus }: { field: Field; 
   );
 }
 export const confirm = (title: string, text: ReactNode, button: string, done: () => unknown) => ask(title, [], button, done, true, text);
+
+/** Shows the "title" of a button in our own style, as Discord does. The browser's own note is slow and looks foreign. */
+function Tooltip() {
+  const [tip, setTip] = useState<{ text: string; r: DOMRect; side: boolean } | null>(null), ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const show = (e: Event) => {
+      const el = (e.target as Element).closest?.<HTMLElement>("[title], [data-tip]");
+      if (!el || e.type === "focusin" && !el.matches(":focus-visible") || el.matches("i, input")) return setTip(null);
+      const text = el.title || el.dataset.tip!;
+      if (el.title) { el.dataset.tip = text; el.removeAttribute("title"); if (!el.textContent && !el.ariaLabel) el.ariaLabel = text; }
+      setTip({ text, r: el.getBoundingClientRect(), side: !!el.closest(".rail") });
+    };
+    const hide = () => setTip(null);
+    for (const t of ["mouseover", "focusin"]) addEventListener(t, show);
+    for (const t of ["mousedown", "keydown", "scroll", "blur"]) addEventListener(t, hide, true);
+    return () => { for (const t of ["mouseover", "focusin"]) removeEventListener(t, show); for (const t of ["mousedown", "keydown", "scroll", "blur"]) removeEventListener(t, hide, true); };
+  }, []);
+  useLayoutEffect(() => {
+    const el = ref.current!;
+    el.hidePopover();
+    if (!tip) return;
+    el.showPopover();
+    const { width: w, height: h } = el.getBoundingClientRect(), { r } = tip, above = r.top - h - 8 > 0;
+    el.style.left = `${tip.side ? r.right + 10 : Math.max(8, Math.min(innerWidth - w - 8, r.left + r.width / 2 - w / 2))}px`;
+    el.style.top = `${tip.side ? r.top + r.height / 2 - h / 2 : above ? r.top - h - 8 : r.bottom + 8}px`;
+  }, [tip]);
+  return <div className="tip" ref={ref} popover="manual" role="tooltip">{tip?.text}</div>;
+}
 
 /** Menus, windows and short notes. They are above all pages. */
 export function Overlays() {
@@ -134,6 +173,7 @@ export function Overlays() {
       {question}
       {/* A window blocks all that is outside it, so the menu goes into the top window. */}
       {menu && createPortal(<MenuList key={`${menu.x},${menu.y}`} {...menu} />, [...document.querySelectorAll("dialog[open]")].at(-1) ?? document.body)}
+      <Tooltip />
       <div className="toasts" role="status" ref={notes} popover="manual">
         {!connected && server && <p className="bad">The server does not answer. I try again each second.</p>}
         {toasts.map((t) => <p key={t.id} className={t.bad ? "bad" : ""}>{t.text}</p>)}
