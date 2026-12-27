@@ -90,6 +90,8 @@ export interface Channel {
   parent_id: ID | null; overwrites: Overwrite[]; last_message_id: ID | null;
   nsfw?: boolean; rate_limit_per_user?: number; bitrate?: number; user_limit?: number; last_pin_timestamp?: string | null;
   status?: string | null; recipient_ids?: ID[]; flags?: number;
+  /** Group chats only. */
+  group?: { owner_id: ID; icon: string | null; nicks: Record<ID, string> };
   default_auto_archive_duration?: number; default_thread_rate_limit_per_user?: number;
   /** Forums only. */
   available_tags?: ForumTag[]; default_reaction_emoji?: { emoji_id: ID | null; emoji_name: string | null } | null; default_sort_order?: number | null; default_forum_layout?: number; default_tag_setting?: string | null;

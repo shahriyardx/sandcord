@@ -44,6 +44,10 @@ export const channel = (w: World, c: Channel, viewer?: ID | null): any => {
     id: c.id, type: 1, last_message_id: c.last_message_id, last_pin_timestamp: c.last_pin_timestamp ?? null, flags: 0,
     recipients: c.recipient_ids!.filter((id) => id !== viewer).map((id) => user(w.users.get(id)!)),
   };
+  if (c.type === 3) return {
+    id: c.id, type: 3, last_message_id: c.last_message_id, last_pin_timestamp: c.last_pin_timestamp ?? null, flags: 0, name: c.name || null, icon: c.group!.icon, owner_id: c.group!.owner_id, managed: true, application_id: c.group!.owner_id,
+    recipients: c.recipient_ids!.filter((id) => id !== viewer && !(viewer === undefined && w.users.get(id)?.bot)).map((id) => user(w.users.get(id)!)), nicks: Object.entries(c.group!.nicks).filter(([id]) => c.recipient_ids!.includes(id)).map(([id, nick]) => ({ id, nick })),
+  };
   if (c.thread) return thread(w, c, viewer);
   const base = {
     id: c.id, type: c.type, guild_id: c.guild_id, name: c.name, position: c.position, parent_id: c.parent_id,

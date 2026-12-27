@@ -11,7 +11,7 @@ export interface Sticker { id: string; name: string; format_type: number; descri
 export interface Tag { id: string; name: string; moderated: boolean; emoji_id: string | null; emoji_name: string | null }
 export interface Channel {
   id: string; type: number; guild_id?: string; name: string; topic?: string | null; position: number; parent_id: string | null; permissions: string;
-  permission_overwrites: Overwrite[]; nsfw?: boolean; rate_limit_per_user?: number; user_limit?: number; bitrate?: number; rtc_region?: string | null; video_quality_mode?: number; recipients?: User[]; last_message_id?: string | null; status?: string | null; flags?: number;
+  permission_overwrites: Overwrite[]; nsfw?: boolean; rate_limit_per_user?: number; user_limit?: number; bitrate?: number; rtc_region?: string | null; video_quality_mode?: number; /** The picture of a group chat. */ icon?: string | null; recipients?: User[]; last_message_id?: string | null; status?: string | null; flags?: number;
   // Threads and forum posts
   owner_id?: string; thread_metadata?: { archived: boolean; locked: boolean; archive_timestamp: string; auto_archive_duration: number; invitable?: boolean }; member?: object; message_count?: number; member_count?: number; applied_tags?: string[];
   // Forums
@@ -82,6 +82,8 @@ export const channelOf = (s: State): Channel | undefined => {
   const g = guildOf(s), find = (list?: Channel[]) => list?.find((c) => c.id === s.channelId);
   return s.guildId === "home" ? find(s.view?.dms) : find(g?.channels) ?? find(g?.threads);
 };
+/** The name of a private chat: the other person, or the name of the group. */
+export const chatName = (c: Channel): string => c.name || (c.recipients ?? []).map((u) => nameOf(u)).join(", ") || "Empty group";
 export const nameOf = (u: User, g?: Guild) => g?.members.find((m) => m.user.id === u.id)?.nick || u.global_name || u.username;
 export const topRole = (m: Member | undefined, g: Guild, test: (r: Role) => boolean): Role | undefined =>
   g.roles.filter((r) => m?.roles.includes(r.id) && test(r)).sort((a, b) => b.position - a.position)[0];
@@ -123,4 +125,4 @@ export function fresh(m: Message, users: User[] | undefined): Message {
 }
 export const isThread = (c: Channel) => c.type >= 10 && c.type <= 12;
 export const isForum = (c: Channel) => c.type === 15 || c.type === 16;
-export const isText = (c: Channel) => c.type === 0 || c.type === 5 || c.type === 1 || isThread(c);
+export const isText = (c: Channel) => c.type === 0 || c.type === 5 || c.type === 1 || c.type === 3 || isThread(c);

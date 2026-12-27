@@ -6,6 +6,7 @@ import { expressions } from "./features/expressions.ts";
 import { sounds } from "./features/sounds.ts";
 import { stages } from "./features/stage.ts";
 import { invites } from "./features/invites.ts";
+import { groups, makeGroup } from "./features/groups.ts";
 import { lobbies } from "./features/lobbies.ts";
 import { polls } from "./features/polls.ts";
 import { scheduled } from "./features/scheduled.ts";
@@ -273,7 +274,8 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   };
   r.delete("/users/@me/guilds/:guild", (c) => { world.leave(c.req.param("guild"), self(c)); return none(); });
   r.post("/users/@me/channels", (c) => {
-    const id = String(object(c.get("body")).recipient_id);
+    const b = object(c.get("body")), id = String(b.recipient_id);
+    if (b.access_tokens !== undefined) return json(wire.channel(world, makeGroup(world, self(c), b), me(c)));
     return json(wire.channel(world, world.openDm(self(c), id), me(c)));
   });
   r.get("/users/:user{\\d+}", (c) => json(wire.user(world.requireUser(c.req.param("user")))));
@@ -493,7 +495,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
 
   // ---- Channels ----
   r.get("/channels/:channel", (c) => json(wire.channel(world, world.channel(me(c), c.req.param("channel")), me(c))));
-  r.patch("/channels/:channel", (c) => json(wire.channel(world, world.editChannel(me(c), c.req.param("channel"), object(c.get("body"))))));
+  r.patch("/channels/:channel", (c) => json(wire.channel(world, world.editChannel(me(c), c.req.param("channel"), object(c.get("body"))), me(c))));
   r.delete("/channels/:channel", (c) => json(wire.channel(world, world.deleteChannel(me(c), c.req.param("channel")), me(c))));
   r.post("/channels/:channel/typing", (c) => { world.typing(self(c), c.req.param("channel")); return none(); });
   r.put("/channels/:channel/permissions/:target", (c) => { world.setOverwrite(me(c), c.req.param("channel"), c.req.param("target"), object(c.get("body"))); return none(); });
@@ -545,7 +547,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.delete(`${msgs}/:message`, (c) => { world.deleteMessage(me(c), c.req.param("channel"), c.req.param("message")); return none(); });
 
   const kit: Kit = { world, interactions, me, self, appOf, ownApp, guildOf, target, show };
-  for (const mount of [threads, expressions, polls, webhooks, invites, scheduled, automod, community, sounds, stages, shop, oauth, lobbies]) mount(r, kit);
+  for (const mount of [threads, expressions, polls, webhooks, invites, scheduled, automod, community, sounds, stages, shop, oauth, lobbies, groups]) mount(r, kit);
 
   // ---- Reactions ----
   const reactions = `${msgs}/:message/reactions`;

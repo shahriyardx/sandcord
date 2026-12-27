@@ -255,5 +255,13 @@ async def options():  # noqa: C901
         code = re.search(r"code=([^&]+)", back["location"])[1]
         tok = await rest.authorize_access_token(me.id, "s", code, "http://localhost/cb", code_verifier=check); tok = await rest.refresh_access_token(me.id, "s", tok.refresh_token, scopes=["identify", "guilds.join"])
         x = await rest.add_user_to_guild(tok.access_token, third, bob, roles=[low.id], mute=True, deaf=True); same((low.id in x.role_ids, x.is_mute, x.is_deaf), (True, True, True))
+    async with step("group chats"):
+        toks = {}
+        for u in (alice, bob, charlie):
+            back = await control("oauth2/authorize", user_id=u, client_id=str(me.id), redirect_uri="http://localhost/cb", response_type="token", scope="identify gdm.join", authorize=True); toks[u] = re.search(r"access_token=([^&]+)", back["location"])[1]
+        gd = await rest.create_group_dm_channel([toks[alice], toks[bob]], nicknames={alice: "Al"}); same((gd.owner_id, set(gd.recipients), gd.nicknames[alice]), (me.id, {alice, bob}, "Al"))
+        await rest.add_recipient_to_group_dm(gd, charlie, access_token=toks[charlie], nickname="C"); same(len((await rest.fetch_channel(gd)).recipients), 3)
+        await rest.remove_recipient_from_group_dm(gd, charlie); e = await rest.edit_channel(gd, name="Friends", icon=PNG); same((e.name, bool(e.icon_hash)), ("Friends", True)); assert await e.make_icon_url().read()
+        await control("message", user_id=bob, channel_id=gd.id, content="hi all"); await came(hikari.DMMessageCreateEvent, lambda x: x.content == "hi all"); await rest.create_message(gd, "hi")
 
 asyncio.run(kit.main(options))

@@ -171,7 +171,7 @@ export class Gateway {
   }
   #route(s: Session, e: WorldEvent): void {
     const { app, intents } = s;
-    if (e.only_user || e.t === "CHANNEL_CREATE" && e.guild_id === null) return; // Discord tells bots only about new channels of a server.
+    if (e.only_user || e.guild_id === null && /^CHANNEL_(CREATE|UPDATE|DELETE)$/.test(e.t)) return; // Discord tells bots only about the channels of a server.
     const c = e.channel_id ? this.world.channels.get(e.channel_id) : undefined;
     if (e.only_app !== undefined ? e.only_app !== app.id : e.guild_id ? !this.world.member(e.guild_id, app.id) : !c?.recipient_ids?.includes(app.id)) return;
     if (!this.#onShard(s, e.guild_id)) return;

@@ -26,6 +26,7 @@ import { findEmoji } from "./features/expressions.ts";
 import { endStage, endStages } from "./features/stage.ts";
 import { syncLinks } from "./features/oauth.ts";
 import { endLobbies } from "./features/lobbies.ts";
+import { editGroup, leaveGroup } from "./features/groups.ts";
 import { runSubscriptions } from "./features/shop.ts";
 
 export { invalidForm } from "./embeds.ts";
@@ -608,6 +609,7 @@ export class World {
 
   editChannel(actor: Actor, id: ID, patch: Fields): Channel {
     if (this.channels.get(id)?.thread) return editThread(this, actor, id, patch);
+    if (this.channels.get(id)?.type === 3) return editGroup(this, this.channel(actor, id), patch);
     const old = this.guildChannel(actor, id, P.MANAGE_CHANNELS);
     if (patch.permission_overwrites != null && !(this.permissions(actor, old.guild_id, old) & P.MANAGE_ROLES)) throw missingPermissions();
     const c: Channel = { ...old, ...this.channelFields(actor, old.guild_id, old.type, patch, old) };
@@ -639,6 +641,7 @@ export class World {
   deleteChannel(actor: Actor, id: ID): Channel {
     const c = this.channel(actor, id);
     if (c.thread) return deleteThread(this, actor, c);
+    if (c.type === 3) { leaveGroup(this, c, actor ?? c.group!.owner_id, actor ?? c.group!.owner_id); return c; }
     if (!c.guild_id) return c; // Closing a direct message only hides it.
     this.channel(actor, id, P.MANAGE_CHANNELS);
     const rules = this.settings(this.guilds.get(c.guild_id)!);
@@ -685,7 +688,7 @@ export class World {
   openDm(a: ID, b: ID): Channel {
     this.requireUser(b);
     if (a === b) throw new ApiError(400, 50007, "Cannot send messages to this user");
-    const old = this.dmsOf(a).find((c) => c.recipient_ids!.includes(b));
+    const old = this.dmsOf(a).find((c) => c.type === 1 && c.recipient_ids!.includes(b));
     if (old) return old;
     const c: Channel = {
       id: newId(), guild_id: null, type: 1, name: "", topic: null, position: 0, parent_id: null, overwrites: [], last_message_id: null, recipient_ids: [a, b],
@@ -1049,7 +1052,7 @@ export class World {
     if (c.thread?.locked && !(perms & P.MANAGE_THREADS)) throw new ApiError(400, c.thread.archived ? 50083 : 160005, c.thread.archived ? "Thread is archived" : "Thread is locked");
     if (FORUMS.includes(c.type)) throw new ApiError(400, 40058, "Cannot send a message in a forum channel");
     if (c.type === 4) throw new ApiError(400, 50008, "Cannot send messages in a non-text channel");
-    if (!c.guild_id) {
+    if (c.type === 1) {
       const other = this.users.get(c.recipient_ids!.find((id) => id !== author)!)!;
       if (other.dms_open === false) throw new ApiError(403, 50007, "Cannot send messages to this user");
       if (!this.guildsOf(author).some((g) => this.member(g.id, other.id))) throw new ApiError(403, 50278, "Cannot send messages to this user due to having no mutual guilds");

@@ -11,7 +11,7 @@ import { joinByInvite, newInvite } from "./extras.tsx";
 import { copy, leave, memberMenu, doing, setActivity, showProfile, STATUS, StatusDot, statusMenu } from "./members.tsx";
 import { ChannelSettings, GuildSettings } from "./settings.tsx";
 import { editInServer, showNotify } from "./look.tsx";
-import { hex, can, type Channel, get, type Guild, guildOf, isForum, isMuted, isText, type MenuItem, nameOf, set, useStore, muteItem, readItem, type User , toast } from "./store.ts";
+import { chatName, hex, can, type Channel, get, type Guild, guildOf, isForum, isMuted, isText, type MenuItem, nameOf, set, useStore, muteItem, readItem, type User , toast } from "./store.ts";
 import { threadMenu, threadsOf } from "./threads.tsx";
 import { Audience, HandUp, isVoice, stageMenu, VoicePanel, VoiceRoom } from "./voice.tsx";
 import { ask, Avatar, CloseButton, confirm, Dialog, GuildIcon, openMenu, openModal, Tag } from "./ui.tsx";
@@ -229,10 +229,12 @@ function Home() {
       <div className="title"><label className="findchat"><Search size={14} /><input aria-label="Find or start a conversation" placeholder="Find or start a conversation" value={q} onChange={(e) => setQ(e.target.value)} /></label></div>
       <div className="list">
         <h2 className="label first">Direct Messages</h2>
-        <ul>{dms.filter((c) => fits(c.recipients![0]!)).map((c) => { const u = c.recipients![0]!; return (
-          <li key={c.id} className={`${s.channelId === c.id ? "on" : ""}${c.id in s.unread ? " fresh" : ""}`}><div className="channel"><button onClick={() => void openChannel(c.id)} onContextMenu={(e) => openMenu(e, memberMenu(u))}><Avatar user={u} status={statusOf(u.id)} /><span>{nameOf(u)}</span><Tag user={u} /></button>{(s.unread[c.id] ?? 0) > 0 && <b className="badge">{s.unread[c.id]}</b>}</div></li>); })}</ul>
+        <ul>{dms.filter((c) => c.type === 3 ? chatName(c).toLowerCase().includes(q.toLowerCase()) : fits(c.recipients![0]!)).map((c) => { const u = c.recipients![0], group = c.type === 3; return (
+          <li key={c.id} className={`${s.channelId === c.id ? "on" : ""}${c.id in s.unread ? " fresh" : ""}`}><div className="channel"><button onClick={() => void openChannel(c.id)} onContextMenu={(e) => openMenu(e, group ? [{ label: "Leave Group", danger: true, icon: <LogOut size={18} />, onClick: () => as("DELETE", `/channels/${c.id}`) }] : memberMenu(u!))}>
+            {group ? c.icon ? <img className="size-8 shrink-0 rounded-full object-cover" src={`/cdn/channel-icons/${c.id}/${c.icon}.png`} width={32} height={32} alt="" /> : <span className="grid size-8 place-items-center rounded-full bg-[#5865f2] text-white"><UsersRound size={18} /></span> : <Avatar user={u!} status={statusOf(u!.id)} />}
+            <span>{chatName(c)}{group && <small className="block text-xs text-muted-foreground">{c.recipients!.length + 1} Members</small>}</span>{!group && <Tag user={u!} />}</button>{(s.unread[c.id] ?? 0) > 0 && <b className="badge">{s.unread[c.id]}</b>}</div></li>); })}</ul>
         <h2 className="label">Everyone Else</h2>
-        <ul>{s.server!.users.filter((u) => u.id !== s.me && fits(u) && !dms.some((c) => c.recipients![0]!.id === u.id)).slice(0, 100).map((u) => <li key={u.id}><div className="channel"><button onClick={() => void openDm(u.id)} onContextMenu={(e) => openMenu(e, memberMenu(u))}><Avatar user={u} status={statusOf(u.id)} /><span>{nameOf(u)}</span><Tag user={u} /></button></div></li>)}</ul>
+        <ul>{s.server!.users.filter((u) => u.id !== s.me && fits(u) && !dms.some((c) => c.type === 1 && c.recipients![0]!.id === u.id)).slice(0, 100).map((u) => <li key={u.id}><div className="channel"><button onClick={() => void openDm(u.id)} onContextMenu={(e) => openMenu(e, memberMenu(u))}><Avatar user={u} status={statusOf(u.id)} /><span>{nameOf(u)}</span><Tag user={u} /></button></div></li>)}</ul>
       </div>
     </>
   );

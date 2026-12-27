@@ -1,4 +1,4 @@
-import { AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Info, Sparkle, Speaker, Trash2, UserPlus, Users, Volume2, X, BellOff, Clock, Grid, Link2, Poll as PollIcon, Sticker as StickerIcon, Upload } from "./icons.tsx";
+import { UsersRound, AtSign, BarChart3, Bell, Copy, CornerUpLeft, Eye, File as FileIcon, Forward as ForwardIcon, Hash, IdCard, Lock, Megaphone, MessageSquare, MessagesSquare, MoreHorizontal, Pencil, Pin, Radio, Plus, RadioTower, Reply, Search, ShieldAlert, Smile, Info, Sparkle, Speaker, Trash2, UserPlus, Users, Volume2, X, BellOff, Clock, Grid, Link2, Poll as PollIcon, Sticker as StickerIcon, Upload } from "./icons.tsx";
 import { Fragment, type KeyboardEvent, type ReactNode, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, jumpTo, linkTo, loadOlder, openChannel } from "./api.ts";
@@ -11,12 +11,12 @@ import { CommandBar, CommandList, findSlashes, Runs } from "./command.tsx";
 import { appItems, Components, dismiss, type Slash } from "./interact.tsx";
 import { Markdown, time } from "./markdown.tsx";
 import { copy, memberMenu, MemberList, showProfile } from "./members.tsx";
-import { can, type Channel, channelOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore, isMuted, type MenuItem, muteItem, readItem, fresh } from "./store.ts";
+import { chatName, can, type Channel, channelOf, get, type Emoji, type Guild, guildOf, hex, isForum, isThread, type Message, nameOf, set, type Sticker, useStore, isMuted, type MenuItem, muteItem, readItem, fresh } from "./store.ts";
 import { Forum, newThread, showThreads, ThreadChip, threadMenu } from "./threads.tsx";
 import { Avatar, confirm, mediaUrl, openMenu, Tag, GuildIcon } from "./ui.tsx";
 
-export const ChannelIcon = ({ type, size = 20 }: { type: number; size?: number }) => type === 2 ? <Volume2 size={size} /> : type === 5 ? <Megaphone size={size} /> : type === 1 ? <AtSign size={size} /> : type === 12 ? <Lock size={size} /> : type === 10 || type === 11 ? <MessageSquare size={size} /> : type === 15 || type === 16 ? <MessagesSquare size={size} /> : type === 13 ? <RadioTower size={size} /> : <Hash size={size} />;
-const titleOf = (c: Channel) => (c.type === 1 ? nameOf(c.recipients![0]!) : c.name);
+export const ChannelIcon = ({ type, size = 20 }: { type: number; size?: number }) => type === 2 ? <Volume2 size={size} /> : type === 5 ? <Megaphone size={size} /> : type === 3 ? <UsersRound size={size} /> : type === 1 ? <AtSign size={size} /> : type === 12 ? <Lock size={size} /> : type === 10 || type === 11 ? <MessageSquare size={size} /> : type === 15 || type === 16 ? <MessagesSquare size={size} /> : type === 13 ? <RadioTower size={size} /> : <Hash size={size} />;
+const titleOf = (c: Channel) => (isPrivate(c) ? chatName(c) : c.name), isPrivate = (c: Channel) => c.type === 1 || c.type === 3;
 
 /** Reads "from:ann in:general has:link hello" as Discord's search box does. */
 export function searchQuery(text: string, g: Pick<Guild, "members" | "channels" | "threads">): string {
@@ -97,8 +97,8 @@ function Messages({ channel, guild }: { channel: Channel; guild?: Guild }) {
     <div className="messages" ref={box} onScroll={scroll}>
       {!hasMore && (
         <div className="start"><span><ChannelIcon type={channel.type} size={40} /></span>
-          <h2>{channel.type === 1 || isThread(channel) ? titleOf(channel) : `Welcome to #${channel.name}!`}</h2>
-          <p>{channel.type === 1 ? `This is the start of your direct messages with ${titleOf(channel)}.` : isThread(channel) ? "This is the start of the thread." : `This is the start of the #${channel.name} channel.`}</p></div>
+          <h2>{isPrivate(channel) || isThread(channel) ? titleOf(channel) : `Welcome to #${channel.name}!`}</h2>
+          <p>{channel.type === 3 ? `Welcome to the beginning of the ${titleOf(channel)} group.` : channel.type === 1 ? `This is the start of your direct messages with ${titleOf(channel)}.` : isThread(channel) ? "This is the start of the thread." : `This is the start of the #${channel.name} channel.`}</p></div>
       )}
       <ol>
         {messages.map((m, i) => {
@@ -152,6 +152,7 @@ function Row({ m: loaded, first, guild, channel, still = false }: { m: Message; 
     <article className="message system" onContextMenu={menu}>
       {m.type === 7 ? <UserPlus size={18} color="#23a55a" /> : m.type === 18 ? <MessagesSquare size={18} /> : m.type >= 8 && m.type <= 11 ? <Sparkle size={18} color="#f47fff" /> : [27, 28, 29, 31].includes(m.type) ? <Radio size={18} color="#23a55a" /> : m.type === 6 ? <Pin size={18} /> : <Bell size={18} />}
       <p>{m.type === 7 ? (() => { const [a, b] = JOINED[Number(BigInt(m.id) >> 22n) % JOINED.length]!.split("%s"); return <>{a}<button className="name" {...person}>{nameOf(m.author, guild)}</button>{b}{m.actor && <small> Added by {nameOf(m.actor, guild)}.</small>}</>; })()
+        : m.type === 1 ? <>{who} added <b>{m.mentions[0] && nameOf(m.mentions[0])}</b> to the group.</> : m.type === 2 ? <>{who}{m.mentions[0]?.id === m.author.id ? " left the group." : <> removed <b>{m.mentions[0] && nameOf(m.mentions[0])}</b> from the group.</>}</>
         : m.type === 6 ? <>{who} pinned a message to this channel.</> : m.type === 18 ? <>{who} started a thread: {guild?.threads.some((t) => t.id === m.message_reference?.channel_id) ? place(m.message_reference?.channel_id) : <b>{m.content}</b>}</>
         : m.type >= 8 && m.type <= 11 ? <>{who} just boosted the server{m.content && <> <b>{m.content}</b> times</>}!{m.type > 8 && <> {guild?.name} has achieved <b>Level {m.type - 8}!</b></>}</>
         : m.type === 36 ? <>{who} paused invites or direct messages until <b>{time(Date.parse(m.content), "f")}</b>.</> : m.type === 37 ? <>{who} ended the pause of invites and direct messages.</>
@@ -349,7 +350,7 @@ function Composer({ channel, guild }: { channel: Channel; guild?: Guild }) {
       <div className="write">
         <button className="icon" aria-label="More" title="More" onClick={(e) => { const r = e.currentTarget.getBoundingClientRect(), list: MenuItem[] = [{ label: "Upload a File", icon: <Upload size={18} />, onClick: () => file.current?.click() }, ...(channel.type === 0 || channel.type === 5 ? [{ label: "Create Thread", icon: <MessagesSquare size={18} />, onClick: () => newThread(channel) }] : []), { label: "Create Poll", icon: <PollIcon size={18} />, onClick: () => newPoll(channel) }, { label: "Use Apps", icon: <Grid size={18} />, onClick: () => { setText("/"); setTimeout(() => { area.current?.focus(); setCaret(1); }, 50); } }]; openMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left - 8, clientY: r.top - list.length * 36 - 26 }, list); }}><Plus size={22} /></button>
         <input ref={file} type="file" tabIndex={-1} multiple aria-label="Add a file" onChange={(e) => { add(e.target.files ?? []); e.target.value = ""; }} />
-        <Rich ref={area} label="Message" placeholder={`Message ${channel.type === 1 ? "@" : isThread(channel) ? "" : "#"}${titleOf(channel)}`} value={text} onKeyDown={keys} onChange={change} onCaret={setCaret} onFiles={add} />
+        <Rich ref={area} label="Message" placeholder={`Message ${channel.type === 1 ? "@" : isThread(channel) || channel.type === 3 ? "" : "#"}${titleOf(channel)}`} value={text} onKeyDown={keys} onChange={change} onCaret={setCaret} onFiles={add} />
         {(["stickers", "emoji"] as const).map((tab) => <button key={tab} className="icon" aria-label={tab === "emoji" ? "Emoji" : "Stickers"} title={tab === "emoji" ? "Emoji" : "Stickers"} onClick={(e) => { const r = e.currentTarget.parentElement!.getBoundingClientRect(); setPicker(picker?.tab === tab ? null : { x: r.right, y: r.top - 8, tab }); }}>{tab === "emoji" ? <Smile size={22} /> : <StickerIcon size={22} />}</button>)}
       </div>
       {picker && <EmojiPicker key={picker.tab} at={picker} first={picker.tab} close={() => setPicker(null)} pick={(x, own) => { setPicker(null); if (!own) used(x); insert(own ? `<${own.animated ? "a" : ""}:${x}>` : x, caret, caret); }}
