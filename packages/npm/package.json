@@ -1,6 +1,6 @@
 {
   "name": "sandcord",
-  "version": "0.0.3",
+  "version": "0.0.4",
   "description": "Test your Discord bot on your own computer: a local Discord sandbox with no alt account. For discord.js, discord.py, hikari and more.",
   "license": "MIT",
   "homepage": "https://sandcord.com",
