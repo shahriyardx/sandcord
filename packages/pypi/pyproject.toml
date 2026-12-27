@@ -1,6 +1,6 @@
 [project]
 name = "sandcord"
-version = "0.0.4"
+version = "0.0.5"
 description = "Test your Discord bot on your own computer: a local Discord sandbox with no alt account. For discord.py, hikari, py-cord, disnake, nextcord and discord.js."
 readme = "README.md"
 license = "MIT"
