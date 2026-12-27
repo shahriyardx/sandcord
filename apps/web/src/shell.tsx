@@ -6,7 +6,7 @@ import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
-import { Mark } from "./icons.tsx";
+import { Logo } from "./icons.tsx";
 import { type MenuItem, useStore } from "./store.ts";
 import { openMenu } from "./ui.tsx";
 
@@ -48,8 +48,8 @@ export function Frame({ admin, nav, here, title, about, trail, action, wide, chi
       {/* On a phone the parts of the sidebar are lines above the page. */}
       <aside className="flex min-h-0 flex-col border-r border-border max-md:contents">
         <header className="flex shrink-0 items-center px-5 pt-5 pb-4 max-md:border-b max-md:border-border max-md:px-3 max-md:py-0">
-          <a href={admin ? "/admin" : "/developers"} className="flex min-w-0 flex-1 items-center gap-3 text-white no-underline hover:no-underline"><Mark /><span className="grid gap-1 leading-none"><b className="text-sm font-semibold whitespace-nowrap">{admin ? "Admin Panel" : "Developer Portal"}</b>
-            <span role="status" className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground"><i className={cn("size-1.5 rounded-full", !connected ? "bg-destructive" : online ? "bg-[#45a366]" : "bg-muted-foreground")} />{connected ? `${online} ${online === 1 ? "bot" : "bots"} online` : "No connection"}</span></span></a>
+          <a href={admin ? "/admin" : "/developers"} className="flex min-w-0 flex-1 items-center gap-2.5 text-white no-underline hover:no-underline"><span className="shrink-0 text-[#f2b456]"><Logo size={34} /></span><span className="grid"><b className="text-[15px]/5 font-semibold whitespace-nowrap">{admin ? "Admin Panel" : "Developer Portal"}</b>
+            <span role="status" className="flex items-center gap-1.5 text-xs/4 font-normal text-muted-foreground"><i className={cn("size-1.5 rounded-full", !connected ? "bg-destructive" : online ? "bg-[#45a366]" : "bg-muted-foreground")} />{connected ? `${online} ${online === 1 ? "bot" : "bots"} online` : "No connection"}</span></span></a>
           <div className="md:hidden">{places(true)}</div>
         </header>
         <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto p-4 pt-0 max-md:flex max-md:items-center max-md:gap-1 max-md:overflow-x-auto max-md:border-b max-md:border-border max-md:p-2">{nav}</nav>

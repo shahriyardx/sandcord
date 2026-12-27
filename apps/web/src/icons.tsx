@@ -15,5 +15,3 @@ export const ArrowDown = make(P.ArrowDownIcon, "bold"), ArrowUp = make(P.ArrowUp
 const BUBBLE = "M32 8a24 24 0 1 1-10.5 45.6L10.5 56a2 2 0 0 1-2.4-2.5l2.9-10A24 24 0 0 1 32 8z", SAND = "M8.3 34C17 26 25 27 32 33s16 7 23.8-1A24 24 0 0 1 21.5 53.6L10.5 56a2 2 0 0 1-2.4-2.5l2.9-10A24 24 0 0 1 8.3 34z";
 /** Our logo in the color of the text: a chat bubble filled with sand. The same shape is in assets/logo.svg and index.html. */
 export const Logo = ({ size = 32 }: { size?: number }) => <svg width={size} height={size} viewBox="0 0 64 64" fill="currentColor" aria-hidden><path d={BUBBLE} opacity=".4" /><path d={SAND} /></svg>;
-/** Our logo on its own dark tile. */
-export const Mark = ({ size = 28 }: { size?: number }) => <span className="grid shrink-0 place-items-center bg-[#1c1b20] text-[#f2b456]" style={{ width: size, height: size, borderRadius: size / 4 }}><Logo size={size * 0.74} /></span>;
