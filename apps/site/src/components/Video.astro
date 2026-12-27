@@ -1,0 +1,17 @@
+---
+interface Props { id: string; title: string }
+const { id, title } = Astro.props;
+---
+<!-- YouTube loads only after the click, so the page stays fast and sends nothing to Google before it. Without JavaScript it is a link. -->
+<a class="video" href={`https://youtu.be/${id}`} data-id={id} data-title={title} aria-label={`Play the video: ${title}`}>
+  <img src="/tutorial.webp" width="1280" height="720" loading="lazy" alt="">
+  <svg viewBox="0 0 96 96" width="84" height="84" aria-hidden="true"><circle cx="48" cy="48" r="48" fill="#f2b456"/><path d="M39 31v34l28-17z" fill="#17161b"/></svg>
+</a>
+<script>
+  for (const a of document.querySelectorAll<HTMLAnchorElement>(".video")) a.onclick = (e) => {
+    if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+    e.preventDefault();
+    const f = Object.assign(document.createElement("iframe"), { src: `https://www.youtube-nocookie.com/embed/${a.dataset.id}?autoplay=1&rel=0`, title: a.dataset.title, allow: "autoplay; encrypted-media; picture-in-picture; fullscreen", allowFullscreen: true, className: "video", referrerPolicy: "strict-origin-when-cross-origin" });
+    a.replaceWith(f); f.focus();
+  };
+</script>

@@ -34,7 +34,7 @@ const guide = defineCollection({
           // The first text that is not a table, a list or code tells search engines what the page is about.
           const first = plain(body.replace(/```[\s\S]*?```/g, "").split(/\n\n+/).filter((p) => /^[A-Z`]/.test(p)).join(" ").replace(/:(?= |$)/g, "."));
           const id = slug(title), [seo, description] = SEARCH[id] ?? [undefined, first.length > 155 ? `${first.slice(0, 152).replace(/\s\S*$/, "")}…` : first];
-          store.set({ id, data: await parseData({ id, data: { title: title.replace(/"/g, ""), seo, description, order } }), body: text, rendered: await renderMarkdown(text) });
+          store.set({ id, data: await parseData({ id, data: { title: title.replace(/"/g, ""), seo, description, order } }), body: text, rendered: await renderMarkdown(text.replace(/^###(?= )/gm, "##")) });
         }
       };
       await load();

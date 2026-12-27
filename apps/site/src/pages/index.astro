@@ -2,8 +2,12 @@
 import Page from "../components/Page.astro";
 import Start from "../components/Start.astro";
 import Toy from "../components/Toy.astro";
+import Video from "../components/Video.astro";
 const description = "sandcord is a Discord sandbox on your own computer. Your real bot connects to it, and you play the members. Works with discord.py, discord.js, hikari and more.";
-const data = { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "sandcord", url: "https://sandcord.com/", description, applicationCategory: "DeveloperApplication", operatingSystem: "Linux", license: "https://opensource.org/license/mit", sameAs: ["https://github.com/shahriyardx/sandcord", "https://pypi.org/project/sandcord/", "https://www.npmjs.com/package/sandcord"], offers: { "@type": "Offer", price: "0", priceCurrency: "USD" } };
+const video = { id: "hlsuMIbgt3I", title: "Test Your Discord Bot Without an Alt Account (discord.py, discord.js, hikari)" };
+const film = { "@context": "https://schema.org", "@type": "VideoObject", name: video.title, description: "Write a small bot in discord.py, discord.js and hikari, and test it with sandcord: new members, slash commands as another member, invites and moderation.", thumbnailUrl: "https://sandcord.com/tutorial.webp", uploadDate: "2026-12-27T14:33:00+06:00", duration: "PT3M1S", embedUrl: `https://www.youtube.com/embed/${video.id}`, contentUrl: `https://youtu.be/${video.id}` };
+const app = { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "sandcord", url: "https://sandcord.com/", description, applicationCategory: "DeveloperApplication", operatingSystem: "Linux", license: "https://opensource.org/license/mit", sameAs: ["https://github.com/shahriyardx/sandcord", "https://pypi.org/project/sandcord/", "https://www.npmjs.com/package/sandcord"], offers: { "@type": "Offer", price: "0", priceCurrency: "USD" } };
+const data = [app, film];
 const areas = [
   ["Members", "Joins, leaves, roles, permissions, nicknames, boosts, bans and timeouts."], ["Messages", "Embeds, buttons, menus, forms, polls, reactions, threads, forums and webhooks."], ["Commands", "Slash commands with options and suggestions, and commands on a person or a message."],
   ["Moderation", "AutoMod, the audit log, slow mode, rate limits and server rules."], ["Voice", "Join, play and record real sound. Soundboard and stages too."], ["Shop", "Products, purchases and subscriptions, with no real money."],
@@ -35,6 +39,11 @@ const pages = [["log", "Live log", "Every event and every API call of your bot."
   <section class="wide">
     <div class="head"><h2>Try it here</h2><p>This is a small model with fixed answers. In sandcord, your own bot answers.</p></div>
     <Toy />
+  </section>
+
+  <section class="wide">
+    <div class="head"><h2>Watch the tutorial</h2><p>In three minutes: write a bot in discord.py, discord.js and hikari, and test it as different members.</p></div>
+    <Video {...video} />
   </section>
 
   <section class="cells">

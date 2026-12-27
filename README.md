@@ -13,7 +13,8 @@
   <a href="#quick-start">Quick start</a> ·
   <a href="#connect-your-bot">Connect your bot</a> ·
   <a href="#test-from-the-terminal">Terminal</a> ·
-  <a href="docs/guide.md">Guide</a>
+  <a href="https://sandcord.com/guide/">Guide</a> ·
+  <a href="https://sandcord.com">Website</a>
 </p>
 
 ---
@@ -24,6 +25,14 @@ its commands, get banned. No alt account, no test server, no internet.
 
 <p align="center">
   <img src="assets/window.png" alt="The sandcord window: a server with channels, people in voice, members by role, and a bot that answers a slash command" width="100%">
+</p>
+
+## Watch the tutorial
+
+In three minutes: write a bot in discord.py, discord.js and hikari, and test it as different members.
+
+<p align="center">
+  <a href="https://youtu.be/hlsuMIbgt3I"><img src="assets/tutorial.png" alt="Watch the tutorial on YouTube: test your Discord bot with no alt account" width="70%"></a>
 </p>
 
 ## Quick start

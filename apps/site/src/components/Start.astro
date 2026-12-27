@@ -1,6 +1,8 @@
 ---
+interface Props { level?: 2 | 3 }
 import { Code } from "astro:components";
 import { code } from "../code.mjs";
+const H = `h${Astro.props.level ?? 3}` as "h3";
 const look = { themes: code.themes, defaultColor: code.defaultColor } as any;
 const get = [["pip", "pip install sandcord\nsandcord start"], ["npm", "npm install -g sandcord\nsandcord start"]] as const;
 const libs = [
@@ -19,12 +21,12 @@ discord.gateway.DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL(
 ] as const;
 ---
 <ol class="steps">
-  <li><h3>Install Bun</h3><p>sandcord runs on <a href="https://bun.sh">Bun</a>. You install it one time.</p>
+  <li><H>Install Bun</H><p>sandcord runs on <a href="https://bun.sh">Bun</a>. You install it one time.</p>
     <div class="box one"><Code code="curl -fsSL https://bun.sh/install | bash" lang="bash" {...look} /></div></li>
-  <li><h3>Install and start sandcord</h3><p>Then open <code>localhost:4500</code>. Right-click anything to see what you can do.</p>
+  <li><H>Install and start sandcord</H><p>Then open <code>localhost:4500</code>. Right-click anything to see what you can do.</p>
     <fieldset class="tabs box" aria-label="Install and start sandcord"><div class="tabbar"><div class="pick">{get.map(([name], i) => <label><input type="radio" name="get2" checked={!i}>{name}</label>)}</div></div>
       {get.map(([, text]) => <div class="pane"><Code code={text} lang="bash" {...look} /></div>)}</fieldset></li>
-  <li><h3>Connect your bot</h3><p>Your token stays the same. Remove the lines to go back to real Discord. The guide has <a href="/guide/more-libraries/">more libraries</a>.</p>
+  <li><H>Connect your bot</H><p>Your token stays the same. Remove the lines to go back to real Discord. The guide has <a href="/guide/more-libraries/">more libraries</a>.</p>
     <fieldset class="tabs box" aria-label="Connect your bot"><div class="tabbar"><div class="pick">{libs.map(([name], i) => <label><input type="radio" name="lib" checked={!i}>{name}</label>)}</div></div>
       {libs.map(([, lang, text]) => <div class="pane"><Code code={text} lang={lang} {...look} /></div>)}</fieldset></li>
 </ol>
