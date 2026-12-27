@@ -1,10 +1,10 @@
-import { Bot, CircleAlert, Clock, Ellipsis, FileText, Gavel, MessageSquare, Plus, Repeat, Server as ServerIcon, UserMinus, UserPlus, UsersRound, Volume2, Zap } from "lucide-react";
+import { Bot, CircleAlert, Clock, CloudOff,  Ellipsis, FileText, Gavel, MessageSquare, Plus, Repeat, Server as ServerIcon, Timer, Unplug, UserMinus, UserPlus, UsersRound, Volume2, Zap } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { control } from "./api.ts";
+import { control, read } from "./api.ts";
 import { Choice, Combo, options } from "./controls.tsx";
 import { fill, join, newGuild } from "./discord.tsx";
 import { clock, type Entry, isBad, LiveLog, Name, Result, useLog } from "./log.tsx";
@@ -109,6 +109,7 @@ function Simulate({ server }: { server: Server }) {
         <Section title="Voice and time">
           <Tile icon={<Volume2 />} color="#45a366" title="Voice channel" about={rooms.length ? `${who} goes into the channel, or leaves it.` : "This server has no voice channel."} event="VOICE_STATE_UPDATE">{rooms.length > 0 && <><Choice className="h-8! min-w-32 flex-1" label="Voice channel" value={room!.id} onChange={setRid} list={rooms.map((c) => ({ value: c.id, label: c.name }))} /><Button size="sm" className="h-8" onClick={run("voice", { channel_id: room!.id })}>Join</Button><Button size="sm" className="h-8" variant="secondary" onClick={run("voice", { channel_id: null })}>Leave</Button></>}</Tile>
           <Tile icon={<Clock />} color="#f0b232" title="Let the clock jump" about="Polls, invites, plans, threads and events that end in this time end now."><Choice className="h-8! w-32" label="How far" value={jump} onChange={setJump} list={options([["60", "1 hour"], ["1440", "1 day"], ["10080", "1 week"], ["43200", "30 days"]])} /><Button size="sm" className="h-8" onClick={() => control("tick", { minutes: Number(jump) }).then(() => toast("The clock jumped."), () => {})}>Jump</Button></Tile></Section>
+        <Failures server={server} g={g} />
         <h2 className="mb-3 text-base font-semibold text-white">Connection</h2>
         <Box>{!server.bots.length && <Nothing title="No bot yet">Connect your bot first.</Nothing>}{server.bots.map((b) => <Setting key={b.id} title={<Who user={server.users.find((u) => u.id === b.id)!} status={b.online ? "online" : "offline"} note={b.online ? "Online" : "Offline"} />}><Button size="sm" variant="secondary" disabled={!b.online} onClick={() => control("disconnect", { app_id: b.id })}>Drop, can resume</Button><Button size="sm" variant="secondary" disabled={!b.online} onClick={() => control("disconnect", { app_id: b.id, resumable: false })}>Drop, new session</Button></Setting>)}</Box>
       </div>
@@ -116,6 +117,37 @@ function Simulate({ server }: { server: Server }) {
         <ul className="max-h-[calc(100vh-240px)] overflow-y-auto">{log.slice(0, 40).map((e) => <li key={e.n} className="flex items-center gap-2.5 border-b border-border px-4 py-2 last:border-0"><span className="min-w-0 flex-1 truncate [&_span]:text-xs"><Name e={e} /></span><Result e={e} /></li>)}{!log.length && <Nothing title="Nothing yet">Run an action.</Nothing>}</ul></Card>
     </div>
   );
+}
+/** The requests that bots make most. */
+const REQUESTS: [string, string][] = [["", "Every request"], ["POST /channels/*/messages", "Send a message"], ["PATCH /channels/*/messages/*", "Edit a message"], ["DELETE /channels/*/messages/*", "Delete a message"], ["POST /interactions/*/*/callback", "Answer a command or a button"],
+  ["PUT /guilds/*/members/*/roles/*", "Give a role"], ["PATCH /guilds/*/members/*", "Change a member"], ["PUT /guilds/*/bans/*", "Ban a member"], ["other", "Another one…"]];
+const ERRORS: [string, string][] = [["500", "500 Server error"], ["503", "503 Not available"], ["429", "429 Too fast"], ["403", "403 No permission"], ["404", "404 Not found"], ["400", "400 Wrong data"], ["401", "401 Wrong token"]];
+type Failing = { faults: { id: string; text: string }[]; outages: { guild_id: string; until: number | null }[] };
+/** Errors, slow answers and outages that the bots get on purpose. */
+function Failures({ server, g }: { server: Server; g: Server["guilds"][number] }) {
+  const [now, setNow] = useState<Failing>({ faults: [], outages: [] }), [bot, setBot] = useState(""), [what, setWhat] = useState(""), [other, setOther] = useState(""), [times, setTimes] = useState("1"), [status, setStatus] = useState("500"), [delay, setDelay] = useState("5"), [down, setDown] = useState("10");
+  const load = () => read("faults").then(setNow, () => {});
+  // A failure also ends by itself, and the terminal can change it, so the list looks again each second.
+  useEffect(() => { void load(); const t = setInterval(load, 1000); return () => clearInterval(t); }, []);
+  const go = (path: string, body: object, done: string) => () => control(path, body).then(() => { toast(done); void load(); }, () => {});
+  const [, method, path] = /^(?:([a-z]+)\s+)?(\/\S*)?$/i.exec((what === "other" ? other : what).trim()) ?? [], name = (id: string) => server.guilds.find((x) => x.id === id)?.name;
+  const fail = (more: object, done: string) => go("fault", { ...more, method, path, app_id: bot || undefined, times: times === "all" ? null : Number(times) }, done), isDown = now.outages.some((o) => o.guild_id === g.id), missing = what === "other" && !path;
+  const pick = (label: string, node: ReactNode) => <div className="grid min-w-0 content-start gap-1.5"><b className="text-[13px] font-semibold">{label}</b>{node}</div>;
+  return <>
+    <h2 className="mb-3 text-base font-semibold text-white">Make Discord fail</h2>
+    <Box><div className="grid gap-4 md:grid-cols-3">
+      {pick("Which request", <><Choice label="Which request" value={what} onChange={setWhat} list={options(REQUESTS)} />{what === "other" && <Input aria-label="Method and path" placeholder="PATCH /guilds/*" value={other} onChange={(e) => setOther(e.target.value)} />}</>)}
+      {pick("How often", <Choice label="How often" value={times} onChange={setTimes} list={options([["1", "The next one"], ["3", "The next 3"], ["10", "The next 10"], ["all", "Until I stop it"]])} />)}
+      {pick("Which bot", <Choice label="Which bot" value={bot} onChange={setBot} list={options([["", "Every bot"], ...server.bots.map((b): [string, string] => [b.id, server.users.find((u) => u.id === b.id)?.username ?? b.id])])} />)}</div></Box>
+    <div className="mb-6 grid gap-3 md:grid-cols-2">
+      <Tile icon={<CircleAlert />} color="#f0545a" title="Give an error" about="Discord does nothing and answers with this error."><Choice className="h-8! min-w-32 flex-1" label="Error" value={status} onChange={setStatus} list={options(ERRORS)} /><Button size="sm" className="h-8" disabled={missing} onClick={fail({ status: Number(status), ...(status === "429" ? { retry_after: 5 } : {}) }, `The bot will get ${status}.`)}>Run</Button></Tile>
+      <Tile icon={<Timer />} color="#f0b232" title="Answer slowly" about="The request works, but the answer comes late. A command must get its answer in 3 seconds."><Choice className="h-8! min-w-32 flex-1" label="How slow" value={delay} onChange={setDelay} list={options([["1", "1 second"], ["5", "5 seconds"], ["15", "15 seconds"], ["60", "60 seconds"]])} /><Button size="sm" className="h-8" disabled={missing} onClick={fail({ delay: Number(delay) }, "The answer will be slow.")}>Run</Button></Tile>
+      <Tile icon={<Unplug />} color="#94949c" title="Lose the answer" about="Discord does it, but the bot hears nothing. Does your bot send it two times?"><Button size="sm" disabled={missing} onClick={fail({ lost: true }, "The answer will be lost.")}>Run</Button></Tile>
+      <Tile icon={<CloudOff />} color="#f0545a" title="Server not available" about={`${g.name} is down for all bots, as in a Discord outage.`} event="GUILD_DELETE">{isDown ? <Button size="sm" className="h-8" onClick={go("outage", { guild_id: g.id, on: false }, `${g.name} is back.`)}>Bring it back</Button> : <><Choice className="h-8! min-w-32 flex-1" label="How long" value={down} onChange={setDown} list={options([["10", "10 seconds"], ["60", "1 minute"], ["", "Until I stop it"]])} /><Button size="sm" className="h-8" onClick={go("outage", { guild_id: g.id, seconds: down ? Number(down) : undefined }, `${g.name} is down.`)}>Run</Button></>}</Tile></div>
+    {now.faults.length + now.outages.length > 0 && <Box title="Fails now">
+      {now.faults.map((f) => <Setting key={f.id} title={<span className="text-sm">{f.text[0]!.toUpperCase() + f.text.slice(1)}</span>}><Button size="sm" variant="secondary" onClick={go("fault/clear", { id: f.id }, "Stopped.")}>Stop</Button></Setting>)}
+      {now.outages.map((o) => <Setting key={o.guild_id} title={<span className="text-sm">{name(o.guild_id)} is down{o.until ? ` for ${Math.max(0, Math.ceil((o.until - Date.now()) / 1000))} seconds` : ""}</span>}><Button size="sm" variant="secondary" onClick={go("outage", { guild_id: o.guild_id, on: false }, "It is back.")}>Stop</Button></Setting>)}</Box>}
+  </>;
 }
 const Section = ({ title, children }: { title: string; children: ReactNode }) => <section className="mb-6"><h2 className="mb-3 text-base font-semibold text-white">{title}</h2><div className="grid gap-3 md:grid-cols-2">{children}</div></section>;
 /** One thing that can happen. */

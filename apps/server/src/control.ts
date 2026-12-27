@@ -4,6 +4,7 @@ import { answerOnboarding, askToJoin } from "./features/community.ts";
 import { setInterest } from "./features/scheduled.ts";
 import { findInvite, guildFromTemplate, setVanity, useInvite } from "./features/invites.ts";
 import { vote } from "./features/polls.ts";
+import { type Faults, outageSeconds } from "./faults.ts";
 import type { Gateway } from "./gateway.ts";
 import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
@@ -20,7 +21,7 @@ import { guildSound, soundsOf, voiceEffect } from "./features/sounds.ts";
 import { stage } from "./features/stage.ts";
 
 /** The API of our own web pages, at /sandcord. It can act as any test user. */
-export function createControl(world: World, gateway: Gateway, log: Log, limits: Limits, interactions: Interactions): Hono {
+export function createControl(world: World, gateway: Gateway, log: Log, limits: Limits, interactions: Interactions, faults: Faults): Hono {
   const app = new Hono().basePath("/sandcord");
   app.onError((e) => {
     if (e instanceof ApiError) return json(errorBody(e), e.status);
@@ -181,6 +182,11 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   post("/subscription", (b) => subscription(changeSubscription(world, id(b, "subscription_id"), b.action)));
   post("/rate-limits", (b) => { limits.on = b.on === true; });
   post("/disconnect", (b) => ({ dropped: gateway.disconnect(id(b, "app_id"), b.resumable !== false) }));
-  post("/reset", () => world.reset());
+  /** What goes wrong now, on purpose. */
+  app.get("/faults", () => json({ faults: faults.list().map((f) => faults.show(f)), outages: gateway.outages() }));
+  post("/fault", (b) => faults.show(faults.add(b)));
+  post("/fault/clear", (b) => { faults.clear(b.id == null ? undefined : String(b.id)); if (b.id == null) gateway.endOutages(); });
+  post("/outage", (b) => gateway.outage(world.guild(SYSTEM, id(b, "guild_id")).id, b.on !== false, outageSeconds(b.seconds)));
+  post("/reset", () => { faults.clear(); gateway.endOutages(); world.reset(); });
   return app;
 }

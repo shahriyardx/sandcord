@@ -203,6 +203,8 @@ export class Interactions {
     if (t === 6 || t === 7) return !!i.source_id;
     return t === 4 || t === 5 || t === 10 || t === 12 || t === 9 && i.type !== 5;
   }
+  /** The app of an address that has an interaction or its token in it. */
+  appOf(path: string): ID | null { return this.#byToken.get(path.split("/")[3] ?? "")?.app_id ?? null; }
   callback(id: ID, token: string, body: Any, uploads: Upload[] = []): Any {
     const i = this.#byToken.get(token), w = this.world, t = Number(body.type), data: Any = body.data ?? {};
     if (!i || i.id !== id || i.state === "failed") throw new ApiError(404, 10062, "Unknown interaction");

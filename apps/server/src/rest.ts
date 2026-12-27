@@ -16,6 +16,7 @@ import { shop } from "./features/shop.ts";
 import { threads } from "./features/threads.ts";
 import { webhooks } from "./features/webhooks.ts";
 import { botIdFromToken, newId, parseJson, readTime } from "./ids.ts";
+import { errorOf, type Faults, noAnswer, pageOf } from "./faults.ts";
 import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
@@ -125,7 +126,7 @@ export function installWays(v: unknown) {
   if (wrong !== undefined || !Object.keys(ways).length) throw invalidForm("integration_types_config", "BASE_TYPE_CHOICES", "Keys must be one of (0, 1).");
   return Object.fromEntries(Object.entries(ways).map(([k, x]) => { const p = object(x).oauth2_install_params; return [k, p ? { oauth2_install_params: { scopes: list(object(p).scopes).map(String), permissions: String(object(p).permissions ?? "0") } } : {}]; }));
 }
-export function createRest(world: World, log: Log, limits: Limits, interactions: Interactions): Hono<Env> {
+export function createRest(world: World, log: Log, limits: Limits, interactions: Interactions, faults: Faults): Hono<Env> {
   const api = new Hono<Env>();
   const plain = (path: string) => path.replace(/^\/api(\/v\d+)?/, "");
 
@@ -175,7 +176,15 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
       c.set("body", body);
       c.set("uploads", uploads);
     } catch (e) { if (e instanceof ApiError) failed = e; else throw e; }
-    if (failed) c.res = json(errorBody(failed), failed.status);
+    // Failures on purpose are only for bots, never for our own pages.
+    const appId = c.get("app")?.id ?? c.get("login")?.app_id ?? (NO_TOKEN.test(path) ? interactions.appOf(path) : null);
+    const fault = as || failed ? undefined : faults.take(c.req.method, path, appId);
+    if (fault?.delay) await Bun.sleep(fault.delay * 1000);
+    if (fault?.status === 429) failed = limited(fault.retry_after, fault.global);
+    else if (fault?.status) failed = errorOf(fault);
+    // ponytail: Discord does not say how its API answers for a server that is down, so this is a plain 500.
+    else if (!as && !failed && faults.isDown(path)) failed = new ApiError(500, 0, "500: Internal Server Error");
+    if (failed) c.res = (fault && pageOf(fault)) ?? json(errorBody(failed), failed.status);
     else {
       // Handlers run at once and do not wait for anything, so this value cannot reach another request.
       world.reason = reasonOf(c);
@@ -184,6 +193,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
       await done;
     }
     if (as) return;
+    c.header("via", "1.1 google"); // discord.py takes a 429 without this for a ban, and gives up.
 
     // Discord puts no limit on these, and hikari writes an error when it sees the headers here.
     if (!NO_LIMIT.test(path)) {
@@ -194,10 +204,11 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
       c.header("x-ratelimit-reset-after", wait.toFixed(3));
       c.header("x-ratelimit-bucket", new Bun.CryptoHasher("md5").update(bucket).digest("hex"));
     }
-    if (c.res.status === 429) { c.header("retry-after", String(Math.ceil(limit?.wait ?? 1))); const all = !!(failed?.extra as { global?: boolean } | undefined)?.global; c.header("x-ratelimit-scope", all ? "global" : "user"); if (all) c.header("x-ratelimit-global", "true"); }
+    if (c.res.status === 429) { const { retry_after = 1, global: all } = (failed?.extra ?? {}) as { retry_after?: number; global?: boolean }; c.header("retry-after", String(Math.ceil(retry_after))); c.header("x-ratelimit-scope", all ? "global" : "user"); if (all) c.header("x-ratelimit-global", "true"); }
     // The gateway address can hold the password, so it stays out of the log.
     const response = !path.startsWith("/gateway") && c.res.headers.get("content-type") === "application/json" ? await c.res.clone().json() : undefined;
-    log.add({ kind: "rest", app_id: c.get("app")?.id ?? c.get("login")?.app_id ?? null, method: c.req.method, path: hidePath(path), status: c.res.status, request: hide(c.get("body")), response: hide(response) });
+    log.add({ kind: "rest", app_id: c.get("app")?.id ?? c.get("login")?.app_id ?? null, method: c.req.method, path: hidePath(path), status: fault?.lost ? 0 : c.res.status, request: hide(c.get("body")), response: hide(response), ...(fault ? { made_up: true as const } : {}) });
+    if (fault?.lost) c.res = noAnswer();
   });
 
   /** Who does this request. Null is the admin. */

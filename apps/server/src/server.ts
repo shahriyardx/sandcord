@@ -8,6 +8,7 @@ import { Log } from "./log.ts";
 import { defaultAvatar } from "./files.ts";
 import { faces, icons } from "./looks.ts";
 import { pages, pageVersion } from "./pages.ts";
+import { Faults } from "./faults.ts";
 import { createRest, json, Limits, NO_TOKEN } from "./rest.ts";
 import { openDb } from "./store.ts";
 import type { App } from "./types.ts";
@@ -36,8 +37,8 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
   const db = openDb(dbPath);
   const world = new World(db), log = new Log(), limits = new Limits();
   const gateway = new Gateway(world, log, limits);
-  const interactions = new Interactions(world, gateway, log);
-  const rest = createRest(world, log, limits, interactions), control = createControl(world, gateway, log, limits, interactions);
+  const interactions = new Interactions(world, gateway, log), faults = new Faults(world, gateway);
+  const rest = createRest(world, log, limits, interactions, faults), control = createControl(world, gateway, log, limits, interactions, faults);
   const secret = crypto.randomUUID();
   world.sign = (path) => `?hm=${createHash("sha256").update(secret + path).digest("hex")}`;
 
@@ -132,6 +133,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
       if (path.startsWith("/api/")) {
         const from = req.headers.get("origin"), cors: Record<string, string> = from && from !== url.origin ? { "access-control-allow-origin": from, vary: "origin" } : {};
         if (cors.vary && req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE" } });
+        srv.timeout(req, 120); // An answer can be slow on purpose, and Bun gives up after 10 seconds.
         const r = await rest.fetch(new Request(new URL(path + url.search, url.origin), req), { gatewayUrl });
         for (const k in cors) r.headers.set(k, cors[k]!);
         return r;

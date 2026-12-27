@@ -12,10 +12,11 @@ import { copy } from "./members.tsx";
 import { Nothing } from "./shell.tsx";
 import { useStore } from "./store.ts";
 
-export type Entry = { n: number; at: string; kind: string; app_id: string | null; t?: string; d?: unknown; skipped?: string; waiting?: boolean; text?: string; method?: string; path?: string; status?: number; request?: unknown; response?: unknown };
+export type Entry = { n: number; at: string; kind: string; app_id: string | null; t?: string; d?: unknown; skipped?: string; waiting?: boolean; text?: string; method?: string; path?: string; status?: number; made_up?: boolean; request?: unknown; response?: unknown };
 let count = 0;
 export const titleOf = (e: Entry) => (e.kind === "rest" ? e.path! : e.kind === "event" ? e.t! : e.text!);
-export const isBad = (e: Entry) => (e.status ?? 0) >= 400;
+/** Status 0 is a lost answer. */
+export const isBad = (e: Entry) => e.kind === "rest" && (!e.status || e.status >= 400);
 
 /** The last 500 things that bots did and received, newest first. */
 export function useLog(stopped = false): [Entry[], (list: Entry[]) => void] {
@@ -29,7 +30,7 @@ export function useLog(stopped = false): [Entry[], (list: Entry[]) => void] {
 }
 const METHODS: Record<string, string> = { GET: "text-[#7bb0f5]", POST: "text-[#7ddb9d]", PATCH: "text-[#f3c971]", PUT: "text-[#f3c971]", DELETE: "text-[#ff9da1]" };
 export function Result({ e }: { e: Entry }) {
-  const [text, color] = e.kind === "rest" ? [String(e.status), isBad(e) ? "bg-destructive/20 text-[#ff9da1]" : "bg-[#45a366]/20 text-[#7ddb9d]"] : e.kind === "gateway" ? ["Connection", "bg-secondary text-muted-foreground"] : e.skipped ? ["Not sent", "bg-[#f0b232]/15 text-[#f3c971]"] : e.waiting ? ["Waits", "bg-[#f0b232]/15 text-[#f3c971]"] : ["Sent", "bg-[#45a366]/20 text-[#7ddb9d]"];
+  const [text, color] = e.kind === "rest" ? [e.status ? String(e.status) : "No answer", isBad(e) ? "bg-destructive/20 text-[#ff9da1]" : "bg-[#45a366]/20 text-[#7ddb9d]"] : e.kind === "gateway" ? ["Connection", "bg-secondary text-muted-foreground"] : e.skipped ? ["Not sent", "bg-[#f0b232]/15 text-[#f3c971]"] : e.waiting ? ["Waits", "bg-[#f0b232]/15 text-[#f3c971]"] : ["Sent", "bg-[#45a366]/20 text-[#7ddb9d]"];
   return <Badge className={cn("rounded-md", color)}>{text}</Badge>;
 }
 export const Name = ({ e }: { e: Entry }) => <span className="font-mono text-[13px]">{e.kind === "rest" && <b className={cn("mr-2 inline-block font-semibold", METHODS[e.method!])}>{e.method}</b>}{titleOf(e)}</span>;
@@ -56,7 +57,7 @@ export function LiveLog({ kinds, bot }: { kinds: string[]; bot?: string }) {
         <TableHeader><TableRow className="hover:bg-transparent"><TableHead className="h-9 w-24 px-4 text-xs text-muted-foreground">Time</TableHead><TableHead className="h-9 px-4 text-xs text-muted-foreground">Event or call</TableHead><TableHead className="h-9 w-28 px-4 text-xs text-muted-foreground">Result</TableHead>{!bot && <TableHead className="h-9 w-40 px-4 text-xs text-muted-foreground max-md:hidden">Bot</TableHead>}</TableRow></TableHeader>
         <TableBody>{shown.slice(0, 200).map((e) => (
           <TableRow key={e.n} tabIndex={0} className="cursor-pointer border-border" onClick={() => setOpen(e)} onKeyDown={(x) => { if (x.key === "Enter") setOpen(e); }}>
-            <TableCell className="px-4 py-2 text-xs text-muted-foreground tabular-nums">{clock(e.at)}</TableCell><TableCell className="truncate px-4 py-2"><Name e={e} />{e.skipped && <small className="ml-3 text-xs text-muted-foreground">{e.skipped}</small>}</TableCell><TableCell className="px-4 py-2"><Result e={e} /></TableCell>{!bot && <TableCell className="truncate px-4 py-2 text-muted-foreground max-md:hidden">{name(e.app_id)}</TableCell>}</TableRow>))}</TableBody>
+            <TableCell className="px-4 py-2 text-xs text-muted-foreground tabular-nums">{clock(e.at)}</TableCell><TableCell className="truncate px-4 py-2"><Name e={e} />{(e.skipped || e.made_up) && <small className="ml-3 text-xs text-muted-foreground">{e.skipped ?? "on purpose"}</small>}</TableCell><TableCell className="px-4 py-2"><Result e={e} /></TableCell>{!bot && <TableCell className="truncate px-4 py-2 text-muted-foreground max-md:hidden">{name(e.app_id)}</TableCell>}</TableRow>))}</TableBody>
       </Table>
       {!shown.length && <Nothing title="Nothing here yet">Start your bot, or do something in Discord.</Nothing>}
       <Sheet open={!!open} onOpenChange={(on) => { if (!on) setOpen(null); }}>

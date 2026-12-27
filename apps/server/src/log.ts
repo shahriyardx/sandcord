@@ -3,7 +3,7 @@ import type { ID } from "./types.ts";
 export type LogEntry =
   | { kind: "event"; at: string; app_id: ID; t: string; d: unknown; skipped?: string; /** The bot is away and gets this when it comes back. */ waiting?: boolean }
   | { kind: "gateway"; at: string; app_id: ID | null; text: string }
-  | { kind: "rest"; at: string; app_id: ID | null; method: string; path: string; status: number; request?: unknown; response?: unknown };
+  | { kind: "rest"; at: string; app_id: ID | null; method: string; path: string; /** 0 is no answer. */ status: number; /** A failure on purpose, see faults.ts. */ made_up?: true; request?: unknown; response?: unknown };
 type NewEntry = LogEntry extends infer E ? (E extends LogEntry ? Omit<E, "at"> : never) : never;
 
 /** The last 500 things that bots did or received. Never put a token in here. */

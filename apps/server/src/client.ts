@@ -10,6 +10,7 @@ export const FLAGS = {
   as: { type: "string" }, channel: { type: "string", short: "c" }, server: { type: "string", short: "s" }, url: { type: "string" }, json: { type: "boolean" },
   wait: { type: "boolean", short: "w" }, timeout: { type: "string" }, expect: { type: "string" }, message: { type: "string", short: "m" }, reply: { type: "string" }, file: { type: "string", multiple: true },
   target: { type: "string" }, reason: { type: "string" }, limit: { type: "string" }, bot: { type: "string" }, errors: { type: "boolean" }, follow: { type: "boolean", short: "f" }, remove: { type: "boolean" },
+  times: { type: "string" }, for: { type: "string" }, "retry-after": { type: "string" }, code: { type: "string" },
 } as const;
 
 export const HELP = `Look:
@@ -32,6 +33,12 @@ Change the server:
   bot <name>                         Make a bot and print its token
   api <METHOD> <path> [json]         Everything else. With --as it uses Discord's API as that person
 
+Make Discord fail:
+  fail <what> [METHOD] [/path]       The next request of a bot gets an error like 500, 403 or 429. Or: slow <seconds>, lost
+                                     In a path, * is any part: /channels/*/messages. See how a bot asks: sandcord log
+  fail                               What fails now. fail stop [number] ends it
+  outage [seconds]                   The server is not available. outage stop ends it
+
 Flags:
       --as <name>        Who does it. Default: the first person for messages, the admin for the server
   -c, --channel <name>   Where. Default: the first text channel
@@ -40,6 +47,10 @@ Flags:
   -w, --wait             Wait for what the bot does, and show it. run, click and submit always wait
       --expect <text>    Fail if the bot does not write this text
       --timeout <sec>    How long to wait. Default 5
+      --times <n|all>    With fail: how many requests. Default 1
+      --for <sec>        With fail: how long. Then it is for all requests in this time
+      --retry-after <s>  With fail 429: how long the bot must wait. --code: the error code of Discord
+      --bot <name>       With fail and log: only this bot
       --json             Output for programs
       --url <address>    Default: SANDCORD_URL, or http://127.0.0.1:4500
 
@@ -172,10 +183,10 @@ export async function command(name: string, words: string[], flags: Any, print: 
   }
   if (name === "log") {
     let last = 0;
-    const text = (e: Any) => `${new Date(e.at).toTimeString().slice(0, 8)} ${state.users.find((u: Any) => u.id === e.app_id)?.username ?? "?"} ${e.kind === "rest" ? `-> ${e.method} ${named(e.path)} ${e.status}${e.status >= 400 ? ` ${e.response?.message ?? ""}` : ""}` : e.kind === "event" ? `<- ${e.t}${e.skipped ? ` (not sent: ${e.skipped})` : ""}` : e.text}`;
+    const text = (e: Any) => `${new Date(e.at).toTimeString().slice(0, 8)} ${state.users.find((u: Any) => u.id === e.app_id)?.username ?? "?"} ${e.kind === "rest" ? `-> ${e.method} ${named(e.path)} ${e.status || "no answer"}${e.status >= 400 ? ` ${e.response?.message ?? ""}` : ""}${e.made_up ? " (on purpose)" : ""}` : e.kind === "event" ? `<- ${e.t}${e.skipped ? ` (not sent: ${e.skipped})` : ""}` : e.text}`;
     for (;;) {
       await load();
-      const who = flags.bot && person(flags.bot).id, all: Any[] = await call("GET", "/log"), fresh = all.filter((e) => Date.parse(e.at) > last && (!who || e.app_id === who) && (!flags.errors || (e.kind === "rest" ? e.status >= 400 : e.kind === "event" ? e.skipped : !/connected|resumed/.test(e.text))));
+      const who = flags.bot && person(flags.bot).id, all: Any[] = await call("GET", "/log"), fresh = all.filter((e) => Date.parse(e.at) > last && (!who || e.app_id === who) && (!flags.errors || (e.kind === "rest" ? !e.status || e.status >= 400 : e.kind === "event" ? e.skipped : !/connected|resumed/.test(e.text))));
       const list = last ? fresh : fresh.slice(-(Number(flags.limit) || 50));
       last = Math.max(last, 1, ...all.map((e) => Date.parse(e.at)));
       if (list.length || !flags.follow) print(flags.json ? (flags.follow ? list.map((e) => JSON.stringify(e)).join("\n") : JSON.stringify(list, null, 2)) : list.map(text).join("\n") || "Nothing happened yet.");
@@ -268,6 +279,31 @@ export async function command(name: string, words: string[], flags: Any, print: 
       else if (name === "nick") await call("PATCH", member, { nick: words.slice(1).join(" ") || null });
       else { const r = role(words.slice(1).join(" ")); await call(flags.remove ? "DELETE" : "PUT", `${member}/roles/${r.id}`); text = `${u.username} ${flags.remove ? "lost" : "got"} the role ${r.name}`; }
       return report(since, { user: { id: u.id, name: u.username } }, text, { must: false });
+    }
+    case "fail": {
+      const { faults, outages } = await call("GET", "/faults"), line = (f: Any) => `${f.id}: ${f.text}`, [what, ...more] = words;
+      if (!what) { show({ faults, outages }, faults.length || outages.length ? [...faults.map(line), ...outages.map((o: Any) => `${state.guilds.find((g: Any) => g.id === o.guild_id)?.name} is down${o.until ? ` for ${Math.ceil((o.until - Date.now()) / 1000)} seconds` : ""}`)] : ["Nothing fails on purpose now."]); return 0; }
+      if (what === "stop") {
+        if (more[0] && !faults.some((f: Any) => f.id === more[0])) throw new Stop(`There is no failure ${more[0]}. See: sandcord fail`);
+        await call("POST", "/fault/clear", { id: more[0] }); show({ ok: true }, [more[0] ? `${more[0]} stopped.` : "Nothing fails now."]); return 0;
+      }
+      const num = (v: string | undefined, name: string) => { const n = v?.trim() ? Number(v) : NaN; if (Number.isNaN(n)) throw new Stop(`${name} must be a number.`); return n; };
+      const kind = what === "slow" ? { delay: num(more.shift(), "The seconds after slow") } : what === "lost" ? { lost: true } : { status: num(what, "The error (or slow, or lost)") };
+      const path = more.find((w) => w.startsWith("/")), method = more.find((w) => /^[a-z]+$/i.test(w)), odd = more.find((w) => w !== path && w !== method);
+      if (odd) throw new Stop(`"${odd}" is not a method like POST and not a path like /channels/*/messages.`);
+      const made = await call("POST", "/fault", {
+        ...kind, method, path, ...(flags.bot ? { app_id: person(flags.bot).id } : {}), ...(flags.for ? { seconds: num(flags.for, "--for") } : {}), ...(flags.code ? { code: num(flags.code, "--code") } : {}),
+        ...(flags["retry-after"] ? { retry_after: num(flags["retry-after"], "--retry-after") } : {}), times: flags.times === "all" || !flags.times && flags.for ? null : flags.times ? num(flags.times, "--times") : 1,
+      });
+      show(made, [line(made)]);
+      return 0;
+    }
+    case "outage": {
+      const g = server(), stop = words[0] === "stop", seconds = words[0] && !stop ? Number(words[0]) : undefined;
+      if (Number.isNaN(seconds)) throw new Stop("Use it so: sandcord outage 30, or sandcord outage stop");
+      await call("POST", "/outage", { guild_id: g.id, on: !stop, seconds });
+      show({ ok: true }, [stop ? `${g.name} is back.` : `${g.name} is down ${seconds ? `for ${seconds} seconds` : "until sandcord outage stop"}.`]);
+      return 0;
     }
     case "fill": need(1, "fill 20"); await call("POST", "/populate", { guild_id: server().id, count: Number(words[0]) }); show({ ok: true }, [`${words[0]} people joined ${server().name}. Bots connect again to read the new list.`]); return 0;
     case "bot": {

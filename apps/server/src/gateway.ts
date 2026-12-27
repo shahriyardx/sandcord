@@ -128,7 +128,7 @@ export class Gateway {
    *  Sends an event to the one connected shard that has the server. Gives false if the bot is offline. */
   deliver(appId: ID, guildId: ID | null, t: string, d: any, session?: string): boolean {
     const s = [...this.#sessions.values()].find((x) => (!session || x.id === session) && x.app.id === appId && x.conn && this.#onShard(x, guildId));
-    if (!s) return false;
+    if (!s || guildId && this.down.has(guildId)) return false;
     if (typeof d === "function") d = d(new URL(s.conn!.ws.data.url).host);
     this.log.add({ kind: "event", app_id: appId, t, d: t === "VOICE_SERVER_UPDATE" ? { ...d, token: "(hidden)" } : d });
     s.dispatch(t, d);
@@ -151,7 +151,24 @@ export class Gateway {
     await Promise.all([...this.#sessions.values()].map((s) => { s.conn?.send({ op: 7, d: null, s: null, t: null }); s.conn?.close(4000, "sandcord stops"); return s.conn?.sent(); }));
   }
 
-  stop(): void { for (const s of this.#sessions.values()) if (s.expires) clearTimeout(s.expires); this.#sessions.clear(); }
+  /** Servers that are down on purpose, with the time when they come back. */
+  down = new Map<ID, { until: number | null; timer?: ReturnType<typeof setTimeout> }>();
+  outages() { return [...this.down].filter(([id]) => this.world.guilds.has(id)).map(([guild_id, x]) => ({ guild_id, until: x.until })); }
+  endOutages(): void { for (const id of [...this.down.keys()]) this.outage(id, false); }
+  /** Bots hear that the server is not available, and then nothing from it until it is back. */
+  outage(guildId: ID, on: boolean, seconds: number | null = null): void {
+    const old = this.down.get(guildId);
+    clearTimeout(old?.timer);
+    if (!on && !old) return;
+    const tell = (t: string, d: object) => { for (const s of this.#sessions.values()) if (this.world.member(guildId, s.app.id)) { const e: WorldEvent = { t, guild_id: guildId, only_app: s.app.id, d }; this.#route(s, e); this.#reveal(s, e); } };
+    if (!on) { this.down.delete(guildId); return tell("GUILD_CREATE", { id: guildId, first: true }); }
+    const timer = seconds === null ? undefined : setTimeout(() => this.outage(guildId, false), seconds * 1000);
+    timer?.unref();
+    this.down.set(guildId, { until: seconds === null ? null : Date.now() + seconds * 1000, timer });
+    if (!old) tell("GUILD_DELETE", { id: guildId, unavailable: true });
+  }
+
+  stop(): void { for (const x of this.down.values()) clearTimeout(x.timer); for (const s of this.#sessions.values()) if (s.expires) clearTimeout(s.expires); this.#sessions.clear(); }
 
   /** Ends a session for good. The bot also leaves voice. */
   #end(s: Session): void {
@@ -177,6 +194,7 @@ export class Gateway {
     if (!this.#onShard(s, e.guild_id)) return;
     const skip = (why: string) => this.log.add({ kind: "event", app_id: app.id, t: e.t, d: e.d, skipped: why });
 
+    if (e.guild_id && this.down.has(e.guild_id) && e.t !== "GUILD_DELETE") return skip("the server is down");
     const aboutSelf = e.d.user?.id === app.id;
     if (aboutSelf && (e.t === "GUILD_MEMBER_ADD" || e.t === "GUILD_MEMBER_REMOVE")) return; // GUILD_CREATE and GUILD_DELETE cover it.
     const need = intentFor(e.t, e.guild_id === null);
