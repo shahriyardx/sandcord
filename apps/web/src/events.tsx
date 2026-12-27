@@ -18,15 +18,20 @@ import { Avatar, closeModal, CloseButton, confirm, Dialog, openMenu, openModal }
 
 const local = (ms: number) => { const d = new Date(ms); return new Date(ms - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16); };
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"], NTH = ["first", "second", "third", "fourth", "fifth"], WORKDAYS = [0, 1, 2, 3, 4];
-/** The choices for "how often". They follow the first day of the event. */
+/** The choices for "how often". They follow the first day of the event. The text has the days of the person, and the rule has those of UTC, as Discord wants. */
 export function repeats(start: string): { label: string; rule: object | null }[] {
-  const d = new Date(start), day = (d.getDay() + 6) % 7, n = Math.ceil(d.getDate() / 7), rule = (frequency: number, more: object, interval = 1) => ({ start: d.toISOString(), frequency, interval, ...more });
+  const d = new Date(start), here = (d.getDay() + 6) % 7, day = (d.getUTCDay() + 6) % 7, nth = (date: number) => Math.ceil(date / 7), rule = (frequency: number, more: object, interval = 1) => ({ start: d.toISOString(), frequency, interval, ...more });
   return [
-    { label: "Does not repeat", rule: null }, { label: `Weekly on ${DAYS[day]}`, rule: rule(2, { by_weekday: [day] }) }, { label: `Every other ${DAYS[day]}`, rule: rule(2, { by_weekday: [day] }, 2) },
-    { label: `Monthly on the ${NTH[n - 1]} ${DAYS[day]}`, rule: rule(1, { by_n_weekday: [{ n, day }] }) },
-    { label: `Annually on ${d.toLocaleDateString("en-US", { month: "long", day: "numeric" })}`, rule: rule(0, { by_month: [d.getMonth() + 1], by_month_day: [d.getDate()] }) },
-    ...(day < 5 ? [{ label: "Every weekday (Monday to Friday)", rule: rule(3, { by_weekday: WORKDAYS }) }] : []),
+    { label: "Does not repeat", rule: null }, { label: `Weekly on ${DAYS[here]}`, rule: rule(2, { by_weekday: [day] }) }, { label: `Every other ${DAYS[here]}`, rule: rule(2, { by_weekday: [day] }, 2) },
+    { label: `Monthly on the ${NTH[nth(d.getDate()) - 1]} ${DAYS[here]}`, rule: rule(1, { by_n_weekday: [{ n: nth(d.getUTCDate()), day }] }) },
+    { label: `Annually on ${d.toLocaleDateString("en-US", { month: "long", day: "numeric" })}`, rule: rule(0, { by_month: [d.getUTCMonth() + 1], by_month_day: [d.getUTCDate()] }) },
+    ...(here < 5 ? [{ label: "Every weekday (Monday to Friday)", rule: rule(3, { by_weekday: WORKDAYS.map((x) => (x + day - here + 7) % 7) }) }] : []),
   ];
+}
+/** The place of a rule in this list, or -1 for a rule that a bot made in another way. */
+export function repeatOf(start: string, rule: any): number {
+  const key = (r: any) => r && JSON.stringify([r.frequency, r.interval, r.by_weekday, r.by_n_weekday, r.by_month, r.by_month_day].map((x) => x ?? null));
+  return rule ? repeats(start).findIndex((x) => key(x.rule) === key(rule)) : 0;
 }
 const clockText = (d: Date) => d.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" });
 /** "Today at 7:00 PM", or the date when it is far. */
@@ -95,7 +100,7 @@ function EventForm({ g, e }: { g: Guild; e?: any }) {
   const s = useStore(), hour = Math.ceil(Date.now() / 3600_000) * 3600_000, begin = e ? Date.parse(e.scheduled_start_time) : hour + 3600_000;
   const [step, setStep] = useState(0), [busy, setBusy] = useState(false), [v, setV] = useState<Plan>({
     place: e ? (["", "stage", "voice", "else"] as const)[e.entity_type as 1 | 2 | 3] : "", channel: e?.channel_id ?? "", location: e?.entity_metadata?.location ?? "", name: e?.name ?? "", start: local(begin),
-    end: local(e?.scheduled_end_time ? Date.parse(e.scheduled_end_time) : begin + 7200_000), repeat: e?.recurrence_rule ? -1 : 0, description: e?.description ?? "", image: "",
+    end: local(e?.scheduled_end_time ? Date.parse(e.scheduled_end_time) : begin + 7200_000), repeat: repeatOf(local(begin), e?.recurrence_rule), description: e?.description ?? "", image: "",
   });
   const put = (more: Partial<Plan>) => setV((old) => ({ ...old, ...more })), rooms = (type: number) => g.channels.filter((c) => c.type === type), kind = v.place === "stage" ? 13 : 2;
   const ready = step === 0 ? (v.place === "else" ? !!v.location.trim() : !!v.place && !!v.channel) : step === 1 ? !!v.name.trim() : true;
@@ -104,10 +109,10 @@ function EventForm({ g, e }: { g: Guild; e?: any }) {
     if (step === 1 && v.place === "else" && v.end <= v.start) return toast("The end must be after the start.", true);
     if (step < 2) return setStep(step + 1);
     setBusy(true);
-    const { scheduled_start_time, ...body } = eventBody(v);
+    const { scheduled_start_time, recurrence_rule, ...body } = eventBody(v), sameDays = !!e && v.start === local(begin) && v.repeat === repeatOf(local(begin), e.recurrence_rule);
     // An event that runs now has its start in the past. The API takes a start only when it is new.
     let saved: any;
-    try { saved = await as(e ? "PATCH" : "POST", `/guilds/${g.id}/scheduled-events${e ? `/${e.id}` : ""}`, { ...body, ...(e && v.start === local(begin) ? {} : { scheduled_start_time }) }); } catch { return setBusy(false); }
+    try { saved = await as(e ? "PATCH" : "POST", `/guilds/${g.id}/scheduled-events${e ? `/${e.id}` : ""}`, { ...body, ...(sameDays ? {} : { recurrence_rule }), ...(e && v.start === local(begin) ? {} : { scheduled_start_time }) }); } catch { return setBusy(false); }
     closeModal();
     if (e) return;
     // As on Discord: who makes an event is interested in it, and gets a link to share.
@@ -129,7 +134,7 @@ function EventForm({ g, e }: { g: Guild; e?: any }) {
           <Row label="Event Topic" must><Input autoFocus aria-label="Event Topic" maxLength={100} placeholder="What's your event?" value={v.name} onChange={(x) => put({ name: x.target.value })} /></Row>
           <When name="Start" value={v.start} onChange={(start) => put({ start, repeat: Math.min(v.repeat, repeats(start).length - 1), end: local(Date.parse(start) + Date.parse(v.end) - Date.parse(v.start)) })} />
           {v.place === "else" && <When name="End" value={v.end} onChange={(end) => put({ end })} />}
-          <Row label="Event Frequency" must><Choice label="Event Frequency" className="w-full" value={String(v.repeat)} onChange={(x) => put({ repeat: Number(x) })} list={[...(e?.recurrence_rule ? [{ value: "-1", label: "Repeat as before" }] : []), ...often.map((x, i) => ({ value: String(i), label: x.label }))]} /></Row>
+          <Row label="Event Frequency" must><Choice label="Event Frequency" className="w-full" value={String(v.repeat)} onChange={(x) => put({ repeat: Number(x) })} list={[...(v.repeat < 0 ? [{ value: "-1", label: "Repeat as before" }] : []), ...often.map((x, i) => ({ value: String(i), label: x.label }))]} /></Row>
           <Row label="Description"><Textarea aria-label="Description" maxLength={1000} rows={4} placeholder="Tell people a little more about your event. Markdown, new lines, and links are supported." value={v.description} onChange={(x) => put({ description: x.target.value })} /></Row>
           <Cover value={v.image} onChange={(image) => put({ image })} /></>}
         {step === 2 && <><Look day={eventDay(new Date(v.start).toISOString())} live={e?.status === 2} name={v.name} about={v.description} image={v.image || (e?.image ? `/cdn/guild-events/${e.id}/${e.image}.png` : "")} repeat={v.repeat < 0 ? "Repeats as before" : v.repeat ? often[v.repeat]!.label : ""} out={v.place === "else"} place={v.place === "else" ? v.location : g.channels.find((c) => c.id === v.channel)?.name} creator={s.view!.me} count={e?.user_count ?? 0} />
@@ -161,7 +166,7 @@ function EventCard({ e, g }: { e: any; g: Guild }) {
     { label: "Copy Event ID", icon: <IdCard size={18} />, onClick: () => copy(e.id) },
   ];
   return (
-    <Look day={eventDay(e.scheduled_start_time)} live={e.status === 2} name={e.name} about={e.description} image={e.image ? `/cdn/guild-events/${e.id}/${e.image}.png` : ""} repeat={e.recurrence_rule ? "Repeats" : ""} out={!e.channel_id} place={e.channel_id ? g.channels.find((c) => c.id === e.channel_id)?.name : e.entity_metadata?.location} creator={s.server?.users.find((u) => u.id === e.creator_id)} count={users?.length ?? e.user_count ?? 0}>
+    <Look day={eventDay(e.scheduled_start_time)} live={e.status === 2} name={e.name} about={e.description} image={e.image ? `/cdn/guild-events/${e.id}/${e.image}.png` : ""} repeat={e.recurrence_rule ? repeats(e.scheduled_start_time)[repeatOf(e.scheduled_start_time, e.recurrence_rule)]?.label ?? "Repeats" : ""} out={!e.channel_id} place={e.channel_id ? g.channels.find((c) => c.id === e.channel_id)?.name : e.entity_metadata?.location} creator={s.server?.users.find((u) => u.id === e.creator_id)} count={users?.length ?? e.user_count ?? 0}>
       <Button size="icon-sm" variant="secondary" aria-label={`More for ${e.name}`} onClick={(x) => openMenu(x, menu)}><MoreHorizontal size={18} /></Button><Button size="sm" variant="secondary" onClick={() => void share(g, e).catch(() => {})}><Upload size={18} /> Share</Button>
       <Button size="sm" variant={on ? "success" : "secondary"} aria-pressed={on} onClick={() => void control("event/interest", { user_id: s.me, event_id: e.id, on: !on }).catch(() => {})}>{on ? <Check size={18} /> : <Bell size={18} />} Interested</Button></Look>
   );

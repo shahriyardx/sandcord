@@ -2,7 +2,7 @@
 import { newId, readTime } from "../ids.ts";
 import { P } from "../permissions.ts";
 import { type C, idOf, json, type Kit, limitOf, none, object, type Router, yes } from "../rest.ts";
-import { ApiError, type ID, type ScheduledEvent, type Stage } from "../types.ts";
+import { ApiError, type ID, type Repeat, type ScheduledEvent, type Stage } from "../types.ts";
 import * as wire from "../wire.ts";
 import { type Actor, diff, int, invalidForm, missingPermissions, str, unknown, type World } from "../world.ts";
 import { endStage } from "./stage.ts";
@@ -25,13 +25,53 @@ export const scheduledEvent = (w: World, e: ScheduledEvent, count = false) => ({
 export const eventsOf = (w: World, guild: ID) => [...w.events.values()].filter((e) => e.guild_id === guild && e.status < 3);
 const emit = (w: World, t: string, e: ScheduledEvent) => w.emit({ t: `GUILD_SCHEDULED_EVENT_${t}`, guild_id: e.guild_id, ...(e.channel_id ? { channel_id: e.channel_id } : {}), d: scheduledEvent(w, e, t === "UPDATE") });
 
-function rule(b: any): unknown {
+/** The groups of days that Discord takes for an event that comes each day. */
+const DAY_SETS = ["0,1,2,3,4", "1,2,3,4,5", "0,1,2,3,6", "4,5", "5,6", "0,6"];
+function rule(b: any): Repeat | null {
   if (b == null) return null;
-  if (![0, 1, 2, 3].includes(b.frequency)) throw invalidForm("recurrence_rule.frequency", "BASE_TYPE_CHOICES", "Value must be one of (0, 1, 2, 3).");
-  return {
-    start: time(b.start, "recurrence_rule.start"), end: b.end ? time(b.end, "recurrence_rule.end") : null, frequency: b.frequency, interval: b.interval ?? 1, by_weekday: b.by_weekday ?? null, by_n_weekday: b.by_n_weekday ?? null,
-    by_month: b.by_month ?? null, by_month_day: b.by_month_day ?? null, by_year_day: b.by_year_day ?? null, count: b.count ?? null,
+  const wrong = (field: string, text: string) => invalidForm(`recurrence_rule.${field}`, "GUILD_SCHEDULED_EVENT_INVALID_RECURRENCE_RULE", text), f = b.frequency;
+  if (![0, 1, 2, 3].includes(f)) throw invalidForm("recurrence_rule.frequency", "BASE_TYPE_CHOICES", "Value must be one of (0, 1, 2, 3).");
+  for (const k of ["count", "end", "by_year_day"]) if (b[k] != null) throw wrong(k, "This field cannot be set.");
+  const interval = b.interval ?? 1, one = (k: string, low: number, high: number): number[] | null => {
+    if (b[k] == null) return null;
+    if (!Array.isArray(b[k]) || !b[k].length || !b[k].every((n: unknown) => Number.isInteger(n) && (n as number) >= low && (n as number) <= high)) throw wrong(k, `Must be a list of numbers from ${low} to ${high}.`);
+    return b[k];
   };
+  if (interval !== 1 && !(f === 2 && interval === 2)) throw wrong("interval", "Must be 1, or 2 for a weekly event.");
+  const days = one("by_weekday", 0, 6), month = one("by_month", 1, 12), date = one("by_month_day", 1, 31), nth = b.by_n_weekday ?? null;
+  if (days && (f < 2 || f === 2 && days.length !== 1 || f === 3 && !DAY_SETS.includes([...days].sort().join()))) throw wrong("by_weekday", "This set of days cannot be used here.");
+  if (nth && (f !== 1 || !Array.isArray(nth) || nth.length !== 1 || !Number.isInteger(nth[0]?.n) || nth[0].n < 1 || nth[0].n > 5 || !Number.isInteger(nth[0].day) || nth[0].day < 0 || nth[0].day > 6)) throw wrong("by_n_weekday", "Needs one day, and works for a monthly event only.");
+  if ((month || date) && (f !== 0 || month?.length !== 1 || date?.length !== 1)) throw wrong("by_month", "Needs one month and one day, and works for a yearly event only.");
+  return { start: time(b.start, "recurrence_rule.start"), end: null, frequency: f, interval, by_weekday: days, by_n_weekday: nth && [{ n: nth[0].n, day: nth[0].day }], by_month: month, by_month_day: date, by_year_day: null, count: null };
+}
+const DAY = 86400_000, iso = (t: number) => new Date(t).toISOString(), dayOf = (n: number) => (n + 3) % 7, weekOf = (n: number) => Math.floor((n + 3) / 7); // Day 0 is Thursday, 1 January 1970.
+/** The first time after `after` that the rule allows. */
+function following(r: Repeat, after: number): number | null {
+  const start = Date.parse(r.start), first = Math.floor(start / DAY), began = new Date(start);
+  const fits = (n: number): boolean => {
+    const d = new Date(n * DAY), date = d.getUTCDate();
+    if (r.frequency === 3) return !r.by_weekday || r.by_weekday.includes(dayOf(n));
+    if (r.frequency === 2) return dayOf(n) === (r.by_weekday?.[0] ?? dayOf(first)) && (weekOf(n) - weekOf(first)) % r.interval === 0;
+    if (r.frequency === 1) return r.by_n_weekday?.[0] ? dayOf(n) === r.by_n_weekday[0].day && Math.ceil(date / 7) === r.by_n_weekday[0].n : date === began.getUTCDate();
+    return d.getUTCMonth() + 1 === (r.by_month?.[0] ?? began.getUTCMonth() + 1) && date === (r.by_month_day?.[0] ?? began.getUTCDate());
+  };
+  // Nine years, because 29 February can be eight years away.
+  for (let n = Math.max(first, Math.floor(after / DAY)), left = 9 * 366; left > 0; n++, left--) { const t = n * DAY + start % DAY; if (t > after && t >= start && fits(n)) return t; }
+  return null;
+}
+/** The id of one round is its time. */
+const roundId = (t: number): ID => String(BigInt(t - EPOCH) << 22n);
+/** Puts the event on a round, with the changes that a person made for that day. */
+function place(e: ScheduledEvent, round: { start: string; end: string | null }): ScheduledEvent {
+  const x = e.exceptions.find((y) => y.id === roundId(Date.parse(round.start)));
+  return { ...e, round, start: x?.start ?? round.start, end: x?.end ?? round.end };
+}
+/** An event that ended. One that repeats waits for its next round, with the same id. Discord does not say in its documentation what a bot sees here: we send one update with the new time. */
+function finished(e: ScheduledEvent, now = Date.now()): ScheduledEvent {
+  const r = e.recurrence_rule, { start, end } = e.round ?? e, length = end ? Date.parse(end) - Date.parse(start) : null;
+  let t: number | null = r && Math.max(Date.parse(start), now);
+  do t = r && t !== null ? following(r, t) : null; while (t !== null && e.exceptions.find((x) => x.id === roundId(t!))?.is_canceled);
+  return t === null ? { ...e, status: 3 } : place({ ...e, status: 1 }, { start: iso(t), end: length === null ? null : iso(t + length) });
 }
 /** Fills an event from a request, and checks that the result makes sense. */
 function fill(w: World, actor: Actor, old: ScheduledEvent, b: Fields): ScheduledEvent {
@@ -47,7 +87,11 @@ function fill(w: World, actor: Actor, old: ScheduledEvent, b: Fields): Scheduled
   if (b.scheduled_end_time !== undefined) e.end = b.scheduled_end_time === null ? null : time(b.scheduled_end_time, "scheduled_end_time");
   if (b.channel_id !== undefined) e.channel_id = b.channel_id === null ? null : String(b.channel_id);
   if (b.entity_metadata !== undefined) e.location = b.entity_metadata?.location ? str(b.entity_metadata.location, "entity_metadata.location", 1, 100) : null;
-  if (b.recurrence_rule !== undefined) e.recurrence_rule = rule(b.recurrence_rule);
+  if (b.scheduled_start_time !== undefined || b.scheduled_end_time !== undefined) delete e.round;
+  if (b.recurrence_rule !== undefined) {
+    e.recurrence_rule = rule(b.recurrence_rule);
+    if (JSON.stringify(e.recurrence_rule) !== JSON.stringify(old.recurrence_rule)) e.exceptions = []; // They name days of the old rule.
+  }
   if (b.image !== undefined) e.image = w.files.putImage("guild-events", e.id, b.image);
   if (b.status != null && b.status !== e.status) {
     if (!(e.status === 1 && (b.status === 2 || b.status === 4) || e.status === 2 && b.status === 3)) throw invalidForm("status", "GUILD_SCHEDULED_EVENT_INVALID_STATUS_TRANSITION", "Invalid Guild Scheduled Event Status Transition");
@@ -67,26 +111,35 @@ function fill(w: World, actor: Actor, old: ScheduledEvent, b: Fields): Scheduled
   return e;
 }
 
-/** All events start by the clock. Discord's documentation says this only for places outside, but its app says it for voice events too. Voice events end when a person ends them. */
+const save = (w: World, e: ScheduledEvent) => { w.events.set(e.id, e); emit(w, "UPDATE", e); return e; };
+/** An event in a channel ends when nobody was there for this long. */
+const QUIET = 5 * 60_000;
+/** All events start by the clock. Discord's documentation says this only for places outside, but its app says it for voice events too. */
 export function runEvents(w: World, now: number): void {
-  for (const e of [...w.events.values()]) if (e.status < 3) {
-    const status = e.entity_type === 3 && e.end && Date.parse(e.end) <= now ? 3 : Date.parse(e.start) <= now ? 2 : e.status;
-    if (status !== e.status) { const done = { ...e, status }; w.events.set(e.id, done); emit(w, "UPDATE", done); }
+  for (let e of [...w.events.values()]) if (e.status < 3) {
+    if (e.status === 1 && Date.parse(e.start) <= now) e = save(w, { ...e, status: 2 });
+    if (e.status !== 2) continue;
+    if (e.entity_type === 3) { if (e.end && Date.parse(e.end) <= now) save(w, finished(e, now)); continue; }
+    if ([...w.stages.values()].some((s) => s.guild_scheduled_event_id === e.id)) continue; // The stage ends it.
+    const since = w.quietEvents.get(e.id);
+    if ([...w.voice.values()].some((v) => v.channel_id === e.channel_id)) w.quietEvents.delete(e.id);
+    else if (since === undefined) w.quietEvents.set(e.id, Math.min(now, Date.now()));
+    else if (now - since >= QUIET) { w.quietEvents.delete(e.id); save(w, finished(e, now)); }
   }
 }
 /** A stage starts for this event. */
 export function startEvent(w: World, s: Stage): void {
   const e = w.events.get(s.guild_scheduled_event_id!);
   if (!e || e.channel_id !== s.channel_id || e.status > 2) throw unknown("Guild Scheduled Event", 10070);
-  if (e.status === 1) { const next = { ...e, status: 2 }; w.events.set(e.id, next); emit(w, "UPDATE", next); }
+  if (e.status === 1) save(w, { ...e, status: 2 });
 }
 export function endEvent(w: World, id: ID): void {
   const e = w.events.get(id);
-  if (e?.status === 2) { const next = { ...e, status: 3 }; w.events.set(id, next); emit(w, "UPDATE", next); }
+  if (e?.status === 2) save(w, finished(e));
 }
 /** The channel of these events goes away: a plan is canceled, and an open event ends. */
 export function endEventsOf(w: World, channel: ID): void {
-  for (const e of [...w.events.values()]) if (e.channel_id === channel && e.status < 3) { const next = { ...e, status: e.status === 1 ? 4 : 3 }; w.events.set(e.id, next); emit(w, "UPDATE", next); }
+  for (const e of [...w.events.values()]) if (e.channel_id === channel && e.status < 3) save(w, { ...e, status: e.status === 1 ? 4 : 3 });
 }
 /** A person presses "Interested". */
 export function setInterest(w: World, user: ID, id: ID, on: boolean, exceptionId?: ID): void {
@@ -130,12 +183,11 @@ export function scheduled(r: Router, { world: w, me, guildOf }: Kit): void {
   r.patch(one, (c) => {
     const old = mine(c), b = object(c.get("body"));
     if (old.status > 2) throw new ApiError(400, 180000, "Cannot update a finished event");
-    const e = fill(w, me(c), old, b);
-    w.events.set(e.id, e);
-    emit(w, "UPDATE", e);
+    const filled = fill(w, me(c), old, b), e = save(w, filled.status === 3 ? finished(filled) : filled);
+    w.quietEvents.delete(e.id);
     w.writeAudit(e.guild_id, me(c), 101, e.id, { changes: diff(flat(old), flat(e), AUDITED) });
     const open = [...w.stages.values()].find((s) => s.guild_scheduled_event_id === e.id);
-    if (open && e.status > 2) endStage(w, open, me(c));
+    if (open && filled.status > 2) endStage(w, open, me(c));
     return json(scheduledEvent(w, e));
   });
   r.delete(one, (c) => {
@@ -148,9 +200,9 @@ export function scheduled(r: Router, { world: w, me, guildOf }: Kit): void {
 
   // ---- Changes to one day of an event that repeats ----
   const saveException = (c: C, e: ScheduledEvent, x: ScheduledEvent["exceptions"][number] | null, id: ID, action: number) => {
-    const next = { ...e, exceptions: [...e.exceptions.filter((y) => y.id !== id), ...(x ? [x] : [])] };
-    w.events.set(e.id, next);
-    emit(w, "UPDATE", next);
+    const next = { ...e, exceptions: [...e.exceptions.filter((y) => y.id !== id), ...(x ? [x] : [])] }, round = e.round ?? { start: e.start, end: e.end };
+    // The change can be for the round that comes next.
+    save(w, e.status !== 1 || id !== roundId(Date.parse(round.start)) ? next : x?.is_canceled ? finished(next, 0) : place(next, round));
     w.writeAudit(e.guild_id, me(c), action, e.id, { options: { event_exception_id: id } });
     return x ? json(exception(e, x)) : none();
   };
@@ -162,7 +214,7 @@ export function scheduled(r: Router, { world: w, me, guildOf }: Kit): void {
     const e = mine(c), b = object(c.get("body"));
     if (!e.recurrence_rule) throw new ApiError(400, 180003, "This event does not repeat");
     // The id of an exception is the time of the day that it changes.
-    const id = String(BigInt(Date.parse(time(b.original_scheduled_start_time, "original_scheduled_start_time")) - EPOCH) << 22n);
+    const id = roundId(Date.parse(time(b.original_scheduled_start_time, "original_scheduled_start_time")));
     if (e.exceptions.some((x) => x.id === id)) throw invalidForm("original_scheduled_start_time", "ALREADY_EXISTS", "This day has an exception already.");
     return saveException(c, e, { id, ...times(b, { start: null, end: null, is_canceled: false }) }, id, 200);
   });

@@ -113,9 +113,14 @@ export interface Invite {
   target_ids?: ID[]; targets_at?: string;
 }
 /** Status: 1 planned, 2 now, 3 done, 4 canceled. Entity type: 1 stage, 2 voice, 3 another place. */
+/** How often an event comes again. Frequency: 0 each year, 1 each month, 2 each week, 3 each day. Days: 0 is Monday. All days are those of UTC. */
+export interface Repeat {
+  start: string; end: string | null; frequency: 0 | 1 | 2 | 3; interval: number; by_weekday: number[] | null; by_n_weekday: { n: number; day: number }[] | null;
+  by_month: number[] | null; by_month_day: number[] | null; by_year_day: number[] | null; count: number | null;
+}
 export interface ScheduledEvent {
   id: ID; guild_id: ID; name: string; description: string | null; channel_id: ID | null; creator_id: ID; image: string | null; start: string; end: string | null; status: number; entity_type: number; location: string | null;
-  recurrence_rule: unknown; exceptions: { id: ID; start: string | null; end: string | null; is_canceled: boolean }[]; users: ID[]; exception_users: Record<ID, ID[]>;
+  recurrence_rule: Repeat | null; /** When this round would be without its exception. */ round?: { start: string; end: string | null }; exceptions: { id: ID; start: string | null; end: string | null; is_canceled: boolean }[]; users: ID[]; exception_users: Record<ID, ID[]>;
 }
 /** Trigger: 1 words, 3 spam, 4 word lists, 5 mentions, 6 names. Action: 1 block, 2 alert, 3 timeout, 4 quarantine. */
 export interface AutomodRule {

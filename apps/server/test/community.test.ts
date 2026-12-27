@@ -454,13 +454,71 @@ test("a slow automod pattern cannot stop the server", async () => {
   await as("system", "PATCH", `/guilds/${g}/auto-moderation/rules/${rule.id}`, { trigger_metadata: { regex_patterns: ["b[a4]d"] } });
   expect((await as(bob, "POST", `/channels/${ch}/messages`, { content: "so B4D" })).status).toBe(400);
 });
-test("a voice event starts by itself when it is time, and a person ends it", async () => {
-  const voice = s.world.channelsOf(g).find((x) => x.type === 2)!.id, path = `/guilds/${g}/scheduled-events`, start = Date.now() + 3600_000;
-  const e = await ok("POST", path, { name: "Movie", privacy_level: 2, entity_type: 2, channel_id: voice, scheduled_start_time: new Date(start).toISOString() }), status = () => s.world.events.get(e.id)!.status;
+const HOUR = 3600_000, DAY = 24 * HOUR;
+/** The start of the next hour, some days from now. */
+const soon = (days = 1) => (Math.floor(Date.now() / HOUR) + 1) * HOUR + days * DAY;
+const plan = (start: number, more: object = {}) => ({ name: "Movie", privacy_level: 2, entity_type: 3, entity_metadata: { location: "Park" }, scheduled_start_time: new Date(start).toISOString(), scheduled_end_time: new Date(start + 2 * HOUR).toISOString(), ...more });
+const weekday = (t: number) => (new Date(t).getUTCDay() + 6) % 7, EVENTS = () => `/guilds/${g}/scheduled-events`;
+const weekly = (start: number, interval = 1) => ({ recurrence_rule: { start: new Date(start).toISOString(), frequency: 2, interval, by_weekday: [weekday(start)] } });
+
+test("a voice event starts by itself, and ends some minutes after the last person left", async () => {
+  const voice = s.world.channelsOf(g).find((x) => x.type === 2)!.id, start = soon();
+  const e = await ok("POST", EVENTS(), plan(start, { entity_type: 2, channel_id: voice, entity_metadata: null, scheduled_end_time: null })), status = () => s.world.events.get(e.id)!.status;
   s.world.tick(start - 1000);
   expect(status()).toBe(1);
+  s.world.setVoice(bob, g, { channel_id: voice });
   s.world.tick(start + 1000);
   expect(status()).toBe(2);
-  s.world.tick(start + 86400_000);
+  s.world.tick(start + 3 * HOUR);
+  expect(status()).toBe(2); // Somebody is there.
+  s.world.setVoice(bob, g, { channel_id: null });
+  s.world.tick(start + 3 * HOUR + 1000);
   expect(status()).toBe(2);
+  s.world.tick(start + 3 * HOUR + 400_000);
+  expect(status()).toBe(3);
+});
+test("a weekly event comes again next week, with the same id, and the bot sees each step", async () => {
+  const c = await bot(), start = soon(), e = await ok("POST", EVENTS(), plan(start, weekly(start)));
+  await control("/event/interest", { user_id: bob, event_id: e.id });
+  s.world.tick(start + 1000); s.world.tick(start + 2 * HOUR);
+  await c.wait(() => c.got.filter((p) => p.t === "GUILD_SCHEDULED_EVENT_UPDATE").length >= 2);
+  expect(c.got.filter((p) => p.t === "GUILD_SCHEDULED_EVENT_UPDATE").map((p) => [p.d.id, p.d.status, Date.parse(p.d.scheduled_start_time)])).toEqual([[e.id, 2, start], [e.id, 1, start + 7 * DAY]]);
+  const now = (await ok("GET", `${EVENTS()}?with_user_count=true`))[0];
+  expect([Date.parse(now.scheduled_end_time), now.user_count]).toEqual([start + 7 * DAY + 2 * HOUR, 1]);
+  // A long time later it is the next one from then, not one of the past.
+  s.world.tick(start + 30 * DAY);
+  expect(Date.parse(s.world.events.get(e.id)!.start)).toBe(start + 35 * DAY);
+});
+test("each kind of repeat finds its next day", async () => {
+  const next = async (first: string, rule: object) => {
+    const start = Date.parse(first), e = await ok("POST", EVENTS(), plan(start, { recurrence_rule: { start: first, interval: 1, ...rule } }));
+    await ok("PATCH", `${EVENTS()}/${e.id}`, { status: 2 });
+    const got = (await ok("PATCH", `${EVENTS()}/${e.id}`, { status: 3 })).scheduled_start_time;
+    await ok("DELETE", `${EVENTS()}/${e.id}`);
+    return new Date(got).toISOString().slice(0, 16);
+  };
+  expect(await next("2099-01-02T18:00:00.000Z", { frequency: 3, by_weekday: [0, 1, 2, 3, 4] })).toBe("2099-01-05T18:00"); // Friday, then Monday.
+  expect(await next("2099-01-02T18:00:00.000Z", { frequency: 2, interval: 2, by_weekday: [4] })).toBe("2099-01-16T18:00");
+  expect(await next("2099-01-08T18:00:00.000Z", { frequency: 1, by_n_weekday: [{ n: 2, day: 3 }] })).toBe("2099-02-12T18:00"); // The second Thursday.
+  expect(await next("2099-01-29T18:00:00.000Z", { frequency: 1, by_n_weekday: [{ n: 5, day: 3 }] })).toBe("2099-04-30T18:00"); // A month with no fifth Thursday is left out.
+  expect(await next("2099-07-24T18:00:00.000Z", { frequency: 0, by_month: [7], by_month_day: [24] })).toBe("2100-07-24T18:00");
+});
+test("one day of an event can be left out or moved, and the days after it stay the same", async () => {
+  const start = soon(), e = await ok("POST", EVENTS(), plan(start, weekly(start))), at = (n: number) => new Date(start + n * 7 * DAY).toISOString(), now = () => Date.parse(s.world.events.get(e.id)!.start);
+  await ok("POST", `${EVENTS()}/${e.id}/exceptions`, { original_scheduled_start_time: at(1), is_canceled: true });
+  await ok("POST", `${EVENTS()}/${e.id}/exceptions`, { original_scheduled_start_time: at(2), scheduled_start_time: new Date(start + 14 * DAY + HOUR).toISOString(), scheduled_end_time: new Date(start + 14 * DAY + 6 * HOUR).toISOString() });
+  s.world.tick(start + 2 * HOUR);
+  expect(now()).toBe(start + 14 * DAY + HOUR);
+  s.world.tick(start + 14 * DAY + 6 * HOUR);
+  expect([now(), Date.parse(s.world.events.get(e.id)!.end!)]).toEqual([start + 21 * DAY, start + 21 * DAY + 2 * HOUR]);
+  // The round that comes next can be left out too.
+  await ok("POST", `${EVENTS()}/${e.id}/exceptions`, { original_scheduled_start_time: at(3), is_canceled: true });
+  expect(now()).toBe(start + 28 * DAY);
+});
+test("cancel stops all rounds, and a wrong rule gives an error", async () => {
+  const start = soon(), e = await ok("POST", EVENTS(), plan(start, weekly(start)));
+  expect((await ok("PATCH", `${EVENTS()}/${e.id}`, { status: 4 })).status).toBe(4);
+  expect(await ok("GET", EVENTS())).toEqual([]);
+  const bad = async (rule: object) => (await s.api("POST", EVENTS(), plan(start, { recurrence_rule: { start: new Date(start).toISOString(), interval: 1, ...rule } }))).status;
+  expect([await bad({ frequency: 2, by_weekday: [0, 1] }), await bad({ frequency: 3, by_weekday: [0, 2] }), await bad({ frequency: 1, interval: 2, by_n_weekday: [{ n: 1, day: 1 }] }), await bad({ frequency: 0, by_month: [7] }), await bad({ frequency: 2, count: 3, by_weekday: [1] }), await bad({ frequency: 2, by_weekday: "x" })]).toEqual([400, 400, 400, 400, 400, 400]);
 });

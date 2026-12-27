@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { clocks, eventBody, eventDay, repeats } from "../src/events.tsx";
+import { clocks, eventBody, eventDay, repeatOf, repeats } from "../src/events.tsx";
 
 test("how often an event can repeat follows its first day, as in Discord", () => {
   const list = repeats("2027-01-14T18:00"); // The second Thursday of January.
@@ -29,4 +29,19 @@ test("the clock has half hours, and keeps another time that the event has alread
   expect(clocks("07:00").length).toBe(48);
   expect(clocks("07:00")[14]).toEqual({ value: "07:00", label: "7:00 AM" });
   expect(clocks("07:10").map((x) => x.value).slice(14, 17)).toEqual(["07:00", "07:10", "07:30"]);
+});
+test("the rule has the days of the world clock, as Discord wants, and the text has the days of the person", () => {
+  const old = process.env.TZ;
+  try {
+    process.env.TZ = "Asia/Dhaka"; // Friday 02:00 here is Thursday 20:00 on the world clock.
+    const list = repeats("2027-01-15T02:00");
+    expect([list[1]!.label, list[1]!.rule]).toMatchObject(["Weekly on Friday", { by_weekday: [3] }]);
+    expect(list[3]!).toMatchObject({ label: "Monthly on the third Friday", rule: { by_n_weekday: [{ n: 2, day: 3 }] } });
+    expect(list.at(-1)!.rule).toMatchObject({ by_weekday: [6, 0, 1, 2, 3] });
+  } finally { process.env.TZ = old; }
+});
+test("the rule of an event gives its choice in the list back", () => {
+  const start = "2027-01-14T18:00";
+  repeats(start).forEach((x, i) => expect(repeatOf(start, x.rule && { ...x.rule, end: null, count: null })).toBe(i));
+  expect(repeatOf(start, { frequency: 2, interval: 1, by_weekday: [0] })).toBe(-1);
 });

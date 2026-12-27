@@ -82,6 +82,8 @@ export class World {
   activities = new Map<string, Activity>();
   /** Voice and presence are live state. They start empty after a restart, as on Discord. */
   voice = new Map<string, VoiceState>();
+  /** Since when an open event has nobody in its channel. */
+  quietEvents = new Map<ID, number>();
   /** Open stages, by channel. */
   stages = new Map<ID, Stage>();
   /** When the first person joined, in seconds, by channel. */
@@ -1317,7 +1319,7 @@ export class World {
       this.emit({ t: "GUILD_DELETE", guild_id: g.id, only_app: app.id, d: { id: g.id } });
     for (const t of [this.users, this.guilds, this.roles, this.channels, this.members, this.bans, this.messages, this.audit, this.threadMembers, this.emojis, this.stickers, this.webhooks, this.invites, this.templates, this.events, this.rules, this.requests, this.sounds, this.entitlements, this.subscriptions, this.logins, this.links, this.lobbies]) t.clear();
     for (const [id] of [...this.presences]) if (!bots.some((b) => b.app.id === id)) this.presences.delete(id);
-    this.voice.clear(); this.stages.clear(); this.voiceStart.clear(); this.activities.clear();
+    this.voice.clear(); this.stages.clear(); this.quietEvents.clear(); this.voiceStart.clear(); this.activities.clear();
     this.files.clear();
     for (const { user } of bots) this.users.set(user.id, { ...user, avatar: null });
     this.seed();
