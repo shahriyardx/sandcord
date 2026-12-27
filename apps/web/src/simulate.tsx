@@ -1,5 +1,5 @@
 // The page Simulate: choose one thing at the left, fill in what it needs, press one button, and see what the bots did.
-import { ArrowDownToLine, ArrowUpFromLine, CircleAlert, Clock, CloudOff, Ellipsis, Gavel, MessageSquare, PlugZap, Repeat, Timer, TriangleAlert, Unplug, UserMinus, UserPlus, UsersRound, UserX, Volume2, VolumeX } from "lucide-react";
+import { ArrowDownToLine, ArrowUpFromLine, CircleAlert, Clock, CloudOff, Ellipsis, Gavel, MessageSquare, PlugZap, Repeat, Rocket, Timer, TriangleAlert, Unplug, UserMinus, UserPlus, UsersRound, UserX, Volume2, VolumeX } from "lucide-react";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -22,6 +22,7 @@ const TIMES: [string, string, string][] = [["1", "One time", "The next time"], [
 const DELAYS: [string, string][] = [["1", "1 second"], ["5", "5 seconds"], ["15", "15 seconds"], ["60", "60 seconds"]];
 const DOWN: [string, string][] = [["10", "10 seconds"], ["60", "1 minute"], ["", "Until I stop it"]];
 const JUMPS: [string, string][] = [["60", "1 hour"], ["1440", "1 day"], ["10080", "1 week"], ["43200", "30 days"]];
+const BOOSTS: [string, string][] = [["1", "1"], ["2", "2, enough for level 1"], ["7", "7, enough for level 2"], ["14", "14, enough for level 3"], ["0", "0, stop boosting"]];
 const two = (list: [string, string, string][]) => options(list.map(([v, l]): [string, string] => [v, l]));
 
 type Fault = { id: string; text: string; status: number | null; delay: number; lost: boolean; method: string | null; path: string | null; times: number | null; app_id: string | null };
@@ -40,7 +41,7 @@ const B = ({ children }: { children: ReactNode }) => <b className="font-semibold
 export function Simulate({ server }: { server: Server }) {
   const [, item, go] = useRoute("simulate"), [log] = useLog(), [last, setLast] = useState({ id: "", at: "" }), [busy, setBusy] = useState(false), [now, setNow] = useState<Failing>({ faults: [], outages: [] });
   const [gid, setGid] = useState(""), [uid, setUid] = useState(""), [cid, setCid] = useState(""), [rid, setRid] = useState(""), [newId, setNewId] = useState(""), [newName, setNewName] = useState("");
-  const [text, setText] = useState("!ping"), [many, setMany] = useState("10"), [count, setCount] = useState("25"), [jump, setJump] = useState("1440");
+  const [text, setText] = useState("!ping"), [many, setMany] = useState("10"), [count, setCount] = useState("25"), [boosts, setBoosts] = useState("2"), [jump, setJump] = useState("1440");
   const [what, setWhat] = useState(REQUESTS[0]![0]), [other, setOther] = useState(""), [times, setTimes] = useState("1"), [status, setStatus] = useState("500"), [delay, setDelay] = useState("5"), [down, setDown] = useState("10"), [bot, setBot] = useState(""), [resume, setResume] = useState("yes");
   const load = () => read("faults").then(setNow, () => {});
   // A failure also ends by itself, and the terminal can change it, so the page looks again each second.
@@ -78,6 +79,8 @@ export function Simulate({ server }: { server: Server }) {
     { id: "leave", group: "People", icon: <UserMinus />, name: "Someone leaves", says: <>{who} leaves <B>{g.name}</B>.</>, button: "Leave", off: !user, fields: <>{fServer}{fPerson}</>, run: act("leave") },
     { id: "kick", group: "People", icon: <UserX />, name: "Kick", says: <>A moderator kicks {who}. It is in the audit log.</>, button: "Kick", danger: true, off: !user, fields: <>{fServer}{fPerson}</>, run: act("kick") },
     { id: "ban", group: "People", icon: <Gavel />, name: "Ban", says: <>A moderator bans {who}. It is in the audit log.</>, button: "Ban", danger: true, off: !user, fields: <>{fServer}{fPerson}</>, run: act("ban") },
+    { id: "boost", group: "People", icon: <Rocket />, name: "Boost the server", says: boosts === "0" ? <>{who} stops boosting, and loses the booster role.</> : <>{who} gives <B>{boosts} {boosts === "1" ? "boost" : "boosts"}</B>. Now the server has <B>{g.premium_subscription_count} {g.premium_subscription_count === 1 ? "boost" : "boosts"}</B> and level <B>{g.premium_tier}</B>.</>, button: boosts === "0" ? "Stop boosting" : "Boost", danger: boosts === "0", off: !user,
+      fields: <>{fServer}{fPerson}<Field label="Boosts of this person"><Choice label="Boosts of this person" value={boosts} onChange={setBoosts} list={options(BOOSTS)} /></Field></>, run: act("boost", { count: Number(boosts) }) },
     { id: "fill", group: "People", icon: <UsersRound />, name: "Fill the server", says: <><B>{count || 0}</B> people come in at one time. The bots hear no join events. They connect again and read the new list.</>, button: "Add people", off: !some(count, 1000), fields: <>{fServer}{number("How many", count, setCount, 1000)}</>, run: () => control("populate", { guild_id: g.id, count: Number(count) }) },
     { id: "message", group: "Messages", icon: <MessageSquare />, name: "Send a message", says: <>{who} writes in <B>#{channel?.name}</B>.</>, button: "Send", off: !text || !user || !channel, fields: <>{fServer}{fPerson}{fChannel}{fText}</>, run: () => say(1) },
     { id: "spam", group: "Messages", icon: <Repeat />, name: "Send many messages", says: <>{who} writes the text <B>{many || 0}</B> times in <B>#{channel?.name}</B>. Use it to test a spam filter.</>, button: "Send all", off: !text || !user || !channel || !some(many, 200), fields: <>{fServer}{fPerson}{fChannel}{fText}{number("How many", many, setMany, 200)}</>, run: () => say(Number(many)) },

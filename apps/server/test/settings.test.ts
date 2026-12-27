@@ -1,4 +1,5 @@
 // Slow mode, rate limits, and the server settings that Discord's own app has: safety, rules and boosts.
+import { command } from "../src/client.ts";
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { P } from "../src/permissions.ts";
 import { BOT, Client, setup } from "./helpers.ts";
@@ -127,4 +128,14 @@ test("no boost message, if the server does not want it", () => {
   s.world.editGuild(null, s.guildId, { system_channel_flags: 2 });
   s.world.boost(s.guildId, s.userId("bob"), 1);
   expect([...s.world.messages.values()].some((m) => m.type === 8)).toBe(false);
+});
+test("the command sandcord boost", async () => {
+  const out: string[] = [], run = (...words: string[]) => command("boost", words, { url: s.url }, (t) => out.push(t)), bob = () => s.world.member(s.guildId, s.userId("bob"))!;
+  await run("bob");
+  expect([bob().boosts, out.pop()]).toEqual([1, "bob gives 1 boost. The server has 1 boost and level 0"]);
+  await run("bob", "7");
+  expect([bob().boosts, out.pop()]).toEqual([7, "bob gives 7 boosts. The server has 7 boosts and level 2"]);
+  await run("bob", "0");
+  expect([bob().boosts, out.pop()]).toEqual([0, "bob gives 0 boosts. The server has 0 boosts and level 0"]);
+  await expect(run("bob", "many")).rejects.toThrow("number");
 });

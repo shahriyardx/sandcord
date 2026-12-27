@@ -30,6 +30,7 @@ Change the server:
   join [name]     leave <name>       fill <count>
   kick <name>     ban <name>         unban <name>       timeout <name> <minutes>
   role <name> <role> [--remove]      nick <name> [new nickname]
+  boost <name> [count]               How many boosts a person gives. Default 1. 0 ends it
   bot <name>                         Make a bot and print its token
   api <METHOD> <path> [json]         Everything else. With --as it uses Discord's API as that person
 
@@ -304,6 +305,14 @@ export async function command(name: string, words: string[], flags: Any, print: 
       await call("POST", "/outage", { guild_id: g.id, on: !stop, seconds });
       show({ ok: true }, [stop ? `${g.name} is back.` : `${g.name} is down ${seconds ? `for ${seconds} seconds` : "until sandcord outage stop"}.`]);
       return 0;
+    }
+    case "boost": {
+      need(1, "boost bob 2");
+      const g = server(), u = person(words[0]!), count = words[1] === undefined ? 1 : Number(words[1]), many = (n: number) => `${n} ${n === 1 ? "boost" : "boosts"}`;
+      if (!Number.isInteger(count)) throw new Stop("boost needs a number of boosts. 0 ends it.");
+      await call("POST", "/boost", { guild_id: g.id, user_id: u.id, count });
+      const now = await call("GET", `/as/system/guilds/${g.id}`);
+      return report(since, { user: { id: u.id, name: u.username }, boosts: now.premium_subscription_count, level: now.premium_tier }, `${u.username} gives ${many(count)}. The server has ${many(now.premium_subscription_count)} and level ${now.premium_tier}`, { must: false });
     }
     case "fill": need(1, "fill 20"); await call("POST", "/populate", { guild_id: server().id, count: Number(words[0]) }); show({ ok: true }, [`${words[0]} people joined ${server().name}. Bots connect again to read the new list.`]); return 0;
     case "bot": {
