@@ -135,6 +135,9 @@ test("the command sandcord boost", async () => {
   expect([bob().boosts, out.pop()]).toEqual([1, "bob gives 1 boost. The server has 1 boost and level 0"]);
   await run("bob", "7");
   expect([bob().boosts, out.pop()]).toEqual([7, "bob gives 7 boosts. The server has 7 boosts and level 2"]);
+  // Our own window shows who gives how many.
+  const view = await (await fetch(`${s.url}/sandcord/view/${s.userId("bob")}`)).json() as any;
+  expect(view.guilds[0].members.find((m: any) => m.user.username === "bob").boosts).toBe(7);
   await run("bob", "0");
   expect([bob().boosts, out.pop()]).toEqual([0, "bob gives 0 boosts. The server has 0 boosts and level 0"]);
   await expect(run("bob", "many")).rejects.toThrow("number");

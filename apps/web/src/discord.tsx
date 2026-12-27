@@ -1,11 +1,12 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, EyeOff, FolderPlus, Gamepad, HeadphoneOff, Headphones, IdCard, Link2, LogOut, Logo, MessageCircle, Mic, MicOff, Pencil, Plus, PlusCircle, Search, Settings, Shield, ShieldCheck, Sync, Trash2, UserCircle, UserPlus, UserRound, Users, UsersRound, Wrench } from "./icons.tsx";
+import { Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, EyeOff, FolderPlus, Gamepad, HeadphoneOff, Headphones, IdCard, Link2, LogOut, Logo, MessageCircle, Mic, MicOff, Pencil, Plus, PlusCircle, Search, Settings, Shield, ShieldCheck, Sync, Trash2, UserCircle, UserPlus, UserRound, Users, UsersRound, Wrench, Gem } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, linkTo, openGuild, useLoad } from "./api.ts";
 import { ChannelIcon, Chat } from "./chat.tsx";
 import { linkedRoles } from "./apps.tsx";
+import { BoostPage, showBoosts } from "./boosts.tsx";
 import { editEvent, showEvents } from "./events.tsx";
 import { joinByInvite, newInvite } from "./extras.tsx";
 import { copy, leave, memberMenu, doing, setActivity, showProfile, STATUS, StatusDot, statusMenu } from "./members.tsx";
@@ -54,7 +55,7 @@ export function Discord() {
         <nav className="sidebar" aria-label="Channels">{guild ? <Channels guild={guild} /> : <Home />}</nav>
         <UserPanel />
       </div>
-      {s.room && guild?.channels.some((c) => c.id === s.room) ? <VoiceRoom g={guild} id={s.room} /> : <Chat />}
+      {s.room === "boosts" && guild ? <BoostPage g={guild} /> : s.room && guild?.channels.some((c) => c.id === s.room) ? <VoiceRoom g={guild} id={s.room} /> : <Chat />}
     </div>
   );
 }
@@ -94,7 +95,7 @@ function guildMenu(g: Guild, icon = false): MenuItem[] {
   const power: MenuItem[] = settings && may(P.MANAGE_CHANNELS) && !get().power ? [] : [{ label: get().power ? "Turn Off Admin Power" : "Turn On Admin Power", ...pic(get().power ? <ShieldCheck size={18} /> : <Shield size={18} />), onClick: () => { set({ power: !get().power }); toast(get().power ? "You can do everything now." : "You have the rights of this person again."); } }];
   return icon
     ? [readItem([...g.channels, ...g.threads].map((c) => c.id)), "-", ...invite, "-", muteItem(g.id, "Server"), hideItem(), "-", ...(settings ? [{ label: "Server Settings", children: pages.filter(([, p]) => may(p)).map(([n]) => ({ label: n, onClick: () => open(n) })) }] : []), { label: "Notification Settings", onClick: () => showNotify(g) }, { label: "Edit Per-server Profile", onClick: () => editInServer(g) }, { label: "Edit Profile", onClick: editMe }, "-", ...make, "-", ...ours, ...power, "-", ...end, "-", id]
-    : [...invite, ...(settings ? [{ label: "Server Settings", icon: <Settings size={18} />, onClick: () => open() }] : []), ...make, ...roles, "-", ...ours, ...power, "-", { label: "Notification Settings", icon: <Bell size={18} />, onClick: () => showNotify(g) }, { label: "Edit Per-server Profile", icon: <Pencil size={18} />, onClick: () => editInServer(g) }, { ...(hideItem() as object), icon: <EyeOff size={18} /> } as MenuItem, "-", ...end, "-", id];
+    : [{ label: "Server Boost", icon: <Gem size={18} />, onClick: () => showBoosts(g) }, "-", ...invite, ...(settings ? [{ label: "Server Settings", icon: <Settings size={18} />, onClick: () => open() }] : []), ...make, ...roles, "-", ...ours, ...power, "-", { label: "Notification Settings", icon: <Bell size={18} />, onClick: () => showNotify(g) }, { label: "Edit Per-server Profile", icon: <Pencil size={18} />, onClick: () => editInServer(g) }, { ...(hideItem() as object), icon: <EyeOff size={18} /> } as MenuItem, "-", ...end, "-", id];
 }
 
 function Rail() {
@@ -203,7 +204,9 @@ function Channels({ guild: g }: { guild: Guild }) {
       <div className="title"><button onClick={(e) => openMenu({ preventDefault() {}, stopPropagation() {}, clientX: e.currentTarget.getBoundingClientRect().left + 10, clientY: e.currentTarget.getBoundingClientRect().bottom + 6 }, guildMenu(g))} onContextMenu={(e) => openMenu(e, guildMenu(g))}><span>{g.name}</span><ChevronDown size={14} /></button>
         {invite && can(g.permissions, P.CREATE_INSTANT_INVITE) && <button className="icon" aria-label="Invite people" title="Invite people" onClick={() => newInvite(invite, g)}><UserPlus size={20} /></button>}</div>
       <div className="list" onContextMenu={(e) => openMenu(e, empty())}>
-        <ul><li><div className="channel"><button onClick={() => showEvents(g.id)}><CalendarDays size={20} /><span>Events</span></button>{!!events?.length && <b className={events.some((e) => e.status === 2) ? "count live" : "count"}>{events.some((e) => e.status === 2) ? "Now" : events.length}</b>}</div></li></ul><hr />
+        <ul><li><div className="channel"><button onClick={() => showEvents(g.id)}><CalendarDays size={20} /><span>Events</span></button>{!!events?.length && <b className={events.some((e) => e.status === 2) ? "count live" : "count"}>{events.some((e) => e.status === 2) ? "Now" : events.length}</b>}</div></li>
+          {[P.MANAGE_GUILD, P.KICK_MEMBERS, P.BAN_MEMBERS, P.MANAGE_ROLES].some((p) => can(g.permissions, p)) && <li><div className="channel"><button onClick={() => openModal(<GuildSettings id={g.id} start="Members" />)}><Users size={20} /><span>Members</span></button></div></li>}
+          <li className={s.room === "boosts" ? "on" : ""}><div className="channel"><button aria-current={s.room === "boosts" ? "page" : undefined} onClick={() => showBoosts(g)}><Gem size={20} /><span>Server Boosts</span></button></div></li></ul><hr />
         <ul>{inside(null).filter(shown).map(row)}</ul>
         {g.channels.filter((c) => c.type === 4 && (!s.hideMuted || !inside(c.id).length || inside(c.id).some(shown))).sort(order).map((c) => (
           <section key={c.id}>

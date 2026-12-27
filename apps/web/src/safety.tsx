@@ -1,5 +1,6 @@
 // Pages of the server settings that change how the server works: profile, engagement, boosts, access and safety.
 import { Button } from "@/components/ui/button";
+import { askBoost, boost, NEEDS } from "./boosts.tsx";
 import { as, asBot, control, useLoad } from "./api.ts";
 import { Choice, FilePick, options, Toggle } from "./controls.tsx";
 import { Sparkle } from "./icons.tsx";
@@ -60,15 +61,13 @@ export function ServerTag({ g }: { g: Guild }) {
     {g.features.includes("GUILD_TAGS") && <Button className="mb-4" onClick={() => ask("Someone wears the tag", [{ name: "user", label: "Who", type: "select", value: g.members.find((m) => !m.user.bot)?.user.id, options: g.members.filter((m) => !m.user.bot).map((m) => [m.user.id, nameOf(m.user, g)]) }], "Wear", (v) => control("wear-tag", { user_id: v.user, guild_id: g.id }))}>Someone wears it…</Button>}
     <div className="people">{on.map((m) => <div key={m.user.id} className="person"><Avatar user={m.user} /><span><b>{nameOf(m.user, g)}</b><Tag user={m.user} /></span><Button variant="secondary" size="sm" onClick={() => control("wear-tag", { user_id: m.user.id, guild_id: null })}>Take off</Button></div>)}</div></>;
 }
-export const boost = (g: Guild, user_id: string, count: number) => control("boost", { guild_id: g.id, user_id, count });
-const NEEDS = [0, 2, 7, 14];
 export function Boosts({ g }: { g: Guild }) {
   const fans = g.members.filter((m) => m.premium_since), next = NEEDS[g.premium_tier + 1];
   return <>
     <p>Boosts cost money on Discord. Here they are free, so you can test what your bot does.</p>
     <div className="card"><div className="row"><Sparkle size={24} color="#f47fff" /><h2>{g.premium_tier ? `Level ${g.premium_tier}` : "No level yet"}</h2><span className="space" /><b>{g.premium_subscription_count} {g.premium_subscription_count === 1 ? "Boost" : "Boosts"}</b></div>
       <progress max={next ?? 14} value={g.premium_subscription_count} aria-label="Boosts to the next level" /><p>{next ? `${next - g.premium_subscription_count} more for level ${g.premium_tier + 1}.` : "This is the highest level."}</p></div>
-    <Button className="my-4" onClick={() => ask("Someone boosts the server", [{ name: "user", label: "Who", type: "select", value: g.members.find((m) => !m.user.bot)?.user.id, options: g.members.filter((m) => !m.user.bot).map((m) => [m.user.id, nameOf(m.user, g)]) }, { name: "count", label: "Boosts of this person", type: "number", min: 1, max: 30, value: 1 }], "Boost", (v) => boost(g, v.user, Number(v.count)))}>Someone boosts…</Button>
+    <Button className="my-4" onClick={() => askBoost(g, null)}>Someone boosts…</Button>
     <Toggle on={g.premium_progress_bar_enabled} onChange={() => quiet(as("PATCH", `/guilds/${g.id}`, { premium_progress_bar_enabled: !g.premium_progress_bar_enabled }))}>Show Boost Progress Bar<small>Bots see it as premium_progress_bar_enabled.</small></Toggle>
     <div className="people">{fans.map((m) => <div key={m.user.id} className="person"><Avatar user={m.user} /><span><b>{nameOf(m.user, g)}</b><small>boosts since {time(Date.parse(m.premium_since!), "D")}</small></span><Button variant="secondary" size="sm" onClick={() => boost(g, m.user.id, 0)}>Stop</Button></div>)}</div></>;
 }

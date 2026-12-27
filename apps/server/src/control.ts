@@ -52,7 +52,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
         channels: world.channelsOf(g.id).map((x) => ({ ...wire.channel(world, x), permissions: world.permissions(me.id, g.id, x).toString() }))
           .filter((x) => BigInt(x.permissions) & P.VIEW_CHANNEL),
         threads: world.threadsOf(g.id).filter((t) => world.permissions(me.id, g.id, t) & P.VIEW_CHANNEL).map((t) => ({ ...wire.channel(world, t, me.id), permissions: world.permissions(me.id, g.id, t).toString() })),
-        members: world.membersOf(g.id).map((m) => ({ ...wire.member(world, m), status: world.presence(m.user_id).status, activities: world.presence(m.user_id).activities })),
+        members: world.membersOf(g.id).map((m) => ({ ...wire.member(world, m), boosts: m.boosts ?? 0, status: world.presence(m.user_id).status, activities: world.presence(m.user_id).activities })),
         voice_states: [...world.voice.values()].filter((v) => v.guild_id === g.id),
         stage_instances: [...world.stages.values()].filter((x) => x.guild_id === g.id).map(stage), soundboard_sounds: soundsOf(world, g.id).map((x) => guildSound(world, x)),
       })),

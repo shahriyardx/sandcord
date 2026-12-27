@@ -3,7 +3,7 @@ import { type ReactNode, useSyncExternalStore } from "react";
 import { toast as note } from "sonner";
 
 export interface User { id: string; username: string; global_name: string | null; avatar: string | null; bot: boolean; dms_open?: boolean; connections?: { type: string; name: string }[]; primary_guild?: { identity_guild_id: string; tag: string; badge: string } | null; accent_color?: number | null; banner?: string | null; /** A picture for one server only. */ face?: string }
-export interface Member { user: User; nick: string | null; roles: string[]; joined_at: string; communication_disabled_until: string | null; status: string; activities: { name: string; type: number; state?: string }[]; mute: boolean; deaf: boolean; pending: boolean; premium_since: string | null; avatar: string | null; banner: string | null }
+export interface Member { user: User; /** How many boosts this person gives. */ boosts?: number; nick: string | null; roles: string[]; joined_at: string; communication_disabled_until: string | null; status: string; activities: { name: string; type: number; state?: string }[]; mute: boolean; deaf: boolean; pending: boolean; premium_since: string | null; avatar: string | null; banner: string | null }
 export interface Role { id: string; name: string; color: number; hoist: boolean; mentionable: boolean; permissions: string; position: number; managed: boolean; colors?: { primary_color: number; secondary_color: number | null; tertiary_color: number | null }; icon?: string | null; unicode_emoji?: string | null; links?: { app_id: string; rules: { key: string; value: number }[] } }
 export interface Overwrite { id: string; type: 0 | 1; allow: string; deny: string }
 export interface Emoji { id: string; name: string; animated: boolean }
