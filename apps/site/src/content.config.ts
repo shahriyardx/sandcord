@@ -9,6 +9,8 @@ const plain = (s: string) => s.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1").replace(/
 /** What search engines show for a page. A new part of the guide works without a line here: it then gets its own first words. */
 const SEARCH: Record<string, [title: string, description: string]> = {
   "test-from-the-terminal": ["Test a Discord bot from the terminal, in CI or with an AI agent", "All sandcord commands: join, send, run, click and more. Use them in a script or in GitHub Actions. A command fails if your Discord bot does not answer."],
+  "test-a-python-bot-with-pytest": ["Test a Discord bot with pytest: discord.py, hikari, py-cord, disnake, nextcord", "Write automatic tests for a Python Discord bot. People join, write, click and use slash commands, and you check what the bot does. No alt account."],
+  "make-discord-fail": ["Test how your Discord bot handles errors, rate limits and outages", "Give your Discord bot an error 500, a 429, a slow answer or a server outage on your own computer, and see what it does."],
   "more-libraries": ["Connect py-cord, disnake, nextcord and other bot libraries", "The lines that connect a py-cord, disnake, nextcord, hikari or discord.js bot to sandcord, a Discord sandbox on your own computer."],
   "voice-bots": ["Test a Discord voice or music bot on your own computer", "Connect a voice bot made with discord.py or @discordjs/voice to sandcord. It can join a channel, play and record real sound."],
   settings: ["Settings of sandcord: port, host, password and data", "The flags and variables of sandcord. Change the port, the host, the password and the folder for its data."],

@@ -94,6 +94,77 @@ All others: find the setting for the API address and use
 Your bot can keep its token. sandcord reads the bot's ID from it and does not store it.
 If you set an address wrong, the bot can still reach real Discord.
 
+## Test a Python bot with pytest
+
+`pip install sandcord pytest` also gives you a test helper. It works with discord.py,
+hikari, py-cord, disnake and nextcord, and you change nothing in your bot. Say in
+`pytest.ini` how to start the bot:
+
+```ini
+[pytest]
+sandcord_bot = bot.py
+```
+
+Then write a test, for example `test_bot.py`, and run `pytest`:
+
+```python
+def test_welcome(sandbox):
+    dave = sandbox.join("dave")
+    dave.sees("Welcome dave!")
+
+def test_ban(sandbox):
+    alice, bob = sandbox.person("alice"), sandbox.person("bob")
+    answer = alice.run("/ban", user=bob)
+    assert answer.text == "Ban bob?"
+    answer.click("Yes")
+    sandbox.until(lambda: "bob" in sandbox.server.banned)
+
+def test_discord_has_a_problem(sandbox):
+    sandbox.fail(500, "POST", "/channels/*/messages")
+    sandbox.join("dave").sees("Welcome dave!")
+```
+
+Each test starts with a new, empty Discord. It has the people alice, bob and charlie, and
+your bot. The bot gets a token that is not real, and it cannot reach real Discord.
+
+| Write | What happens |
+|---|---|
+| `bob.send("hi @alice", "general")`, `bob.send("hi", sandbox.bot)` | A message, or a private message |
+| `bob.sees("text")`, `sandbox.quiet()` | Waits for the bot, or checks that it writes nothing |
+| `bob.run("/role add", role="Helper")`, `bob.run("Info", alice)` | A command, or a command on a person or a message |
+| `answer.click("Yes")`, `answer.choose("Color", "Red")` | A button, or a menu |
+| `form = answer.click("Open")`, then `form.submit(name="Ann")` | A form |
+| `bob.react(message, "👍")`, `bob.vote(poll, "Yes")`, `bob.join_voice("General")` | Other things that people do |
+| `alice.kick(bob)`, `ban`, `timeout`, `nick`, `give_role`, `create_invite` | A person does it, with their own rights |
+| `bob.roles`, `message.buttons`, `sandbox.server.channels`, `sandbox.errors()` | Look |
+| `sandbox.fail(429)`, `slow(5)`, `lose()`, `with sandbox.outage():` | Discord has a problem |
+| `bob.api("GET", "/users/@me")`, `sandbox.api(...)` | Everything else, with Discord's own API |
+
+- `answer.private` says if only this person sees the answer. `NoAnswer` means that the bot
+  did not answer.
+- If a test fails, you see what the bot wrote, the errors of Discord and the output of the bot.
+- Your bot needs more settings? Add `sandcord_env =` with one `NAME=value` on each line.
+- With no pytest: `from sandcord.testing import Sandbox`.
+
+## Make Discord fail
+
+Discord is sometimes slow, or it gives an error. See what your bot does then. In the admin
+panel, open Simulate and go to "Make Discord fail". Or use the terminal:
+
+```bash
+sandcord fail 500                                   # the next request gets error 500
+sandcord fail 403 POST "/channels/*/messages"       # only when the bot sends a message
+sandcord fail 429 --retry-after 5                   # too fast, wait 5 seconds
+sandcord fail slow 5 --times 3                      # the next 3 answers come 5 seconds late
+sandcord fail lost POST                             # it works, but the bot gets no answer
+sandcord outage 30                                  # the server is not available for 30 seconds
+sandcord fail                                       # what fails now
+sandcord fail stop                                  # end it all
+```
+
+Only bots get these errors. You can still use the Discord window. The log says
+"on purpose" next to each one.
+
 ## Voice bots
 
 Voice libraries always want an encrypted line, and sandcord has none. The package has
