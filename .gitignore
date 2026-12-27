@@ -11,3 +11,9 @@ __pycache__/
 docs/superpowers/
 .superpowers/
 .astro/
+
+# Films are big and stay local
+videos/
+
+# The link to the Serve dashboard
+.serve/

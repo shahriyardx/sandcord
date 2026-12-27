@@ -1,0 +1,11 @@
+{
+  "$schema": "https://serve.bd/schema/serve.json",
+  "build": {
+    "builder": "dockerfile",
+    "dockerfile": "apps/site/Dockerfile",
+    "watchPaths": ["apps/site/**", "docs/guide.md", "apps/web/src/style.css", "serve.json"]
+  },
+  "deploy": { "port": 80 },
+  "healthcheck": { "path": "/" },
+  "http": { "wwwRedirect": "to-apex" }
+}
