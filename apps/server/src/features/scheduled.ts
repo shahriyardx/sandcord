@@ -8,7 +8,7 @@ import { type Actor, diff, int, invalidForm, missingPermissions, str, unknown, t
 import { endStage } from "./stage.ts";
 
 type Fields = Record<string, any>;
-const AUDITED = ["name", "description", "channel_id", "status", "entity_type", "location", "start", "end"], EPOCH = 1420070400000;
+const AUDITED = ["name", "description", "channel_id", "status", "entity_type", "location", "image", "scheduled_start_time", "scheduled_end_time"], EPOCH = 1420070400000;
 
 const time = (v: unknown, field: string): string => {
   const t = readTime(v);
@@ -166,7 +166,7 @@ export function scheduled(r: Router, { world: w, me, guildOf }: Kit): void {
     if (!(perms & P.MANAGE_EVENTS) && !(e.creator_id === me(c) && perms & P.CREATE_EVENTS)) throw missingPermissions();
     return e;
   };
-  const flat = (e: ScheduledEvent) => ({ ...e }) as Fields;
+  const flat = (e: ScheduledEvent) => ({ ...e, scheduled_start_time: e.start, scheduled_end_time: e.end }) as Fields;
   r.get(base, (c) => { const g = guildOf(c); return json(eventsOf(w, g.id).filter((e) => !e.channel_id || w.permissions(me(c), g.id, w.channels.get(e.channel_id)) & P.VIEW_CHANNEL).map((e) => scheduledEvent(w, e, yes(c, "with_user_count")))); });
   r.get(one, (c) => json(scheduledEvent(w, find(c), yes(c, "with_user_count"))));
   r.post(base, (c) => {

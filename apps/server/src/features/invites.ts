@@ -1,6 +1,7 @@
 // Invites and server templates.
 import { randomBytes } from "node:crypto";
 import { P } from "../permissions.ts";
+import { scheduledEvent } from "./scheduled.ts";
 import { type C, json, list, none, type Kit, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Channel, type Guild, type ID, type Invite, type Role, type Template, type Upload, isManaged } from "../types.ts";
 import * as wire from "../wire.ts";
@@ -72,6 +73,12 @@ function readTargets(file: Upload | undefined): ID[] {
   if (wrong.length) throw new ApiError(400, 50035, "Invalid Form Body", undefined, { target_users_file: wrong.slice(0, 50) });
   return [...new Set(ids)];
 }
+const idList = (v: unknown, field: string): ID[] => {
+  const all = list(v).map(String), odd = all.find((x) => !isId(x as unknown));
+  if (!all.length || all.length > 1000) throw invalidForm(field, "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 1000 in length.");
+  if (odd) throw invalidForm(field, "NUMBER_TYPE_COERCE", `Value "${odd.slice(0, 30)}" is not snowflake.`);
+  return [...new Set(all)];
+};
 /** A person joins with an invite. The use counts, and the last use ends the invite. */
 export function useInvite(w: World, text: string, userId: ID) {
   const i = findInvite(w, text);
@@ -110,7 +117,7 @@ function snapshot(w: World, g: Guild) {
   const channels = w.channelsOf(g.id).sort((a, b) => Number(b.type === 4) - Number(a.type === 4) || a.position - b.position), no = new Map(channels.map((c, i) => [c.id, i + 1])), ref = (id: ID | null) => (id && no.has(id) ? String(no.get(id)) : null);
   return {
     name: g.name, description: s.description, region: "deprecated", verification_level: s.verification_level, default_message_notifications: s.default_message_notifications, explicit_content_filter: s.explicit_content_filter,
-    preferred_locale: s.preferred_locale, afk_channel_id: ref(s.afk_channel_id), afk_timeout: s.afk_timeout, system_channel_id: ref(g.system_channel_id), system_channel_flags: s.system_channel_flags,
+    preferred_locale: s.preferred_locale, afk_channel_id: ref(s.afk_channel_id), afk_timeout: s.afk_timeout, system_channel_id: ref(g.system_channel_id), system_channel_flags: s.system_channel_flags, icon_hash: g.icon ?? null,
     roles: roles.map((r, id) => ({ id, name: r.name, permissions: r.permissions, color: r.color, colors: { primary_color: r.color, secondary_color: null, tertiary_color: null }, hoist: r.hoist, mentionable: r.mentionable, icon: null, unicode_emoji: null })),
     channels: channels.map((c) => ({
       id: no.get(c.id)!, type: c.type, name: c.name, position: c.position, topic: c.topic, bitrate: c.bitrate ?? 64000, user_limit: c.user_limit ?? 0, nsfw: !!c.nsfw, rate_limit_per_user: c.rate_limit_per_user ?? 0, parent_id: ref(c.parent_id),
@@ -160,7 +167,9 @@ export function invites(r: Router, { world: w, me, guildOf }: Kit): void {
   r.get("/guilds/:guild/invites", (c) => { const { id } = guildOf(c, P.MANAGE_GUILD); return json([...w.invites.values()].filter((i) => i.guild_id === id).map((i) => invite(w, i, { meta: true }))); });
   r.get("/channels/:channel/invites", (c) => { const { id } = w.guildChannel(me(c), c.req.param("channel"), P.MANAGE_CHANNELS); return json([...w.invites.values()].filter((i) => i.channel_id === id).map((i) => invite(w, i, { meta: true }))); });
   r.post("/channels/:channel/invites", (c) => {
-    const file = c.get("uploads").find((x) => x.field === "target_users_file"), target_ids = file && readTargets(file);
+    const file = c.get("uploads").find((x) => x.field === "target_users_file"), named = object(c.get("body")).target_user_ids;
+    if (file && named != null) throw invalidForm("target_user_ids", "INVITE_TARGET_USERS_EXCLUSIVE", "Send target_user_ids or target_users_file, not both.");
+    const target_ids = file ? readTargets(file) : named != null ? idList(named, "target_user_ids") : undefined;
     const i = createInvite(w, me(c), c.req.param("channel"), { ...object(c.get("body")), ...(target_ids ? { unique: true } : {}) });
     if (target_ids) w.invites.set(i.code, { ...i, target_ids, targets_at: new Date().toISOString() });
     return json(invite(w, i, { meta: true }));
@@ -168,7 +177,8 @@ export function invites(r: Router, { world: w, me, guildOf }: Kit): void {
   r.get("/invites/:code", (c) => {
     const i = findInvite(w, c.req.param("code"));
     if (!openTo(w, i, me(c))) throw unknown("Invite", 10006);
-    return json(invite(w, i, { counts: yes(c, "with_counts") }));
+    const e = w.events.get(c.req.query("guild_scheduled_event_id") ?? "");
+    return json({ ...invite(w, i, { counts: yes(c, "with_counts") }), ...(e?.guild_id === i.guild_id ? { guild_scheduled_event: scheduledEvent(w, e) } : {}) });
   });
   const chosen = "/invites/:code/target-users";
   const mine = (c: C, perms: bigint) => {
@@ -182,12 +192,7 @@ export function invites(r: Router, { world: w, me, guildOf }: Kit): void {
     w.invites.set(i.code, { ...i, target_ids: [...new Set(change(i.target_ids ?? []))], targets_at: new Date().toISOString() });
     return none();
   };
-  const ids = (c: C): ID[] => {
-    const all = list(object(c.get("body")).user_ids).map(String), odd = all.find((x) => !isId(x as unknown));
-    if (!all.length || all.length > 1000) throw invalidForm("user_ids", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 1000 in length.");
-    if (odd) throw invalidForm("user_ids", "NUMBER_TYPE_COERCE", `Value "${odd.slice(0, 30)}" is not snowflake.`);
-    return all;
-  };
+  const ids = (c: C) => idList(object(c.get("body")).user_ids, "user_ids");
   r.get(chosen, (c) => new Response(["user_id", ...(mine(c, P.MANAGE_GUILD | P.VIEW_AUDIT_LOG).target_ids ?? []), ""].join("\n"), { headers: { "content-type": "text/csv" } }));
   r.put(chosen, (c) => { mine(c, P.MANAGE_GUILD); const all = readTargets(c.get("uploads").find((x) => x.field === "target_users_file")); return choose(c, () => all); });
   r.get(`${chosen}/job-status`, (c) => {

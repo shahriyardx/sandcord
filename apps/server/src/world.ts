@@ -52,7 +52,7 @@ const SPOILER = 1 << 21;
 const MERGED = [16, 26, 27, 33, 72, 73], MERGE_MS = 5 * 60_000;
 const MAY_SWITCH = ["COMMUNITY", "DISCOVERABLE", "INVITES_DISABLED", "RAID_ALERTS_DISABLED", "PRUNE_REQUIRES_ADMIN"];
 /** The bits of `flags` that a new message can ask for. */
-const MAY_SET = 4 | 4096 | 8192 | V2;
+export const MAY_SET = 4 | 4096 | 8192 | V2;
 
 export const str = (v: unknown, path: string, min: number, max: number): string => {
   if (typeof v !== "string" || v.trim().length < min || v.length > max) throw invalidForm(path, "BASE_TYPE_BAD_LENGTH", `Must be between ${min} and ${max} in length.`);
@@ -134,12 +134,13 @@ export class World {
   dmsOf(userId: ID) { return [...this.channels.values()].filter((c) => c.recipient_ids?.includes(userId)); }
   settings(g: Guild): GuildSettings { return { ...wire.DEFAULT_SETTINGS, ...g.settings }; }
 
-  permissions(actor: Actor, guildId: ID | null, channel?: Channel): bigint {
+  /** `implicit`: a person who cannot see the channel can do nothing in it. */
+  permissions(actor: Actor, guildId: ID | null, channel?: Channel, implicit = true): bigint {
     if (actor === SYSTEM) return ALL;
     if (guildId === null) return channel?.recipient_ids?.includes(actor) ? DM_PERMISSIONS : 0n;
     const m = this.member(guildId, actor);
     if (!m) return 0n;
-    const all = (c?: Channel) => computePermissions(this.guilds.get(guildId)!, this.rolesOf(guildId), m, c);
+    const all = (c?: Channel) => computePermissions(this.guilds.get(guildId)!, this.rolesOf(guildId), m, c, implicit);
     if (!channel?.thread) return all(channel);
     // A thread has the permissions of its channel, but one switch of its own for writing.
     const perms = all(this.channels.get(channel.parent_id!));
@@ -148,9 +149,9 @@ export class World {
   }
 
   /** What a member with only this role can do. */
-  rolePermissions(r: Role, channel?: Channel): bigint {
+  rolePermissions(r: Role, channel?: Channel, implicit = true): bigint {
     const nobody: Member = { guild_id: r.guild_id, user_id: "0", nick: null, roles: [r.id], joined_at: "", timeout_until: null };
-    return computePermissions(this.guilds.get(r.guild_id)!, this.rolesOf(r.guild_id), nobody, channel);
+    return computePermissions(this.guilds.get(r.guild_id)!, this.rolesOf(r.guild_id), nobody, channel, implicit);
   }
 
   /** Finds a server that the actor is in, and checks a permission. */
@@ -737,7 +738,10 @@ export class World {
     if (quiet) return m;
     if (u.bot) this.emit({ t: "GUILD_CREATE", guild_id: guildId, only_app: userId, d: { id: guildId } });
     this.emit({ t: "GUILD_MEMBER_ADD", guild_id: guildId, d: { ...wire.member(this, m), guild_id: guildId } });
-    if (u.bot) this.writeAudit(guildId, by ?? SYSTEM, 28, userId);
+    if (u.bot) {
+      this.writeAudit(guildId, by ?? SYSTEM, 28, userId);
+      this.writeAudit(guildId, by ?? SYSTEM, 80, userId, { changes: [{ key: "name", new_value: u.username }, { key: "type", new_value: "discord" }] });
+    }
     const c = g.system_channel_id && this.channels.get(g.system_channel_id);
     if (c && !(this.settings(g).system_channel_flags & 1)) this.post(c, userId, { type: 7, ...(u.bot ? { actor_id: by ?? g.owner_id } : {}) });
     integrationChanged(this, guildId, userId, "CREATE");
@@ -968,7 +972,7 @@ export class World {
     if (c.type !== 2) throw new ApiError(400, 50024, "Cannot execute action on this channel type");
     this.channels.set(c.id, { ...c, status: status ? str(status, "status", 0, 500) : null });
     this.emit({ t: "VOICE_CHANNEL_STATUS_UPDATE", guild_id: c.guild_id, channel_id: c.id, d: { id: c.id, guild_id: c.guild_id, status: status || null } });
-    this.writeAudit(c.guild_id, actor, status ? 192 : 193, c.id, status ? { options: { status: String(status) } } : {});
+    this.writeAudit(c.guild_id, actor, status ? 192 : 193, c.id, { options: { ...(status ? { status: String(status) } : {}), channel_id: c.id } });
   }
 
   // ---- Messages ----

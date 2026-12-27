@@ -54,7 +54,7 @@ async function readBody(req: Request): Promise<{ body: any; uploads: Upload[] }>
 /** Libraries put the JSON in one field when they send a form. */
 function fromForm(fields: Record<string, any>): any { return fields.payload_json ? parse(String(fields.payload_json)) : fields; }
 /** These addresses hold their own secret or read it from the body. They do not look at the Authorization header as a token. */
-export const NO_TOKEN = /^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)|^\/guilds\/\d+\/widget\.(json|png)$|^\/oauth2\/(token(\/revoke)?|keys)$|^\/partner-sdk\/(token|provisional-accounts\/unmerge)$/;
+export const NO_TOKEN = /^\/(interactions|webhooks)\/\d+\/[\w.-]{20,}(\/|$)|^\/guilds\/\d+\/widget\.(json|png)$|^\/oauth2\/(token(\/revoke)?|keys)$|^\/partner-sdk\/(token|provisional-accounts\/unmerge)$|^\/sticker-packs(\/\d+)?$/;
 /** Discord gives these no rate limit headers. */
 const NO_LIMIT = /^\/interactions\/\d+\/[^/]+\/callback$|^\/oauth2\/token(\/revoke)?$/;
 /** Takes the secrets out of what we write in the log. */
@@ -229,6 +229,12 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     if (custom_install_url !== undefined) app.about = { ...app.about, custom_install_url: custom_install_url ? checkRedirect(custom_install_url) : null };
     if (install_params !== undefined) app.about = { ...app.about, install_params: install_params && { scopes: list(object(install_params).scopes).map(String), permissions: String(object(install_params).permissions ?? "0") } };
     if (icon !== undefined) world.editUser(app.id, { avatar: icon });
+    if (events.cover_image !== undefined) { const cover = world.files.putImage("app-icons", app.id, events.cover_image), { cover_image: _, ...rest } = app.about ?? {}; app.about = { ...rest, ...(cover ? { cover_image: cover } : {}) }; }
+    if (events.integration_types_config !== undefined) {
+      const ways = object(events.integration_types_config), wrong = Object.keys(ways).find((k) => k !== "0" && k !== "1");
+      if (wrong !== undefined) throw invalidForm("integration_types_config", "BASE_TYPE_CHOICES", "Keys must be one of (0, 1).");
+      app.about = { ...app.about, integration_types_config: Object.fromEntries(Object.entries(ways).map(([k, v]) => { const p = object(v).oauth2_install_params; return [k, p ? { oauth2_install_params: { scopes: list(object(p).scopes).map(String), permissions: String(object(p).permissions ?? "0") } } : {}]; })) };
+    }
     if (events.flags !== undefined) app.privileged_intents = wire.intentsOf(Number(events.flags));
     if (events.event_webhooks_types !== undefined) {
       const types = list(events.event_webhooks_types).map(String), odd = types.find((t) => !WEBHOOK_EVENTS.includes(t));
@@ -256,7 +262,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     const old = !/^\/api\/v([89]|\d\d)\//.test(c.req.path);
     const rights = (all: bigint) => (old ? { permissions: Number(all & 0x7fffffffn), permissions_new: all.toString() } : { permissions: all.toString() });
     return json(world.guildsOf(self(c)).filter((g) => (!before || BigInt(g.id) < BigInt(before)) && (!after || BigInt(g.id) > BigInt(after))).slice(0, limitOf(c, 200, 200)).map((g) => ({
-      id: g.id, name: g.name, icon: g.icon ?? null, banner: g.banner ?? null, owner: g.owner_id === me(c), features: [],
+      id: g.id, name: g.name, icon: g.icon ?? null, banner: g.banner ?? null, owner: g.owner_id === me(c), features: wire.features(world, g),
       ...rights(world.permissions(me(c), g.id)),
       ...(yes(c, "with_counts") ? counts(g.id) : {}),
     })));
@@ -405,17 +411,18 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
 
   // ---- Permission questions ----
   for (const base of ["/guilds/:guild", "/channels/:channel"]) {
+    const full = (c: C) => c.req.query("implicit") !== "false";
     const place = (c: C) => {
       const channel = c.req.param("channel") ? world.channel(me(c), c.req.param("channel")!) : undefined;
       return { channel, guild: channel ? world.guild(me(c), channel.guild_id ?? "0") : guildOf(c) };
     };
     r.get(`${base}/permissions/member/:user`, (c) => {
       const { channel, guild } = place(c), m = world.requireMember(guild.id, target(c));
-      return json({ permissions: world.permissions(m.user_id, guild.id, channel).toString() });
+      return json({ permissions: world.permissions(m.user_id, guild.id, channel, full(c)).toString() });
     });
     r.get(`${base}/permissions/role/:role`, (c) => {
       const { channel, guild } = place(c), role = world.role(guild.id, c.req.param("role"));
-      return json({ permissions: world.rolePermissions(role, channel).toString() });
+      return json({ permissions: world.rolePermissions(role, channel, full(c)).toString() });
     });
   }
 
@@ -540,6 +547,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.delete(reactions, (c) => { world.clearReactions(me(c), c.req.param("channel"), c.req.param("message")); return none(); });
   r.get(`${reactions}/:emoji`, (c) => {
     const after = BigInt(idOf(c, "after") ?? 0);
+    if (c.req.query("type") === "1") return json([]); // Super reactions. Bots cannot make them, and people here do not.
     return json(world.reactors(me(c), c.req.param("channel"), c.req.param("message"), c.req.param("emoji")).filter((u) => BigInt(u.id) > after).sort((a, b) => (BigInt(a.id) < BigInt(b.id) ? -1 : 1)).slice(0, limitOf(c, 100, 25)).map(wire.user));
   });
   r.delete(`${reactions}/:emoji`, (c) => { world.clearReactions(me(c), c.req.param("channel"), c.req.param("message"), c.req.param("emoji")); return none(); });

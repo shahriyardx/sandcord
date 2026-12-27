@@ -136,12 +136,12 @@ export const presence = (w: World, guildId: ID, userId: ID) => {
 };
 
 /** The large GUILD_CREATE object. Without the members intent a bot sees only itself. */
-export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean, presences: boolean, threshold = 50) => {
+export const guildCreate = (w: World, g: Guild, appId: ID, allMembers: boolean, presences: boolean, threshold = 50, joined = false) => {
   const members = w.membersOf(g.id), large = members.length > threshold;
   // Without both intents a bot gets itself and the people in voice. In a large server the offline people stay out. It can ask for the others.
   const first = members.filter((m) => m.user_id === appId || w.voice.has(`${g.id}:${m.user_id}`) || allMembers && presences && (!large || w.presence(m.user_id).status !== "offline"));
   return {
-    ...guild(w, g), joined_at: w.member(g.id, appId)!.joined_at, large, unavailable: false,
+    ...guild(w, g), joined_at: w.member(g.id, appId)!.joined_at, large, ...(joined ? {} : { unavailable: false }), // Without this field, libraries know that the bot is new in the server.
     member_count: members.length,
     members: first.map((m) => member(w, m)),
     channels: w.channelsOf(g.id).map((c) => channelFor(w, c, appId)),

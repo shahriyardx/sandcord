@@ -44,7 +44,7 @@ export interface App { id: ID; privileged_intents: number; commands: Command[]; 
   command_permissions?: Record<string, CommandPermission[]>;
   interactions_endpoint_url?: string | null;
   /** What the app says about itself, in Discord's own format. */
-  about?: { tags?: string[]; custom_install_url?: string | null; install_params?: { scopes: string[]; permissions: string } | null };
+  about?: { tags?: string[]; custom_install_url?: string | null; install_params?: { scopes: string[]; permissions: string } | null; cover_image?: string | null; integration_types_config?: Record<string, object> };
   /** Status 1 is off, 2 is on. */
   event_webhooks_url?: string | null; event_webhooks_status?: 1 | 2; event_webhooks_types?: string[];
   redirect_uris?: string[]; role_metadata?: RoleMetadata[]; role_connections_verification_url?: string | null;

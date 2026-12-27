@@ -10,6 +10,8 @@ for (const f of ["int32", "int64", "snowflake", "double", "nonce", "uri"]) ajv.a
 (spec as any).components.schemas.MessageReferenceType.oneOf.push({ const: 1 });
 // The same for these features.
 for (const name of ["ENHANCED_ROLE_COLORS", "GUILD_TAGS"]) (spec as any).components.schemas.GuildFeatures.oneOf.push({ const: name });
+// The file says nothing about these two parts, so each other part would fit them too.
+for (const [name, type] of [["CollapsibleComponentResponse", 24], ["OverflowMenuComponentResponse", 25]] as const) (spec as any).components.schemas[name] = { type: "object", required: ["type", "id"], properties: { type: { const: type } } };
 ajv.addSchema({ $id: "discord", ...(spec as object) });
 
 export const routes = Object.entries(spec.paths as Record<string, Record<string, any>>).flatMap(([path, methods]) =>

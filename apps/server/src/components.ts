@@ -76,8 +76,8 @@ export function checkComponents(input: unknown, kind: "old" | "new" | "form"): A
   const body = (c: Any, at: string): Any => {
     switch (c.type) {
       case 1: {
-        const inside = all(c.components, `${at}.components`, 1, 5, kind === "form" ? [4] : [2, ...SELECTS]);
-        if (inside.length > 1 && inside.some((x) => x.type !== 2)) throw bad(`${at}.components`, "An action row can have only one select menu or text input", "COMPONENT_LAYOUT_WIDTH_EXCEEDED");
+        const inside = all(c.components, `${at}.components`, 1, 5, kind === "form" ? [4] : [2, ...(kind === "new" ? [25] : []), ...SELECTS]);
+        if (inside.length > 1 && inside.some((x) => x.type !== 2 && x.type !== 25)) throw bad(`${at}.components`, "An action row can have only one select menu or text input", "COMPONENT_LAYOUT_WIDTH_EXCEEDED");
         return { components: inside };
       }
       case 2: {
@@ -135,7 +135,9 @@ export function checkComponents(input: unknown, kind: "old" | "new" | "form"): A
         label: text(x?.label, `${at}.items.${i}.label`, 100, true), description: text(x?.description, `${at}.items.${i}.description`, 100), expanded: x?.expanded === true,
         components: all(x?.components, `${at}.items.${i}.components`, 1, 40, [1, 9, 10, 12, 13, 14]),
       })) };
-      case 25: return { groups: items(c.groups, `${at}.groups`, 1, 8).map((g, i) => ({ label: text(g?.label, `${at}.groups.${i}.label`, 80), components: all(g?.components, `${at}.groups.${i}.components`, 1, 8, [26]) })) };
+      case 25:
+        if (Array.isArray(c.groups) && c.groups.reduce((n: number, g: any) => n + (Array.isArray(g?.components) ? g.components.length : 0), 0) > 8) throw bad(`${at}.groups`, "Must have 8 or fewer items in all groups.", "BASE_TYPE_BAD_LENGTH");
+        return { groups: items(c.groups, `${at}.groups`, 1, 8).map((g, i) => ({ label: text(g?.label, `${at}.groups.${i}.label`, 80), components: all(g?.components, `${at}.groups.${i}.components`, 1, 8, [26]) })) };
       case 26: return {
         label: text(c.label, `${at}.label`, 80, true), description: text(c.description, `${at}.description`, 100), emoji: emoji(c.emoji, `${at}.emoji`), style: number(c.style, `${at}.style`, 0, 10), disabled: c.disabled === true ? true : undefined,
         ...(c.url ? { url: link(c.url, `${at}.url`, 512) } : { custom_id: name(c, at) }),

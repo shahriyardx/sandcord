@@ -11,7 +11,7 @@ import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
 import { type Activity, ApiError, type App, type Channel, type Command, type ID, type InteractionInfo, type Message, type Upload } from "./types.ts";
 import * as wire from "./wire.ts";
-import type { NewMessage, World } from "./world.ts";
+import { MAY_SET, type NewMessage, type World } from "./world.ts";
 
 type Any = Record<string, any>;
 /** What the person who used the command or button sees. */
@@ -192,7 +192,7 @@ export class Interactions {
     if (t === 4 || t === 5) {
       const flags = Number(data.flags) || 0;
       message = this.#send(i, t === 5 ? { flags: flags & EPHEMERAL } : data, uploads, {
-        flags: (flags & EPHEMERAL) | (t === 5 ? LOADING : 0), type: i.type === 2 ? (i.info.command_type === 1 ? 20 : 23) : i.source_id ? 19 : 0, reply_to: i.type === 2 ? null : i.source_id ?? null,
+        flags: flags & (t === 5 ? EPHEMERAL : EPHEMERAL | MAY_SET) | (t === 5 ? LOADING : 0), type: i.type === 2 ? (i.info.command_type === 1 ? 20 : 23) : i.source_id ? 19 : 0, reply_to: i.type === 2 ? null : i.source_id ?? null,
       });
       result = { result: t === 4 ? "message" : "deferred", message_id: message.id };
     } else if (t === 6 || t === 7) {

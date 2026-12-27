@@ -171,7 +171,7 @@ export class Gateway {
   }
   #route(s: Session, e: WorldEvent): void {
     const { app, intents } = s;
-    if (e.only_user) return;
+    if (e.only_user || e.t === "CHANNEL_CREATE" && e.guild_id === null) return; // Discord tells bots only about new channels of a server.
     const c = e.channel_id ? this.world.channels.get(e.channel_id) : undefined;
     if (e.only_app !== undefined ? e.only_app !== app.id : e.guild_id ? !this.world.member(e.guild_id, app.id) : !c?.recipient_ids?.includes(app.id)) return;
     if (!this.#onShard(s, e.guild_id)) return;
@@ -191,9 +191,7 @@ export class Gateway {
     if (e.t === "GUILD_CREATE") {
       const g = this.world.guilds.get(e.guild_id!);
       if (!g) return;
-      d = wire.guildCreate(this.world, g, app.id, !!(intents & I.GUILD_MEMBERS), !!(intents & I.GUILD_PRESENCES), s.threshold);
-    } else if (e.t === "CHANNEL_CREATE" && c && !c.guild_id) {
-      d = wire.channel(this.world, c, app.id);
+      d = wire.guildCreate(this.world, g, app.id, !!(intents & I.GUILD_MEMBERS), !!(intents & I.GUILD_PRESENCES), s.threshold, !e.d.first);
     } else if (e.t === "MESSAGE_CREATE" || e.t === "MESSAGE_UPDATE") {
       d = wire.redact(d, app.id, !!(intents & I.MESSAGE_CONTENT), e.guild_id === null);
     } else if (e.t === "AUTO_MODERATION_ACTION_EXECUTION" && !(intents & I.MESSAGE_CONTENT)) {
@@ -288,7 +286,7 @@ export class Gateway {
       private_channels: [], relationships: [], presences: [], _trace: [],
     });
     this.log.add({ kind: "gateway", app_id: id, text: "connected" });
-    for (const g of guilds) { const e: WorldEvent = { t: "GUILD_CREATE", guild_id: g.id, only_app: id, d: { id: g.id } }; this.#route(s, e); this.#reveal(s, e); }
+    for (const g of guilds) { const e: WorldEvent = { t: "GUILD_CREATE", guild_id: g.id, only_app: id, d: { id: g.id, first: true } }; this.#route(s, e); this.#reveal(s, e); }
   }
 
   #resume(conn: Connection, d: any): void {

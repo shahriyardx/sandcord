@@ -159,7 +159,7 @@ export function webhooks(r: Router, { world: w, me, self, guildOf, show, interac
       w.webhooks.set(h.id, h);
       told(w, h);
       if (old.channel_id !== h.channel_id) told(w, old);
-      w.writeAudit(h.guild_id, actorOf(c), 51, h.id, { changes: diff(old, h, ["name", "avatar", "channel_id"]) });
+      w.writeAudit(h.guild_id, actorOf(c), 51, h.id, { changes: diff({ ...old, avatar_hash: old.avatar }, { ...h, avatar_hash: h.avatar }, ["name", "avatar_hash", "channel_id"]) });
       return json(webhook(w, h, me(c), !byToken(c)));
     });
     r.delete(path, (c) => {

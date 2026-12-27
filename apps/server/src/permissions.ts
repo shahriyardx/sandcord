@@ -69,7 +69,7 @@ export const DM_PERMISSIONS =
   P.USE_EXTERNAL_EMOJIS | P.USE_EXTERNAL_STICKERS | P.PIN_MESSAGES | P.USE_APPLICATION_COMMANDS | P.SEND_VOICE_MESSAGES | P.SEND_POLLS;
 
 /** Discord's documented algorithm. `roles` holds all roles of the server. */
-export function computePermissions(guild: Guild, roles: Role[], member: Member, channel?: Channel): bigint {
+export function computePermissions(guild: Guild, roles: Role[], member: Member, channel?: Channel, implicit = true): bigint {
   if (guild.owner_id === member.user_id) return ALL;
   let perms = 0n;
   for (const r of roles) if (r.id === guild.id || member.roles.includes(r.id)) perms |= BigInt(r.permissions);
@@ -88,7 +88,7 @@ export function computePermissions(guild: Guild, roles: Role[], member: Member, 
     apply(allow, deny);
     const own = find(member.user_id);
     if (own) apply(BigInt(own.allow), BigInt(own.deny));
-    if (!(perms & P.VIEW_CHANNEL)) return 0n;
+    if (implicit && !(perms & P.VIEW_CHANNEL)) return 0n;
   }
   if (member.quarantined || member.pending || member.timeout_until && Date.parse(member.timeout_until) > Date.now()) {
     perms &= P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY;

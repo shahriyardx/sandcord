@@ -55,7 +55,7 @@ test("audit log: moves, voice status, onboarding questions, and entries that mer
   expect(audit(33).length).toBe(1);
   await s.api("PUT", `/channels/${voice.id}/voice-status`, { status: "Chess" });
   await s.api("PUT", `/channels/${voice.id}/voice-status`, { status: null });
-  expect([audit(192)[0]!.options, audit(193).length]).toEqual([{ status: "Chess" }, 1]);
+  expect([audit(192)[0]!.options, audit(193).length]).toEqual([{ status: "Chess", channel_id: voice.id }, 1]);
   const ask = (prompts: object[]) => as(owner(), "PUT", `${g()}/onboarding`, { prompts });
   const q = (title: string, id = "0") => ({ id, title, type: 0, options: [{ title: "a", role_ids: [], channel_ids: [] }] });
   const id = (await ask([q("One")])).body.prompts[0].id;
