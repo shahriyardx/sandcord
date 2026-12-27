@@ -1,40 +1,83 @@
-<div class="win" role="group" aria-label="A small model of sandcord that you can try">
-  <div class="room">
-    <div class="rail" aria-hidden="true"><img src="/faces/server.webp" alt="" width="40" height="40"><span></span><span></span></div>
-    <div class="side" aria-hidden="true"><strong>Castle Club</strong><p>Text Channels</p><div>rules</div><div class="on">general</div><div>bot-commands</div><p>Voice Channels</p><div class="voice">Lounge</div></div>
-    <div class="talk"><div class="name">general</div><ul class="chat" id="chat" tabindex="0" aria-live="polite" aria-label="Messages"></ul></div>
-    <div class="people" id="people"></div>
+---
+import { appStyle } from "../app-style.ts";
+import icons from "../icons.json";
+const I = icons as Record<string, string>;
+const rooms = [["Information", ["rules", "announcements"]], ["Community", ["general", "showcase", "bot-commands"]]] as const;
+---
+<style is:inline set:html={appStyle()}></style>
+<div class="window" role="group" aria-label="A small model of sandcord that you can try"><div class="discord">
+  <div class="top" aria-hidden="true"><span class="here"><i class="crumbicon"><img alt="" width="18" height="18" src="/faces/server.webp"></i>Castle Club</span><span class="icon" set:html={I.wrench} /><span class="icon" set:html={I.code} /></div>
+  <div class="left" aria-hidden="true">
+    <div class="rail"><ul>
+      <li><span class="server" set:html={I.logo} /></li><hr>
+      <li class="on"><span class="server"><img alt="" src="/faces/server.webp"></span></li>
+      {["s1", "s2", "s3"].map((s) => <li><span class="server"><img alt="" src={`/faces/${s}.webp`}></span></li>)}
+      <li><span class="server add" set:html={I.plusBig} /></li>
+    </ul></div>
+    <div class="sidebar">
+      <div class="title"><button tabindex="-1" type="button"><span>Castle Club</span><Fragment set:html={I.caret} /></button><span class="icon" set:html={I.invite} /></div>
+      <div class="list">
+        <ul><li><div class="channel"><button tabindex="-1" type="button"><Fragment set:html={I.events} /><span>Events</span></button></div></li></ul><hr>
+        {rooms.map(([name, list]) => <section><div class="category"><button tabindex="-1" type="button"><span>{name}</span><Fragment set:html={I.caret} /></button><span class="icon" set:html={I.plus} /></div>
+          <ul>{list.map((c) => <li class={c === "general" ? "on" : undefined}><div class="channel"><button tabindex="-1" type="button"><Fragment set:html={I.hash} /><span>{c}</span></button>{c === "general" && <><span class="icon gear" set:html={I.inviteSmall} /><span class="icon gear" set:html={I.gearSmall} /></>}</div></li>)}</ul></section>)}
+        <section><div class="category"><button tabindex="-1" type="button"><span>Voice</span><Fragment set:html={I.caret} /></button><span class="icon" set:html={I.plus} /></div>
+          <ul><li><div class="channel"><button tabindex="-1" type="button"><Fragment set:html={I.speaker} /><span>Lounge</span></button></div>
+            <ul class="inside">{["juniper", "theo"].map((p) => <li><button tabindex="-1" type="button"><span class="avatar"><img alt="" width="24" height="24" src={`/faces/${p}.webp`}></span><span>{p}</span></button></li>)}</ul></li></ul></section>
+      </div>
+    </div>
+    <div class="you"><div class="me"><span class="who" id="who"></span><span class="icon" set:html={I.mic} /><span class="icon" set:html={I.headphones} /><span class="icon" set:html={I.gear} /></div></div>
   </div>
-  <div class="dock"><code id="cmd"></code></div>
-</div>
+  <div class="chat">
+    <div class="bar" aria-hidden="true"><Fragment set:html={I.hashBig} /><span class="h1">general</span><span class="topic">Say hello, and be kind.</span><span class="space"></span><span class="icon" set:html={I.threads} /><span class="icon" set:html={I.bell} /><span class="icon" set:html={I.pin} /><span class="icon on" set:html={I.users} /></div>
+    <div class="body">
+      <div class="talk">
+        <div class="messages" id="chat" tabindex="0" aria-label="Messages"><ol aria-live="polite" id="log"></ol></div>
+        <div class="composer"><div class="write"><span class="icon" aria-hidden="true" set:html={I.add} /><div class="rich" id="write" contenteditable="plaintext-only" role="textbox" aria-label="Message #general" data-placeholder="Message #general"></div><span class="icon" aria-hidden="true" set:html={I.sticker} /><span class="icon" aria-hidden="true" set:html={I.smile} /></div><p class="typing"></p></div>
+      </div>
+      <div class="members" id="people" aria-hidden="true"></div>
+    </div>
+  </div>
+</div></div>
+<template id="join" set:html={I.join}></template>
+<div class="dock"><code id="cmd"></code></div>
 <script>
   type Kid = Node | string;
-  const chat = document.getElementById("chat")!, cmd = document.getElementById("cmd")!, list = document.getElementById("people")!;
+  const $ = (id: string) => document.getElementById(id)!, chat = $("chat"), log = $("log"), cmd = $("cmd"), write = $("write");
   const el = (tag: string, cls = "", ...kids: Kid[]) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
   const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, wait = (ms: number) => new Promise((r) => setTimeout(r, calm ? 0 : ms));
-  const face = (who: string) => Object.assign(document.createElement("img"), { src: `/faces/${who.toLowerCase()}.webp`, alt: "" });
-  const put = (e: HTMLElement) => { e.classList.add("new"); chat.append(e); chat.scrollTop = chat.scrollHeight; };
-  const bold = (t: string) => el("b", "", t), at = (t: string) => el("mark", "", "@" + t);
+  const COLOR: Record<string, string> = { nova: "#f47fb0", theo: "#f47fb0", dave: "#57c99b" };
+  function avatar(who: string, size: number, status = "") {
+    const e = el("span", status ? "avatar has" : "avatar", Object.assign(document.createElement("img"), { src: `/faces/${who.toLowerCase()}.webp`, alt: "", width: size, height: size }));
+    e.style.cssText = `width:${size}px;height:${size}px;--size:${size}px;--dot:${size === 40 ? 12 : 10}px`; if (status) e.append(el("i", `status ${status}`)); return e;
+  }
+  const colored = (tag: string, cls: string, who: string) => { const e = el(tag, cls, who); if (COLOR[who] && (who !== "dave" || newbie)) e.style.color = COLOR[who]!; return e; };
+  const time = () => el("time", "", new Date().toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })), bold = (t: string) => el("b", "", t), at = (t: string) => el("span", "mention", "@" + t);
+  const put = (e: HTMLElement) => { const li = el("li", started ? "new" : "", e); log.append(li); while (log.children.length > 60) log.firstChild!.remove(); chat.scrollTop = chat.scrollHeight; };
   function say(who: string, text: Kid[], ...more: Kid[]) {
-    const head = el("div", "", bold(who));
-    if (who === "Gatekeeper") head.append(el("span", "app", "APP"));
-    put(el("li", "msg", face(who), head, el("p", "", ...text), ...more));
+    const head = el("div", "h3", colored("span", "name", who)), face = el("span", "face", avatar(who, 40));
+    if (who === "Gatekeeper") head.append(el("span", "tag", "APP"));
+    head.append(time()); put(el("div", "message first", face, head, el("div", "content", ...text), ...more));
   }
-  let here = false, newbie = false, busy = false, roles: HTMLButtonElement | null = null;
-  function people(fresh = false) {
-    const row = (who: string, cls = "") => el("div", cls, face(who), who), group = (name: string, rows: HTMLElement[]) => (rows.length ? [el("p", "", `${name} \u2014 ${rows.length}`), ...rows] : []);
-    list.replaceChildren(...group("Newbie", here && newbie ? [row("dave", "newbie new")] : []), ...group("Online", [...(here && !newbie ? [row("dave", fresh ? "new" : "")] : []), row("Gatekeeper"), row("maple"), row("nova"), row("pixel")]));
+  let started = false, here = false, newbie = false, busy = false, me = "nova", roles: HTMLButtonElement | null = null;
+  function people() {
+    const row = (who: string, status: string, note = "") => { const e = el("div", "person", avatar(who, 32, status), el("span", "", colored("b", "", who), ...(who === "Gatekeeper" ? [el("span", "tag", "APP")] : []), ...(note ? [el("small", "", note)] : []))); if (status === "offline") e.style.opacity = ".35"; return e; };
+    const group = (name: string, rows: HTMLElement[]) => (rows.length ? [el("section", "", el("div", "h2", `${name} \u2014 ${rows.length}`), ...rows)] : []);
+    $("people").replaceChildren(...group("Team", [row("nova", "online"), row("theo", "dnd")]), ...group("Newbie", here && newbie ? [row("dave", "online")] : []), ...group("Online", [...(here && !newbie ? [row("dave", "online")] : []), row("Gatekeeper", "online", `Watching ${here ? 8 : 7} members`), row("juniper", "online"), row("maple", "idle"), row("pixel", "online")]), ...group("Offline", [row("omar", "offline")]));
+    $("who").replaceChildren(avatar(me, 32, "online"), el("span", "", bold(me), el("small", "", "Online")));
   }
+  const pong = async () => { await wait(400); say("Gatekeeper", ["pong"]); };
   // Each action: its label, the same thing as a real command, when it is possible, and what happens.
   const ACTIONS: [string, string, () => boolean, () => Promise<void>][] = [
     ["Join as dave", "sandcord join dave --wait", () => !here, async () => {
-      here = true; newbie = false; people(true); put(el("li", "joined", bold("dave"), " just joined the server.")); await wait(500);
-      roles = Object.assign(document.createElement("button"), { type: "button", className: "inchat", textContent: "Pick roles", onclick: () => act(2) });
-      say("Gatekeeper", ["Welcome ", at("dave"), "!"], el("div", "embed", bold("You are member 5"), "Read the rules, then pick your roles."), roles);
+      here = true; newbie = false; me = "dave"; people();
+      put(el("div", "message system", ($("join") as HTMLTemplateElement).content.cloneNode(true), el("p", "", "A wild ", el("span", "name", "dave"), " appeared. ", time()))); await wait(500);
+      roles = Object.assign(document.createElement("button"), { type: "button", className: "press", textContent: "Pick roles", onclick: () => act(2) });
+      const embed = el("div", "embed", el("div", "", bold("You are member 8"), el("p", "", "Read the rules, then pick your roles."))); embed.style.borderColor = "#f2b456";
+      say("Gatekeeper", ["Welcome ", at("dave"), "!"], embed, roles);
     }],
-    ["Write !ping", 'sandcord send "#general" "!ping" --as dave --wait', () => here, async () => { say("dave", ["!ping"]); await wait(400); say("Gatekeeper", ["pong"]); }],
+    ["Write !ping", 'sandcord send "#general" "!ping" --as dave --wait', () => here, async () => { say("dave", ["!ping"]); await pong(); }],
     ["Press its button", 'sandcord click "Pick roles" --as dave', () => here && !!roles, async () => { roles!.disabled = true; roles = null; await wait(300); newbie = true; people(); say("Gatekeeper", [at("dave"), " is now a Newbie."]); }],
-    ["Ban dave", "sandcord ban dave --as nova --wait", () => here, async () => { here = false; people(); if (roles) roles.disabled = true; roles = null; await wait(250); say("Gatekeeper", [bold("dave"), " was banned by ", at("nova"), "."]); }],
+    ["Ban dave", "sandcord ban dave --as nova --wait", () => here, async () => { here = false; me = "nova"; people(); if (roles) roles.disabled = true; roles = null; await wait(250); say("Gatekeeper", [at("nova"), " banned dave."]); }],
   ];
   const buttons = ACTIONS.map(([label], i) => { const b = Object.assign(document.createElement("button"), { type: "button", className: "act", textContent: label, onclick: () => act(i) }); cmd.before(b); return b; });
   function draw() { ACTIONS.forEach(([, , can], i) => { buttons[i]!.disabled = busy || !can(); buttons[i]!.classList.toggle("go", i === 0 && !here); }); }
@@ -44,5 +87,18 @@
     try { await ACTIONS[i]![3](); } finally { busy = false; draw(); }
     if (document.activeElement === document.body) buttons.find((b) => !b.disabled)?.focus({ preventScroll: true });
   }
-  people(); say("maple", ["Did you change the welcome message?"]); say("nova", ["Yes, and it gives new people a role now."]); say("pixel", ["Then someone must join. Who has an alt account?"]); say("nova", ["No need. I run it in sandcord."]); draw();
+  write.onkeydown = async (e) => {
+    if (e.key !== "Enter" || e.shiftKey || e.isComposing) return;
+    e.preventDefault();
+    const text = write.innerText.trim().slice(0, 300); if (!text || busy) return;
+    write.textContent = ""; cmd.textContent = `sandcord send "#general" ${JSON.stringify(text)} --as ${me} --wait`; say(me, [text]);
+    if (text.toLowerCase() === "!ping") { busy = true; draw(); await pong(); busy = false; draw(); }
+  };
+  people(); say("maple", ["Did you change the welcome message?"]); say("nova", ["Yes, and it gives new people a role now."]); say("pixel", ["Then someone must join. Who has an alt account?"]); say("nova", ["No need. I run it in sandcord."]); draw(); started = true;
 </script>
+<style is:global>
+  .window .rail .server svg { width: 26px; } .window .topic { flex: 0 1 auto; } .window .who small { color: var(--dim); }
+  .window .press { margin-top: 6px; height: 32px; padding: 0 16px; border-radius: 8px; background: #5865f2; color: #fff; font-size: 14px; font-weight: 500; } .window .press:hover:enabled { background: #4752c4; }
+  .window .avatar img { height: 100%; } .window [aria-hidden] :is(button, .icon, .server) { cursor: default; }
+  @media (prefers-reduced-motion: no-preference) { .window .new { animation: in .22s ease-out; } @keyframes in { from { opacity: 0; transform: translateY(6px); } } }
+</style>

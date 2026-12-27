@@ -4,6 +4,7 @@
 !bun.lock
 !docs/guide.md
 !apps/site
+!apps/web/src/style.css
 !apps/*/package.json
 !packages/npm/package.json
 !e2e/package.json
