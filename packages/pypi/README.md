@@ -39,6 +39,19 @@ bot = hikari.GatewayBot(token, rest_url="http://127.0.0.1:4500/api/v10")
 Your token stays the same. Remove these lines to go back to real Discord.
 The guide has [other libraries](https://sandcord.com/guide/more-libraries/) and [voice bots](https://sandcord.com/guide/voice-bots/).
 
+## Test with pytest
+
+Put `sandcord_bot = bot.py` in `pytest.ini`. Your bot needs no change.
+
+```python
+def test_welcome(sandbox):
+    dave = sandbox.join("dave")
+    dave.sees("Welcome dave!")
+    assert dave.run("/ping").text == "pong"
+```
+
+People can also click, fill in forms, vote, join voice and more. See the [pytest guide](https://sandcord.com/guide/test-a-python-bot-with-pytest/).
+
 ## Test from a script
 
 Every action is also a command. It fails if the bot does not answer.
