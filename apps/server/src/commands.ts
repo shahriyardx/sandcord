@@ -84,3 +84,19 @@ export function mayUse(w: World, app: App, command: Command, userId: ID, c: Chan
   const need = b.default_member_permissions;
   return need == null || (need !== "0" && (perms & BigInt(need)) === BigInt(need));
 }
+
+/** Can a person who installed the app use this command here? The rules of the server for the app do not count then. */
+function mayUseOwn(w: World, app: App, command: Command, userId: ID, c: Channel): boolean {
+  const b = command.body as Any, where = c.guild_id ? 0 : c.type === 1 && c.recipient_ids!.includes(app.id) ? 1 : 2;
+  if (command.guild_id !== null || !app.user_installs?.includes(userId) || !b.integration_types?.includes(1)) return false;
+  if (b.contexts ? !b.contexts.includes(where) : where && b.dm_permission === false) return false;
+  if (!c.guild_id) return true;
+  const place = c.thread ? w.channels.get(c.parent_id!) ?? c : c;
+  return !(b.nsfw && !place.nsfw) && !!(w.permissions(userId, c.guild_id, c) & P.USE_APPLICATION_COMMANDS);
+}
+/** Who gives a person this command here: the server ("0"), the person ("1"), or both. Null: nobody. */
+export function ownersOf(w: World, app: App, command: Command, userId: ID, c: Channel): Record<string, ID> | null {
+  const types = (command.body as Any).integration_types ?? [0], here = c.guild_id ? !!w.member(c.guild_id, app.id) : c.type === 1 && c.recipient_ids!.includes(app.id);
+  const out = { ...(here && types.includes(0) && mayUse(w, app, command, userId, c) ? { 0: c.guild_id ?? "0" } : {}), ...(mayUseOwn(w, app, command, userId, c) ? { 1: userId } : {}) };
+  return Object.keys(out).length ? out : null;
+}

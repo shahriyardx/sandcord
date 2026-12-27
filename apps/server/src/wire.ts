@@ -181,7 +181,7 @@ export const attachment = (w: World, channelId: ID, a: Attachment) => {
 };
 
 const metadata = (w: World, i: InteractionInfo, guildId: ID | null): any => ({
-  id: i.id, type: i.type, user: user(w.users.get(i.user_id)!), authorizing_integration_owners: { 0: guildId ?? "0" },
+  id: i.id, type: i.type, user: user(w.users.get(i.user_id)!), authorizing_integration_owners: i.owners ?? { 0: guildId ?? "0" },
   ...(i.original ? { original_response_message_id: i.original } : {}), ...(i.name ? { name: i.name, command_type: i.command_type } : {}),
   ...(i.target_user ? { target_user: user(w.users.get(i.target_user)!) } : {}), ...(i.target_message ? { target_message_id: i.target_message } : {}),
   ...(i.type === 3 ? { interacted_message_id: i.source } : {}), ...(i.parent ? { triggering_interaction_metadata: metadata(w, i.parent, guildId) } : {}),
@@ -267,7 +267,7 @@ export const application = (w: World, a: App) => {
     id: a.id, name: u.username, icon: u.avatar, description: a.description ?? "", summary: "", type: null,
     bot_public: true, bot_require_code_grant: false, verify_key: w.appKey(a).public_key, flags, flags_new: String(flags), eligible_oauth2_scopes: ["bot", "applications.commands"], owner: user(owner), team: null, bot: user(u),
     max_participants: null, redirect_uris: a.redirect_uris ?? [], interactions_endpoint_url: a.interactions_endpoint_url ?? null, event_webhooks_url: a.event_webhooks_url ?? null, event_webhooks_status: a.event_webhooks_status ?? 1, event_webhooks_types: a.event_webhooks_types ?? [], role_connections_verification_url: a.role_connections_verification_url ?? null,
-    approximate_guild_count: w.guildsOf(a.id).length, approximate_user_install_count: 0, approximate_user_authorization_count: 0,
+    approximate_guild_count: w.guildsOf(a.id).length, approximate_user_install_count: a.user_installs?.length ?? 0, approximate_user_authorization_count: 0,
     explicit_content_filter: 0, integration_types_config: { "0": {} }, ...a.about,
   };
 };

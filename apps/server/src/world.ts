@@ -1055,7 +1055,7 @@ export class World {
     if (c.type === 1) {
       const other = this.users.get(c.recipient_ids!.find((id) => id !== author)!)!;
       if (other.dms_open === false) throw new ApiError(403, 50007, "Cannot send messages to this user");
-      if (!this.guildsOf(author).some((g) => this.member(g.id, other.id))) throw new ApiError(403, 50278, "Cannot send messages to this user due to having no mutual guilds");
+      if (!this.guildsOf(author).some((g) => this.member(g.id, other.id)) && !this.apps.get(author)?.user_installs?.includes(other.id)) throw new ApiError(403, 50278, "Cannot send messages to this user due to having no mutual guilds");
     }
     const parts = this.#checkBody(body);
     const forward = Number(body.message_reference?.type) === 1 ? this.#forward(author, body.message_reference!) : null;

@@ -2,7 +2,7 @@ import { MAX_FILE } from "./files.ts";
 import { launch } from "./features/lobbies.ts";
 import { owned } from "./features/shop.ts";
 import { createPrivateKey, randomBytes, sign } from "node:crypto";
-import { mayUse } from "./commands.ts";
+import { ownersOf } from "./commands.ts";
 import { checkComponents, flat } from "./components.ts";
 import { invalidForm } from "./embeds.ts";
 import type { Gateway } from "./gateway.ts";
@@ -18,10 +18,12 @@ type Any = Record<string, any>;
 export type Result = { id: ID; result: "message" | "deferred" | "update" | "modal" | "choices" | "launch" | "premium" | "failed"; message_id?: ID; modal?: Any; choices?: Any[]; text?: string; activity?: Activity };
 interface Interaction {
   id: ID; token: string; app_id: ID; type: number; user_id: ID; channel_id: ID; at: number; info: InteractionInfo;
-  state: "waiting" | "answered" | "failed"; source_id?: ID; original_id?: ID; modal?: Any; /** The person sent the form. */ sent?: boolean; settle: (r: Omit<Result, "id">) => void;
+  state: "waiting" | "answered" | "failed"; source_id?: ID; original_id?: ID; modal?: Any; /** The person sent the form. */ sent?: boolean; /** The app is not here itself. */ guest: boolean; /** Only the person may see the answers. */ quiet: boolean; more?: number; settle: (r: Omit<Result, "id">) => void;
 }
 const LIFE = 15 * 60_000;
 const EPHEMERAL = 64, LOADING = 128;
+/** What an app can do that works for one person only. */
+const GUEST = P.ATTACH_FILES | P.EMBED_LINKS | P.MENTION_EVERYONE;
 
 /** Reads a file that our own page sends as { filename, data: "data:..." }. */
 const upload = (f: any, key: string): Upload => {
@@ -61,10 +63,11 @@ export class Interactions {
   /** The commands that one person can use in a channel. */
   available(userId: ID, channelId: ID) {
     const w = this.world, c = w.channel(userId, channelId);
-    return [...w.apps.values()].filter((a) => this.#present(a, c)).flatMap((a) => a.commands.filter((x) => mayUse(w, a, x, userId, c))
+    return [...w.apps.values()].flatMap((a) => a.commands.filter((x) => ownersOf(w, a, x, userId, c))
       .map((x) => ({ ...wire.command(a, x), bot: wire.user(w.users.get(a.id)!) })));
   }
-  #present(a: App, c: Channel) { return c.guild_id ? !!this.world.member(c.guild_id, a.id) : !!c.recipient_ids?.includes(a.id); }
+  /** Is the app here, for all people or for this one? */
+  #present(a: App, c: Channel, user: ID) { return (c.guild_id ? !!this.world.member(c.guild_id, a.id) : !!c.recipient_ids?.includes(a.id)) || !!a.user_installs?.includes(user); }
 
   /** The newest form that a bot opened for a person, and that is not sent yet. */
   form(userId: ID) {
@@ -84,8 +87,10 @@ export class Interactions {
 
     if (type === 2 || type === 4) {
       const app = w.apps.get(String(b.app_id)), command = app?.commands.find((x) => x.id === b.command_id);
-      if (!app || !command || !this.#present(app, c)) throw new ApiError(404, 10063, "Unknown application command");
-      if (!mayUse(w, app, command, user.id, c)) throw new ApiError(403, 50013, "You cannot use this command here.");
+      if (!app || !command || !this.#present(app, c, user.id)) throw new ApiError(404, 10063, "Unknown application command");
+      const owners = ownersOf(w, app, command, user.id, c);
+      if (owners) info.owners = owners;
+      else throw new ApiError(403, 50013, "You cannot use this command here.");
       found.app = appId = app.id;
       data = this.#command(command, b, found, type === 4, info);
     } else if (type === 3) {
@@ -97,6 +102,7 @@ export class Interactions {
       found.app = appId = owner;
       data = { custom_id: part.custom_id, component_type: part.type, id: part.id, ...(part.min_values !== undefined ? { values: found.values(part, b.values) } : {}), ...(part.type !== 2 && part.type !== 3 ? found.json() : {}) };
       info.source = message.id;
+      if (message.interaction?.owners) info.owners = message.interaction.owners;
     } else if (type === 5) {
       found.app = appId = parent!.app_id;
       if (parent!.source_id) message = w.messages.get(parent!.source_id);
@@ -109,14 +115,18 @@ export class Interactions {
       };
       data = { custom_id: parent!.modal!.custom_id, components: parent!.modal!.components.map(answer), ...found.json() };
       info.parent = parent!.info;
+      if (parent!.info.owners) info.owners = parent!.info.owners;
       parent!.sent = true;
     } else throw invalidForm("type", "BASE_TYPE_CHOICES", "Value must be one of (2, 3, 4, 5).");
 
     const guild = c.guild_id ? w.guilds.get(c.guild_id)! : undefined, perms = (id: ID) => w.permissions(id, c.guild_id, c).toString();
+    // The app is not in this server or chat itself: it works for one person only.
+    const guest = !!info.owners && !info.owners["0"], mine = guild ? w.permissions(user.id, guild.id, c) : 0n;
+    const quiet = guest && !!guild && (mine & (P.USE_EXTERNAL_APPS | P.SEND_MESSAGES)) !== (P.USE_EXTERNAL_APPS | P.SEND_MESSAGES);
     let settle!: Interaction["settle"];
     const settled = new Promise<Omit<Result, "id">>((f) => { settle = f; });
     const i: Interaction = {
-      id: info.id, token: `aW50ZXJhY3Rpb246${randomBytes(48).toString("base64url")}`, app_id: appId, type, user_id: user.id, channel_id: c.id, at: Date.now(), info, state: "waiting", source_id: message?.id, settle,
+      id: info.id, token: `aW50ZXJhY3Rpb246${randomBytes(48).toString("base64url")}`, app_id: appId, type, user_id: user.id, channel_id: c.id, at: Date.now(), info, state: "waiting", source_id: message?.id, settle, guest, quiet,
     };
     for (const [k, old] of this.#byToken) if (Date.now() - old.at > LIFE) this.#byToken.delete(k);
     this.#byToken.set(i.token, i);
@@ -125,7 +135,7 @@ export class Interactions {
       id: i.id, application_id: appId, type, data, token: i.token, version: 1, channel_id: c.id, channel: { ...wire.channel(w, c, appId), permissions: perms(user.id) },
       ...(guild ? { guild_id: guild.id, guild: { id: guild.id, locale: w.settings(guild).preferred_locale, features: [] }, guild_locale: w.settings(guild).preferred_locale, member: { ...wire.member(w, w.member(guild.id, user.id)!), permissions: perms(user.id) } } : { user: wire.user(user) }),
       ...(message ? { message: wire.message(w, message, appId) } : {}),
-      app_permissions: perms(appId), locale: String(b.locale ?? "en-US"), entitlements: owns, entitlement_sku_ids: owns.map((x) => x.sku_id), authorizing_integration_owners: { 0: guild?.id ?? "0" }, context: guild ? 0 : 1, attachment_size_limit: MAX_FILE,
+      app_permissions: guest || !guild ? (guild ? GUEST & mine : c.type === 1 && c.recipient_ids!.includes(appId) ? GUEST | P.USE_EXTERNAL_EMOJIS : GUEST).toString() : perms(appId), locale: String(b.locale ?? "en-US"), entitlements: owns, entitlement_sku_ids: owns.map((x) => x.sku_id), authorizing_integration_owners: info.owners ?? { 0: guild?.id ?? "0" }, context: guild ? 0 : c.type === 1 && c.recipient_ids!.includes(appId) ? 1 : 2, attachment_size_limit: MAX_FILE,
     };
     const fail = (text: string) => { if (i.state === "waiting") { i.state = "failed"; settle({ result: "failed", text }); } };
     const timer = setTimeout(() => fail("The application did not respond"), this.wait);
@@ -190,7 +200,7 @@ export class Interactions {
     if (!this.#answerable(i, t)) throw invalidForm("type", "INTERACTION_TYPE_INVALID", "This callback type cannot answer this interaction.");
     let message: Message | undefined, activity: Activity | undefined, result: Omit<Result, "id">;
     if (t === 4 || t === 5) {
-      const flags = Number(data.flags) || 0;
+      const flags = Number(data.flags) | (i.quiet ? EPHEMERAL : 0);
       message = this.#send(i, t === 5 ? { flags: flags & EPHEMERAL } : data, uploads, {
         flags: flags & (t === 5 ? EPHEMERAL : EPHEMERAL | MAY_SET) | (t === 5 ? LOADING : 0), type: i.type === 2 ? (i.info.command_type === 1 ? 20 : 23) : i.source_id ? 19 : 0, reply_to: i.type === 2 ? null : i.source_id ?? null,
       });
@@ -240,7 +250,8 @@ export class Interactions {
   followUp(appId: ID, token: string, body: Any, uploads: Upload[]): Message {
     const i = this.#open(appId, token), first = i.original_id ? this.world.messages.get(i.original_id) : undefined;
     if (first && first.flags & LOADING) return this.world.rewrite(first, body, uploads);
-    const flags = Number(body.flags) || 0;
+    if (i.guest && (i.more = (i.more ?? 0) + 1) > 5) throw new ApiError(400, 40094, "This interaction has hit the maximum number of follow up messages");
+    const flags = Number(body.flags) | (i.quiet ? EPHEMERAL : 0);
     return this.#send(i, body, uploads, { flags: flags & EPHEMERAL, type: first ? 19 : 0, reply_to: first?.id ?? null });
   }
   /** `id` is a message, or "@original" for the first answer. */

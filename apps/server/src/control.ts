@@ -9,11 +9,11 @@ import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
 import { makeToken, parseJson } from "./ids.ts";
 import { P } from "./permissions.ts";
-import { errorBody, json, type Limits } from "./rest.ts";
+import { installWays, errorBody, json, type Limits } from "./rest.ts";
 import { ApiError } from "./types.ts";
 import * as wire from "./wire.ts";
 import { str, SYSTEM, type World } from "./world.ts";
-import { authorize, checkRedirect, SCOPES, setConnections, setRoleLinks } from "./features/oauth.ts";
+import { installFor, authorize, checkRedirect, SCOPES, setConnections, setRoleLinks } from "./features/oauth.ts";
 import { lobby, setActivity } from "./features/lobbies.ts";
 import { buy, changeSubscription, createSku, deleteSku, entitlement, skuJson, subscription } from "./features/shop.ts";
 import { guildSound, soundsOf, voiceEffect } from "./features/sounds.ts";
@@ -34,7 +34,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     return json({
       users: [...world.users.values()].map((u) => ({ ...u, primary_guild: u.tag ?? null })),
       bots: [...world.apps.values()].map((a) => ({ id: a.id, online: online.includes(a.id), privileged_intents: a.privileged_intents, commands: a.commands.map((x) => ({ id: x.id, guild_id: x.guild_id, name: x.body.name, type: x.body.type ?? 1, description: x.body.description ?? "" })),
-        public_key: world.appKey(a).public_key, interactions_endpoint_url: a.interactions_endpoint_url ?? null, event_webhooks_url: a.event_webhooks_url ?? null, event_webhooks_types: a.event_webhooks_types ?? [], redirect_uris: a.redirect_uris ?? [], role_metadata: a.role_metadata ?? [], description: a.description ?? "", tags: a.about?.tags ?? [], install_params: a.about?.install_params ?? null, role_connections_verification_url: a.role_connections_verification_url ?? null })),
+        public_key: world.appKey(a).public_key, interactions_endpoint_url: a.interactions_endpoint_url ?? null, event_webhooks_url: a.event_webhooks_url ?? null, event_webhooks_types: a.event_webhooks_types ?? [], redirect_uris: a.redirect_uris ?? [], role_metadata: a.role_metadata ?? [], description: a.description ?? "", tags: a.about?.tags ?? [], install_params: a.about?.install_params ?? null, ways: Object.keys(a.about?.integration_types_config ?? { "0": {} }), user_installs: a.user_installs ?? [], role_connections_verification_url: a.role_connections_verification_url ?? null })),
       rate_limits: limits.on,
       guilds: [...world.guilds.values()].map((g) => ({
         ...wire.guild(world, g), channels: world.channelsOf(g.id).map((c) => wire.channel(world, c)), members: world.membersOf(g.id).map((m) => wire.member(world, m)),
@@ -158,10 +158,12 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
       if (odd !== undefined || p && !/^\d{1,20}$/.test(String(p.permissions ?? "0"))) throw new ApiError(400, 50035, odd !== undefined ? `Unknown scope "${odd}".` : "Permissions must be a number.");
       a.about = { ...a.about, install_params: p && { scopes, permissions: String(p.permissions ?? "0") } };
     }
+    if (b.integration_types_config !== undefined) a.about = { ...a.about, integration_types_config: installWays(b.integration_types_config) };
     world.apps.set(a.id, a);
   });
   /** The person presses "Authorize", or "Cancel" with `deny`. With `check`, it only tells what the app wants. */
   post("/oauth2/authorize", (b) => authorize(world, b));
+  post("/app/uninstall", (b) => installFor(world, id(b, "app_id"), id(b, "user_id"), false));
   post("/connections", (b) => setConnections(world, id(b, "user_id"), b.connections));
   post("/role/links", (b) => setRoleLinks(world, b));
   app.get("/shop/:app", (c) => {

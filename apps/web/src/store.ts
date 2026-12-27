@@ -34,7 +34,7 @@ export interface Message {
   [more: string]: any;
 }
 export interface Server {
-  users: User[]; bots: { id: string; online: boolean; privileged_intents: number; commands: { id: string; guild_id: string | null; name: string; type: number; description: string }[]; public_key: string; interactions_endpoint_url: string | null; event_webhooks_url: string | null; event_webhooks_types: string[]; redirect_uris: string[]; description: string; tags: string[]; install_params: { scopes: string[]; permissions: string } | null; role_connections_verification_url: string | null; role_metadata: { type: number; key: string; name: string; description: string }[] }[]; rate_limits: boolean;
+  users: User[]; bots: { id: string; online: boolean; privileged_intents: number; commands: { id: string; guild_id: string | null; name: string; type: number; description: string }[]; public_key: string; interactions_endpoint_url: string | null; event_webhooks_url: string | null; event_webhooks_types: string[]; redirect_uris: string[]; description: string; tags: string[]; /** "0" is a server, "1" is a person. */ ways: string[]; user_installs: string[]; install_params: { scopes: string[]; permissions: string } | null; role_connections_verification_url: string | null; role_metadata: { type: number; key: string; name: string; description: string }[] }[]; rate_limits: boolean;
   guilds: (Omit<Guild, "stage_instances" | "soundboard_sounds" | "voice_states" | "permissions" | "threads">)[];
 }
 

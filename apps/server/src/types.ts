@@ -44,7 +44,9 @@ export interface App { id: ID; privileged_intents: number; commands: Command[]; 
   command_permissions?: Record<string, CommandPermission[]>;
   interactions_endpoint_url?: string | null;
   /** What the app says about itself, in Discord's own format. */
-  about?: { tags?: string[]; custom_install_url?: string | null; install_params?: { scopes: string[]; permissions: string } | null; cover_image?: string | null; integration_types_config?: Record<string, object> };
+  about?: { tags?: string[]; custom_install_url?: string | null; install_params?: { scopes: string[]; permissions: string } | null; cover_image?: string | null; integration_types_config?: Record<string, { oauth2_install_params?: { scopes: string[]; permissions: string } }> };
+  /** The people who installed the app for themselves. */
+  user_installs?: ID[];
   /** Status 1 is off, 2 is on. */
   event_webhooks_url?: string | null; event_webhooks_status?: 1 | 2; event_webhooks_types?: string[];
   redirect_uris?: string[]; role_metadata?: RoleMetadata[]; role_connections_verification_url?: string | null;
@@ -61,6 +63,8 @@ export interface InteractionInfo {
   /** What opened the form. */
   parent?: InteractionInfo;
   original?: ID;
+  /** Who has the app: "0" is the server, or 0 in a private chat, and "1" is a person who installed it. */
+  owners?: Record<string, ID>;
 }
 export interface Command { id: ID; guild_id: ID | null; body: Record<string, unknown> }
 

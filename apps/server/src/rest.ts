@@ -118,6 +118,12 @@ const WEBHOOK_EVENTS = ["APPLICATION_AUTHORIZED", "APPLICATION_DEAUTHORIZED", "E
 const RATES: [RegExp, number, number][] = [[/^(PUT|DELETE) .*\/reactions/, 1, 0.25], [/^(POST|PATCH) \/channels\/\d+\/messages(\/:id)?$/, 5, 5], [/^DELETE \/channels\/\d+\/messages\/:id$/, 5, 1]];
 const limited = (wait: number, global = false) => new ApiError(429, 0, "You are being rate limited.", undefined, { retry_after: Math.ceil(wait * 1000) / 1000, global });
 
+/** The ways to install an app: "0" is a server and "1" is a person. */
+export function installWays(v: unknown) {
+  const ways = object(v), wrong = Object.keys(ways).find((k) => k !== "0" && k !== "1");
+  if (wrong !== undefined || !Object.keys(ways).length) throw invalidForm("integration_types_config", "BASE_TYPE_CHOICES", "Keys must be one of (0, 1).");
+  return Object.fromEntries(Object.entries(ways).map(([k, x]) => { const p = object(x).oauth2_install_params; return [k, p ? { oauth2_install_params: { scopes: list(object(p).scopes).map(String), permissions: String(object(p).permissions ?? "0") } } : {}]; }));
+}
 export function createRest(world: World, log: Log, limits: Limits, interactions: Interactions): Hono<Env> {
   const api = new Hono<Env>();
   const plain = (path: string) => path.replace(/^\/api(\/v\d+)?/, "");
@@ -232,9 +238,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     if (icon !== undefined) world.editUser(app.id, { avatar: icon });
     if (events.cover_image !== undefined) { const cover = world.files.putImage("app-icons", app.id, events.cover_image), { cover_image: _, ...rest } = app.about ?? {}; app.about = { ...rest, ...(cover ? { cover_image: cover } : {}) }; }
     if (events.integration_types_config !== undefined) {
-      const ways = object(events.integration_types_config), wrong = Object.keys(ways).find((k) => k !== "0" && k !== "1");
-      if (wrong !== undefined) throw invalidForm("integration_types_config", "BASE_TYPE_CHOICES", "Keys must be one of (0, 1).");
-      app.about = { ...app.about, integration_types_config: Object.fromEntries(Object.entries(ways).map(([k, v]) => { const p = object(v).oauth2_install_params; return [k, p ? { oauth2_install_params: { scopes: list(object(p).scopes).map(String), permissions: String(object(p).permissions ?? "0") } } : {}]; })) };
+      app.about = { ...app.about, integration_types_config: installWays(events.integration_types_config) };
     }
     if (events.flags !== undefined) app.privileged_intents = wire.intentsOf(Number(events.flags));
     if (events.event_webhooks_types !== undefined) {

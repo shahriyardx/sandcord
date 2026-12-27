@@ -3,6 +3,7 @@ import { Input } from "@/components/ui/input";
 import { Choice, Combo, options, Tick } from "./controls.tsx";
 import { Button } from "@/components/ui/button";
 import { Copy, Plus } from "lucide-react";
+import { Grid, UserRound } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { PROVIDERS } from "@sandcord/server/src/providers.ts";
@@ -29,18 +30,18 @@ function useRead<T>(path: string, empty: T): T {
 // ---- The page where a person lets an app in ----
 const SCOPES: Record<string, string> = {
   identify: "See your username and picture", email: "See your email address", connections: "See your connected accounts", guilds: "See which servers you are in", "guilds.join": "Add you to servers", "guilds.members.read": "See your nickname and roles in servers",
-  bot: "Add a bot to a server", "applications.commands": "Add commands to a server", "webhook.incoming": "Add a webhook to a channel", "role_connections.write": "Change what your linked roles know about you", openid: "Confirm who you are",
+  bot: "Add a bot to a server", "applications.commands": "Create commands", "webhook.incoming": "Add a webhook to a channel", "role_connections.write": "Change what your linked roles know about you", openid: "Confirm who you are",
   "applications.commands.update": "Change the commands of the app", "applications.commands.permissions.update": "Change who can use the commands", "applications.entitlements": "See what you bought", "sdk.social_layer": "Send messages and join lobbies for you",
 };
 /** What was in the address. The server checks each value again. */
 export function readLink(search: string): Any {
   const q = new URLSearchParams(search), out: Any = {};
-  for (const k of ["client_id", "response_type", "redirect_uri", "scope", "state", "permissions", "guild_id", "code_challenge", "code_challenge_method", "nonce", "prompt"]) if (q.has(k)) out[k] = q.get(k);
+  for (const k of ["client_id", "response_type", "redirect_uri", "scope", "state", "permissions", "guild_id", "integration_type", "code_challenge", "code_challenge_method", "nonce", "prompt"]) if (q.has(k)) out[k] = q.get(k);
   return out;
 }
 export function Authorize() {
-  const { server, me } = useStore(), link = readLink(location.search), [info, setInfo] = useState<Any | null>(null), [wrong, setWrong] = useState(""), [guild, setGuild] = useState(""), [channel, setChannel] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false);
-  const post = (more: object) => fetch("/sandcord/oauth2/authorize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...link, user_id: me, ...more }) })
+  const { server, me } = useStore(), link = readLink(location.search), [info, setInfo] = useState<Any | null>(null), [wrong, setWrong] = useState(""), [guild, setGuild] = useState(""), [channel, setChannel] = useState(""), [done, setDone] = useState(false), [busy, setBusy] = useState(false), [way, setWay] = useState<string | undefined>(link.integration_type);
+  const post = (more: object) => fetch("/sandcord/oauth2/authorize", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...link, ...(way ? { integration_type: way } : {}), user_id: me, ...more }) })
     .then(async (r) => { const b = await r.json(); if (!r.ok) throw new Error([b.message, ...Object.values(b.errors ?? {}).map((e: any) => e._errors?.[0]?.message)].filter(Boolean).join(": ")); return b; });
   const finish = (more: object) => { setBusy(true); post(more).then((r) => { if (r.location) location.href = r.location; else setDone(true); }, (e) => { setBusy(false); setWrong(e.message); }); };
   useEffect(() => {
@@ -53,14 +54,17 @@ export function Authorize() {
       setInfo(i); setGuild(i.guilds.find((g: Any) => g.id === link.guild_id)?.id ?? i.guilds[0]?.id ?? ""); setChannel("");
     }, (e) => here && setWrong(e.message));
     return () => { here = false; };
-  }, [me]);
+  }, [me, way]);
   if (!server) return <div className="loading">Loading…</div>;
   const perms = info ? Object.entries(P).filter(([, bit]) => BigInt(info.permissions) & bit).map(([k]) => words(k)) : [], channels = server.guilds.filter((g) => info?.guilds.some((x: Any) => x.id === g.id)).flatMap((g) => g.channels.filter((c) => c.type === 0 || c.type === 5).map((c): [string, string] => [c.id, `${g.name} / #${c.name}`]));
   return (
     <main className="authorize">
       <section>
         <FieldRow field={{ name: "who", label: "You are", type: "select", options: select(people(server)) }} value={me} onChange={(id) => set({ me: id })} />
-        {wrong ? <><h1>This address does not work</h1><p role="alert">{wrong}</p></> : done ? <><h1>Done</h1><p>{info?.application.name} is now in your server.</p><Button asChild><a href="/">Open the server</a></Button></> : info && <>
+        {wrong ? <><h1>This address does not work</h1><p role="alert">{wrong}</p></> : done ? <><h1>Done</h1><p>{info?.own ? `You can use ${info.application.name} in all your servers and chats now.` : `${info?.application.name} is now in your server.`}</p><Button asChild><a href="/">Open the server</a></Button></> : info && !way && !link.scope && info.ways.length > 1 ? <>
+          <h1><Avatar user={{ ...info.application.bot }} size={48} /> {info.application.name}</h1><p>Where do you want to add this app?</p>
+          <div className="grid gap-2">{([["1", "Add to My Apps", "Use this app everywhere!", <UserRound size={24} />], ["0", "Add to Server", "Customize your server", <Grid size={24} />]] as const).filter(([id]) => info.ways.includes(id)).map(([id, name, about, icon]) => <button key={id} className="flex items-center gap-4 rounded-lg border border-border bg-black/20 p-4 text-left hover:bg-white/5" onClick={() => setWay(id)}>{icon}<span><b className="block text-white">{name}</b><small className="text-muted-foreground">{about}</small></span></button>)}</div>
+        </> : info && <>
           <h1><Avatar user={{ ...info.application.bot }} size={48} /> {info.application.name}</h1><p>wants to do this:</p>
           <ul>{info.scopes.map((s: string) => <li key={s}>{SCOPES[s] ?? s}</li>)}</ul>
           {info.needs_guild && (info.guilds.length ? <FieldRow field={{ name: "g", label: "Add to server", type: "select", options: info.guilds.map((g: Any) => [g.id, g.added ? `${g.name} (already there)` : g.name]) }} value={guild} onChange={setGuild} /> : <p role="alert">You need the right “Manage server” in a server. Choose another person above.</p>)}

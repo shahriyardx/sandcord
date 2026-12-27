@@ -61,14 +61,27 @@ export function checkRedirect(text: unknown): string {
   return String(text);
 }
 
+/** A person gets an app for themselves, or removes it. */
+export function installFor(w: World, appId: ID, userId: ID, on: boolean): void {
+  const app = w.apps.get(appId);
+  if (!app) throw unknown("Application", 10002);
+  const others = (app.user_installs ?? []).filter((id) => id !== userId);
+  if (!on && others.length === (app.user_installs ?? []).length) return;
+  w.apps.set(app.id, { ...app, user_installs: on ? [...others, userId] : others });
+  if (!on) w.tellApp(app.id, "APPLICATION_DEAUTHORIZED", { user: wire.user(w.requireUser(userId)) });
+  for (const g of w.guildsOf(userId)) w.emit({ t: "SANDCORD_REFRESH", guild_id: g.id, only_app: "", d: {} });
+}
 /** With `check`, it only tells the page what the app asks for. Gives null as the address if the app wants no answer. */
 export function authorize(w: World, b: Fields) {
   const app = w.apps.get(String(b.client_id)), user = w.requireUser(String(b.user_id));
   if (!app) throw unknown("Application", 10002);
   if (user.bot) throw bad("user_id", "A bot cannot log in.");
-  const scopes = [...new Set(String(b.scope || app.about?.install_params?.scopes.join(" ") || "bot applications.commands").split(/[\s+]+/).filter(Boolean))], has = (s: string) => scopes.includes(s);
+  const config = app.about?.integration_types_config ?? { "0": {} }, own = b.integration_type != null && String(b.integration_type) === "1";
+  if (b.integration_type != null && !(String(b.integration_type) in config)) throw bad("integration_type", "The app does not support this way to be installed. Change it on the page Installation.");
+  const scopes = [...new Set(String(b.scope || (own ? config["1"]?.oauth2_install_params?.scopes.join(" ") || "applications.commands" : app.about?.install_params?.scopes.join(" ")) || "bot applications.commands").split(/[\s+]+/).filter(Boolean))], has = (s: string) => scopes.includes(s);
   for (const s of scopes) if (!SCOPES.includes(s)) throw bad("scope", `Unknown scope "${s}".`);
   const type = b.response_type || (scopes.every((s) => s === "bot" || s === "applications.commands") ? null : "code");
+  if (own && has("bot")) throw bad("scope", "An app for one person has no bot in a server.");
   if (type && type !== "code" && type !== "token") throw bad("response_type", "Value must be one of ('code', 'token').");
   const redirect = type ? checkRedirect(b.redirect_uri) : null, saved = app.redirect_uris ?? [];
   if (redirect && (saved.length ? !saved.includes(redirect) : !/^https?:/.test(redirect))) throw bad("redirect_uri", `"${redirect}" is not in the list of redirect addresses of this app. Add it on the developer page.`);
@@ -87,7 +100,7 @@ export function authorize(w: World, b: Fields) {
   if (b.check) {
     const known = new Set([...w.logins.values()].filter((l) => l.app_id === app.id && l.user_id === user.id).flatMap((l) => l.scopes));
     return {
-      application: wire.application(w, app), scopes, permissions: permissions.toString(), redirect, needs_guild: has("bot"), needs_channel: has("webhook.incoming"), authorized: !has("bot") && !has("webhook.incoming") && scopes.every((s) => known.has(s)),
+      application: wire.application(w, app), scopes, permissions: permissions.toString(), redirect, ways: Object.keys(config), own, needs_guild: has("bot"), needs_channel: has("webhook.incoming"), authorized: !has("bot") && !has("webhook.incoming") && scopes.every((s) => known.has(s)),
       guilds: w.guildsOf(user.id).filter((g) => (w.permissions(user.id, g.id) & P.MANAGE_GUILD) === P.MANAGE_GUILD).map((g) => ({ id: g.id, name: g.name, added: !!w.member(g.id, app.id) })),
     };
   }
@@ -106,6 +119,7 @@ export function authorize(w: World, b: Fields) {
       webhook_id = h.id;
     }
     if (guild_id) w.addBot(guild_id, app.id, permissions, user.id); // Last, because the server hears about it at once.
+    if (own && has("applications.commands")) installFor(w, app.id, user.id, true);
     const kept = scopes.filter((s) => s !== "bot");
     if (!type) return { location: null };
     if (type === "token") return { location: back(giveLogin(w, app.id, user.id, kept), true) };
@@ -114,7 +128,7 @@ export function authorize(w: World, b: Fields) {
     codes.set(code, { app_id: app.id, user_id: user.id, scopes: kept, redirect_uri: redirect!, at: Date.now(), ...(b.code_challenge ? { challenge: String(b.code_challenge) } : {}), ...(b.nonce ? { nonce: String(b.nonce) } : {}), ...(guild_id ? { guild_id } : {}), ...(webhook_id ? { webhook_id } : {}) });
     return { location: back({ code, ...(guild_id ? { guild_id, permissions: permissions.toString() } : {}) }) };
   });
-  w.tellApp(app.id, "APPLICATION_AUTHORIZED", { ...(guild_id ? { integration_type: 0 } : has("applications.commands") ? { integration_type: 1 } : {}), user: wire.user(user), scopes, ...(guild_id ? { guild: wire.guild(w, w.guilds.get(guild_id)!) } : {}) });
+  w.tellApp(app.id, "APPLICATION_AUTHORIZED", { ...(guild_id ? { integration_type: 0 } : own || has("applications.commands") ? { integration_type: 1 } : {}), user: wire.user(user), scopes, ...(guild_id ? { guild: wire.guild(w, w.guilds.get(guild_id)!) } : {}) });
   return done;
 }
 

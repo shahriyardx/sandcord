@@ -263,5 +263,17 @@ async def options():  # noqa: C901
         await rest.add_recipient_to_group_dm(gd, charlie, access_token=toks[charlie], nickname="C"); same(len((await rest.fetch_channel(gd)).recipients), 3)
         await rest.remove_recipient_from_group_dm(gd, charlie); e = await rest.edit_channel(gd, name="Friends", icon=PNG); same((e.name, bool(e.icon_hash)), ("Friends", True)); assert await e.make_icon_url().read()
         await control("message", user_id=bob, channel_id=gd.id, content="hi all"); await came(hikari.DMMessageCreateEvent, lambda x: x.content == "hi all"); await rest.create_message(gd, "hi")
+    async with step("apps that a person installs"):
+        U, G = ap.ApplicationIntegrationType.USER_INSTALL, ap.ApplicationIntegrationType.GUILD_INSTALL; none = ap.ApplicationIntegrationConfiguration(oauth2_install_parameters=ap.OAuth2InstallParameters(scopes=["applications.commands"], permissions=hikari.Permissions.NONE))
+        await rest.edit_application(integration_types_config={U: none, G: conf})
+        C = hikari.ApplicationContextType
+        c = (await rest.set_application_commands(me.id, [rest.slash_command_builder("everywhere", "x").set_integration_types([U]).set_context_types([C.GUILD, C.BOT_DM, C.PRIVATE_CHANNEL])]))[0]; same(set(c.integration_types), {U})
+        await control("oauth2/authorize", user_id=bob, client_id=str(me.id), integration_type="1", scope="applications.commands", authorize=True)
+        far = await control("guild", name="Far", owner_id=str(alice)); await control("join", guild_id=far["id"], user_id=bob); seen = []
+        @bot.listen(hikari.InteractionCreateEvent)
+        async def everywhere(ev):
+            if getattr(ev.interaction, "command_name", "") == "everywhere": seen.append(ev.interaction); await ev.interaction.create_initial_response(4, "from far")
+        r = await control("interaction", type=2, user_id=bob, channel_id=far["system_channel_id"], app_id=me.id, command_id=c.id); same(r["result"], "message")
+        same((dict(seen[0].authorizing_integration_owners), seen[0].context, str(seen[0].guild_id)), ({U: bob}, C.GUILD, far["id"]))
 
 asyncio.run(kit.main(options))

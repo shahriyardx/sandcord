@@ -80,6 +80,10 @@ function Profile({ id, fallback, by }: { id: string; fallback: User; by?: DOMRec
       <h2>{nameOf(user, guild)} <Tag user={user} /></h2>
       <p>{user.username}{m?.activities[0] && <> • {doing(m.activities[0])}</>}</p>
       {!self && !user.bot && <Button variant="secondary" className="mx-4 mt-3" onClick={() => { set({ modal: null }); void become(id); }}>Act as {nameOf(user, guild)}</Button>}
+      {user.bot && !!s.me && (() => {
+        const b = s.server?.bots.find((x) => x.id === id), mine = !!b?.user_installs.includes(s.me);
+        return b?.ways.includes("1") && <Button variant={mine ? "secondary" : "default"} className="mx-4 mt-3" onClick={() => mine ? void control("app/uninstall", { app_id: id, user_id: s.me }).then(() => toast(`You removed ${user.username} from your apps.`), () => {}) : location.assign(`/oauth2/authorize?client_id=${id}&integration_type=1`)}>{mine ? "Remove from My Apps" : "Add to My Apps"}</Button>;
+      })()}
       {user.bot && (() => { const about = s.server?.bots.find((b) => b.id === id)?.description; return about && <><h3>About Me</h3><p>{about}</p></>; })()}
       {m && guild && <>
         <h3>Member since</h3><p>{time(Date.parse(m.joined_at), "D")}</p>
