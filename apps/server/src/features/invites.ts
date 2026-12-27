@@ -193,10 +193,11 @@ export function invites(r: Router, { world: w, me, guildOf }: Kit): void {
     return none();
   };
   const ids = (c: C) => idList(object(c.get("body")).user_ids, "user_ids");
-  r.get(chosen, (c) => new Response(["user_id", ...(mine(c, P.MANAGE_GUILD | P.VIEW_AUDIT_LOG).target_ids ?? []), ""].join("\n"), { headers: { "content-type": "text/csv" } }));
+  r.get(chosen, (c) => { if (!mine(c, P.MANAGE_GUILD | P.VIEW_AUDIT_LOG).target_ids) throw unknown("Invite Target Users", 10129); return new Response(["user_id", ...(mine(c, P.MANAGE_GUILD | P.VIEW_AUDIT_LOG).target_ids ?? []), ""].join("\n"), { headers: { "content-type": "text/csv" } }); });
   r.put(chosen, (c) => { mine(c, P.MANAGE_GUILD); const all = readTargets(c.get("uploads").find((x) => x.field === "target_users_file")); return choose(c, () => all); });
   r.get(`${chosen}/job-status`, (c) => {
     const { target_ids, targets_at = null } = mine(c, P.MANAGE_GUILD | P.VIEW_AUDIT_LOG), n = target_ids?.length ?? 0;
+    if (!target_ids) throw unknown("Invite Target Users Job", 10124);
     return json({ status: 2, total_users: n, processed_users: n, created_at: targets_at, completed_at: targets_at, error_message: null });
   });
   r.post(`${chosen}/bulk-add`, (c) => { const add = ids(c); return choose(c, (old) => [...old, ...add]); });

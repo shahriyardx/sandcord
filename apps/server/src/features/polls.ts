@@ -71,7 +71,9 @@ export function polls(r: Router, { world: w, me, self, show }: Kit): void {
   });
   r.post("/channels/:channel/polls/:message/expire", (c) => {
     w.channel(me(c), c.req.param("channel"));
-    const m = w.message(c.req.param("channel"), c.req.param("message"), me(c)), poll = pollOf(m);
+    const m = w.message(c.req.param("channel"), c.req.param("message"), me(c));
+    if (!m.poll) throw new ApiError(400, 520006, "Cannot expire a non-poll message");
+    const poll = pollOf(m);
     if (m.author_id !== self(c)) throw new ApiError(403, 50005, "Cannot edit a message authored by another user");
     if (poll.finalized) throw new ApiError(400, 520001, "Poll expired");
     return json(show(c, end(w, m)));

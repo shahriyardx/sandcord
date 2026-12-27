@@ -136,3 +136,41 @@ test("an app can add a person who is muted from the start", async () => {
   s.world.setVoice(bob, second.id, { channel_id: null });
   expect(await ok("GET", `/guilds/${second.id}/members/${bob}`)).toMatchObject({ mute: true, deaf: false });
 });
+test("a mute counts also when the same request takes the person out of voice", async () => {
+  s.world.setMemberRole(null, g, BOT, s.world.createRole(g, "Boss", { permissions: "8" }).id, true);
+  const voice = s.world.channelsOf(g).find((x) => x.type === 2)!.id;
+  s.world.setVoice(bob, g, { channel_id: voice });
+  await ok("PATCH", `/guilds/${g}/members/${bob}`, { mute: true, channel_id: null });
+  expect(await ok("GET", `/guilds/${g}/members/${bob}`)).toMatchObject({ mute: true });
+  expect(s.world.setVoice(bob, g, { channel_id: voice })!.mute).toBe(true);
+});
+test("a web address that believes a wrong signature is refused", async () => {
+  const site = Bun.serve({ port: 0, fetch: () => Response.json({ type: 1 }) });
+  try { expect((await s.api("PATCH", "/applications/@me", { interactions_endpoint_url: `http://localhost:${site.port}/` })).status).toBe(400); } finally { site.stop(true); }
+});
+test("a published message: the copies have its files, and follow its edits and its end", async () => {
+  s.world.setMemberRole(null, g, BOT, s.world.createRole(g, "Boss", { permissions: "8" }).id, true);
+  const news = s.world.createChannel(g, "news", { type: 5 }).id, to = s.world.createChannel(g, "copy").id;
+  await ok("POST", `/channels/${news}/followers`, { webhook_channel_id: to });
+  const form = new FormData(); form.set("payload_json", JSON.stringify({ content: "one" })); form.set("files[0]", new File(["hello"], "a.txt", { type: "text/plain" }));
+  const m: any = await (await fetch(`${s.url}/api/v10/channels/${news}/messages`, { method: "POST", headers: { authorization: `Bot ${Buffer.from(BOT).toString("base64url")}.a.b` }, body: form })).json();
+  await ok("POST", `/channels/${news}/messages/${m.id}/crosspost`);
+  const copy = async () => (await ok("GET", `/channels/${to}/messages`)).find((x: any) => x.message_reference?.message_id === m.id);
+  const first = await copy();
+  expect([first.content, first.attachments[0].filename]).toEqual(["one", "a.txt"]);
+  expect(await (await fetch(first.attachments[0].url)).text()).toBe("hello");
+  await ok("PATCH", `/channels/${news}/messages/${m.id}`, { content: "two" });
+  expect((await copy()).content).toBe("two");
+  await ok("DELETE", `/channels/${news}/messages/${m.id}`);
+  const last = await copy();
+  expect([last.flags & 8, last.content, last.attachments]).toEqual([8, "[Original Message Deleted]", []]);
+});
+test("a voice message can be the late answer to a command", async () => {
+  const [c, command] = [await bot(), await ok("POST", `/applications/${BOT}/commands`, { name: "later", description: "x" })];
+  void control("interaction", { type: 2, user_id: bob, channel_id: ch, app_id: BOT, command_id: command.id });
+  const i = (await c.event("INTERACTION_CREATE")).d, form = new FormData();
+  await fetch(`${s.url}/api/v10/interactions/${i.id}/${i.token}/callback`, { method: "POST", headers: { "content-type": "application/json" }, body: '{"type":5}' });
+  form.set("payload_json", JSON.stringify({ flags: 8192, attachments: [{ id: 0, filename: "voice.ogg", duration_secs: 1, waveform: "AAAA" }] })); form.set("files[0]", new File(["OggS"], "voice.ogg", { type: "audio/ogg" }));
+  const m: any = await (await fetch(`${s.url}/api/v10/webhooks/${BOT}/${i.token}/messages/@original`, { method: "PATCH", body: form })).json();
+  expect([m.flags & 8192, m.flags & 128]).toEqual([8192, 0]);
+});

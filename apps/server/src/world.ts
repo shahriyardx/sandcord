@@ -1,5 +1,6 @@
 import type { Database } from "bun:sqlite";
 import { generateKeyPairSync } from "node:crypto";
+import { getMimeType } from "hono/utils/mime";
 import { checkComponents, V2 } from "./components.ts";
 import { checkEmbeds, invalidForm } from "./embeds.ts";
 import { Files, imageSize } from "./files.ts";
@@ -16,7 +17,7 @@ import * as wire from "./wire.ts";
 import { archiveOld, deleteThread, editThread, isHidden, noteThreadPost, removeMember, THREADS, threadsOfChannel } from "./features/threads.ts";
 import { endPolls, newPoll } from "./features/polls.ts";
 import { endInvites } from "./features/invites.ts";
-import { webhook } from "./features/webhooks.ts";
+import { syncCopies, webhook } from "./features/webhooks.ts";
 import { moderate, moderateName } from "./features/automod.ts";
 import { integrationChanged } from "./features/community.ts";
 import { endEventsOf, runEvents, scheduledEvent } from "./features/scheduled.ts";
@@ -328,6 +329,7 @@ export class World {
     if (patch.owner_id !== undefined) {
       if (actor !== SYSTEM && actor !== old.owner_id) throw missingPermissions();
       g.owner_id = this.requireMember(id, String(patch.owner_id)).user_id;
+      if (this.users.get(g.owner_id)!.bot) throw new ApiError(400, 50132, "Ownership cannot be transferred to a bot user");
     }
     const channelOf = (key: string) => {
       const v = patch[key];
@@ -558,6 +560,7 @@ export class World {
       if (patch.default_reaction_emoji !== undefined) out.default_reaction_emoji = patch.default_reaction_emoji ? { emoji_id: patch.default_reaction_emoji.emoji_id ?? null, emoji_name: patch.default_reaction_emoji.emoji_name ?? null } : null;
       if (patch.available_tags != null) {
         if (!Array.isArray(patch.available_tags) || patch.available_tags.length > 20) throw invalidForm("available_tags", "BASE_TYPE_MAX_LENGTH", "Must be 20 or fewer in length.");
+        if (new Set(patch.available_tags.map((t: Fields) => t?.name)).size < patch.available_tags.length) throw new ApiError(400, 40061, "Tag names must be unique");
         out.available_tags = patch.available_tags.map((t: Fields, i: number) => ({
           id: channel?.available_tags?.some((x) => x.id === String(t?.id)) ? String(t.id) : newId(), name: str(t?.name, `available_tags.${i}.name`, 1, 20),
           moderated: t.moderated === true, emoji_id: t.emoji_id ? String(t.emoji_id) : null, emoji_name: t.emoji_name || null,
@@ -638,6 +641,8 @@ export class World {
     if (c.thread) return deleteThread(this, actor, c);
     if (!c.guild_id) return c; // Closing a direct message only hides it.
     this.channel(actor, id, P.MANAGE_CHANNELS);
+    const rules = this.settings(this.guilds.get(c.guild_id)!);
+    if (this.guilds.get(c.guild_id)!.community?.features?.includes("COMMUNITY") && [rules.rules_channel_id, rules.public_updates_channel_id].includes(id)) throw new ApiError(400, 50074, "Cannot delete a channel required for community servers");
     for (const v of [...this.voice.values()]) if (v.channel_id === id) this.#endVoice(v);
     if (this.stages.has(id)) endStage(this, this.stages.get(id)!, actor, true);
     for (const t of this.threadsOf(c.guild_id)) if (t.parent_id === id) this.dropChannel(t);
@@ -901,13 +906,14 @@ export class World {
     if (patch.channel_id !== undefined) this.guild(actor, guildId, P.MOVE_MEMBERS);
     const to = patch.channel_id ? this.#voiceChannel(actor, guildId, String(patch.channel_id)) : null;
     return () => {
+      // First of all, because it also counts for a person who leaves voice now.
+      const m = this.member(guildId, userId)!;
+      this.members.set(`${guildId}:${userId}`, { ...m, mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf });
       if (patch.channel_id === null) {
         this.#endVoice(v);
         this.writeAudit(guildId, actor, 27, null, { options: { count: "1" } });
         return;
       }
-      const m = this.member(guildId, userId)!;
-      this.members.set(`${guildId}:${userId}`, { ...m, mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf });
       this.saveVoice({ ...v, channel_id: to?.id ?? v.channel_id, mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf });
       if (to) this.writeAudit(guildId, actor, 26, null, { options: { channel_id: to.id, count: "1" } });
       this.writeAudit(guildId, actor, 24, userId, { changes: diff(v, { mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf }, ["mute", "deaf"]) });
@@ -1030,13 +1036,23 @@ export class World {
   }
 
   /** `id` is set for the first message of a forum post, which has the id of its thread. */
+  /** A voice message is one sound with its wave, and nothing else. */
+  #checkVoiceMessage(parts: { content: string; embeds: unknown[]; components: unknown[] }, body: NewMessage, uploads: Upload[], perms: bigint): void {
+    if (!(perms & P.SEND_VOICE_MESSAGES)) throw new ApiError(403, 50173, "You cannot send voice messages in this channel.");
+    if (parts.content || parts.embeds.length || parts.components.length || body.poll || body.sticker_ids) throw new ApiError(400, 50159, "Voice messages do not support additional content.");
+    if (uploads.length !== 1 || !/^audio\//.test(uploads[0]!.type || getMimeType(uploads[0]!.filename) || "")) throw new ApiError(400, 50160, "Voice messages must have a single audio attachment.");
+    const about = Array.isArray(body.attachments) ? body.attachments[0] as Fields | undefined : undefined;
+    if (!about?.waveform || about.duration_secs == null) throw new ApiError(400, 50161, "Voice messages must have supporting metadata.");
+  }
   createMessage(author: ID, channelId: ID, body: NewMessage, uploads: Upload[] = [], id?: ID): Message {
     const c = this.channel(author, channelId, P.SEND_MESSAGES), perms = this.permissions(author, c.guild_id, c);
-    if (c.thread?.archived && c.thread.locked && !(perms & P.MANAGE_THREADS)) throw new ApiError(400, 50083, "Thread is archived");
-    if (c.type === 4 || FORUMS.includes(c.type)) throw new ApiError(400, 50008, "Cannot send messages in a non-text channel");
+    if (c.thread?.locked && !(perms & P.MANAGE_THREADS)) throw new ApiError(400, c.thread.archived ? 50083 : 160005, c.thread.archived ? "Thread is archived" : "Thread is locked");
+    if (FORUMS.includes(c.type)) throw new ApiError(400, 40058, "Cannot send a message in a forum channel");
+    if (c.type === 4) throw new ApiError(400, 50008, "Cannot send messages in a non-text channel");
     if (!c.guild_id) {
       const other = this.users.get(c.recipient_ids!.find((id) => id !== author)!)!;
-      if (other.dms_open === false || !this.guildsOf(author).some((g) => this.member(g.id, other.id))) throw new ApiError(403, 50007, "Cannot send messages to this user");
+      if (other.dms_open === false) throw new ApiError(403, 50007, "Cannot send messages to this user");
+      if (!this.guildsOf(author).some((g) => this.member(g.id, other.id))) throw new ApiError(403, 50278, "Cannot send messages to this user due to having no mutual guilds");
     }
     const parts = this.#checkBody(body);
     const forward = Number(body.message_reference?.type) === 1 ? this.#forward(author, body.message_reference!) : null;
@@ -1047,9 +1063,13 @@ export class World {
       throw new ApiError(400, 50006, "Cannot send an empty message");
     if (uploads.length && !(perms & P.ATTACH_FILES)) throw missingPermissions();
     if (parts.embeds.length && !(perms & P.EMBED_LINKS)) throw missingPermissions();
+    if (Number(body.flags) & 8192) this.#checkVoiceMessage(parts, body, uploads, perms);
+    // A file that the message names must be there.
+    if (Array.isArray(body.attachments) && body.attachments.some((a: any) => !uploads.some((u, i) => u.key === String(a?.id) || i === Number(a?.id)) && !a?.uploaded_filename)) throw new ApiError(400, 50146, "Uploaded file not found.");
     this.slowMode(author, c, "message");
 
     let replyTo: ID | null = !forward && body.message_reference?.message_id ? String(body.message_reference.message_id) : null;
+    if (replyTo && !(perms & P.READ_MESSAGE_HISTORY)) throw new ApiError(400, 160002, "Cannot reply without permission to read message history");
     const target = replyTo ? this.messages.get(replyTo) : undefined;
     // A reply shows the other message, so it cannot point to a private one.
     if (replyTo && (target?.channel_id !== channelId || target.ephemeral_to)) {
@@ -1125,14 +1145,17 @@ export class World {
       if (Object.keys(body).every((k) => k === "flags") && this.permissions(actor, c.guild_id, c) & P.MANAGE_MESSAGES) return this.saveEdit(c, { ...old, flags: old.flags & ~4 | Number(body.flags) & 4 });
       throw new ApiError(403, 50005, "Cannot edit a message authored by another user");
     }
+    if (old.flags & 8192 && Object.keys(body).some((k) => k !== "flags")) throw new ApiError(400, 50162, "Voice messages cannot be edited.");
+    if (old.poll) throw new ApiError(400, 520003, "Cannot edit a poll message");
     const text = body.content == null ? "" : String(body.content), after = text && moderate(this, actor, c, text, new Set(text.match(/<@[!&]?\d+>/g)).size), m = this.#rewrite(c, old, body, uploads);
     if (after) after(m);
+    if (m.flags & 1) syncCopies(this, m);
     return m;
   }
   #rewrite(c: Channel, old: Message, body: NewMessage, uploads: Upload[]): Message {
     const channelId = c.id;
     // New style components cannot be turned off again. 128 is "thinking", which ends with the first change.
-    const flags = (body.flags != null ? (Number(body.flags) || 0) & (4 | V2) : old.flags & ~128) | (old.flags & (1 | 2 | 64 | V2));
+    const flags = (body.flags != null ? (Number(body.flags) || 0) & (old.flags & 128 ? MAY_SET : 4 | V2) : old.flags & ~128) | (old.flags & (1 | 2 | 64 | V2));
     const parts = this.#checkBody({ content: old.content, embeds: old.embeds, components: old.components, ...body, flags });
     const listed = Array.isArray(body.attachments) ? body.attachments.map((a: Fields) => String(a?.id)) : null;
     const kept = (old.attachments ?? []).filter((a) => !listed || listed.includes(a.id)).map((a) => {
@@ -1182,6 +1205,7 @@ export class World {
     const c = this.channel(actor, channelId), m = this.message(channelId, id);
     if (m.author_id !== actor) this.channel(actor, channelId, P.MANAGE_MESSAGES);
     this.dropMessages(c, [m]);
+    if (m.flags & 1) syncCopies(this, m, true);
     if (m.author_id !== actor && c.guild_id) this.writeAudit(c.guild_id, actor, 72, m.author_id, { options: { channel_id: c.id, count: "1" } });
   }
 
@@ -1199,6 +1223,7 @@ export class World {
   pin(actor: Actor, channelId: ID, id: ID, on: boolean): void {
     const c = this.channel(actor, channelId), m = this.message(channelId, id);
     if (c.guild_id && !(this.permissions(actor, c.guild_id, c) & (P.PIN_MESSAGES | P.MANAGE_MESSAGES))) throw missingPermissions();
+    if (on && ![0, 19, 20, 23].includes(m.type)) throw new ApiError(403, 50021, "Cannot execute action on a system message");
     if (!!m.pinned_at === on) return;
     if (on && this.pins(channelId).length >= 250) throw new ApiError(400, 30003, "Maximum number of pins reached for the channel (250)");
     const pinned_at = on ? new Date().toISOString() : null;

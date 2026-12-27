@@ -246,6 +246,7 @@ test("a bot that uses a web address gets signed requests", async () => {
   const got: any[] = [];
   const web = Bun.serve({ port: 0, hostname: "127.0.0.1", async fetch(req) {
     const text = await req.text(), i = JSON.parse(text);
+    if (/^0+$/.test(req.headers.get("x-signature-ed25519")!)) return new Response(null, { status: 401 }); // Discord's test with a wrong signature.
     got.push({ i, text, sig: req.headers.get("x-signature-ed25519")!, at: req.headers.get("x-signature-timestamp")! });
     return Response.json(i.type === 1 ? { type: 1 } : { type: 4, data: { content: "from the web" } });
   } });

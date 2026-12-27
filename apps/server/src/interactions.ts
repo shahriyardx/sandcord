@@ -251,20 +251,23 @@ export class Interactions {
   }
 
   // ---- Bots that get interactions at a web address ----
-  #post(url: string, app: App, payload: object, wait = this.wait): Promise<Response> {
+  #post(url: string, app: App, payload: object, wait = this.wait, forged = false): Promise<Response> {
     const text = JSON.stringify(payload), at = String(Math.floor(Date.now() / 1000));
     const key = createPrivateKey({ key: Buffer.from(this.world.appKey(app).key!, "base64"), format: "der", type: "pkcs8" });
-    return fetch(url, { method: "POST", body: text, redirect: "error", signal: AbortSignal.timeout(wait), headers: { "content-type": "application/json", "user-agent": "Discord-Interactions/1.0 (+https://discord.com)", "x-signature-timestamp": at, "x-signature-ed25519": sign(null, Buffer.from(at + text), key).toString("hex") } });
+    return fetch(url, { method: "POST", body: text, redirect: "error", signal: AbortSignal.timeout(wait), headers: { "content-type": "application/json", "user-agent": "Discord-Interactions/1.0 (+https://discord.com)", "x-signature-timestamp": at, "x-signature-ed25519": forged ? "00".repeat(64) : sign(null, Buffer.from(at + text), key).toString("hex") } });
   }
   /** Asks a web address if it is ready, as Discord does before it saves the address. */
-  // ponytail: Discord also sends a wrong signature and wants a 401. We do not check that.
   async checkUrl(app: App, url: unknown): Promise<string | null> {
     if (url === null || url === "") return null;
     const wrong = (why: string) => invalidForm("interactions_endpoint_url", "APPLICATION_INTERACTIONS_ENDPOINT_VALIDATION_FAILED", `The specified interactions endpoint url could not be verified. ${why}`);
     if (typeof url !== "string" || !/^https?:\/\//.test(url)) throw wrong("It must start with http:// or https://.");
-    const r = await this.#post(url, app, { id: newId(), application_id: app.id, type: 1, token: "ping", version: 1, user: wire.user([...this.world.users.values()].find((u) => !u.bot)!) }).catch((e) => { throw wrong((e as Error).message); });
+    const ping = { id: newId(), application_id: app.id, type: 1, token: "ping", version: 1, user: wire.user([...this.world.users.values()].find((u) => !u.bot)!) };
+    const r = await this.#post(url, app, ping).catch((e) => { throw wrong((e as Error).message); });
     const text = await r.text();
     if (!r.ok || !/"type"\s*:\s*1\b/.test(text)) throw wrong(`It must answer the ping with type 1. It gave status ${r.status}.`);
+    // Discord also sends a wrong signature. Who believes it would believe anybody.
+    const lie = await this.#post(url, app, ping, this.wait, true).catch((e) => { throw wrong((e as Error).message); });
+    if (lie.ok) throw wrong("It must check the signature, and answer a wrong one with status 401.");
     return url;
   }
 }

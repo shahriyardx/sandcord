@@ -138,6 +138,7 @@ export function community(r: Router, { world: w, me, guildOf }: Kit): void {
   // ponytail: Discord wants 7 default channels before onboarding can be on. We do not, so that small test servers work.
   r.put("/guilds/:guild/onboarding", (c) => {
     const g = guildOf(c, P.MANAGE_GUILD | P.MANAGE_ROLES);
+    if (object(c.get("body")).enabled && !extras(g).features?.includes("COMMUNITY")) throw new ApiError(400, 350001, "Cannot update onboarding while below requirements");
     const next = onboardingFrom(w, g, object(c.get("body")), me(c)), before: any[] = extras(g).onboarding?.prompts ?? [];
     save(w, g, { onboarding: next });
     for (const p of next.prompts) { const old = before.find((x) => x.id === p.id); if (JSON.stringify(old) !== JSON.stringify(p)) w.writeAudit(g.id, me(c), old ? 164 : 163, p.id, { changes: [{ key: "title", ...(old ? { old_value: old.title } : {}), new_value: p.title }] }); }

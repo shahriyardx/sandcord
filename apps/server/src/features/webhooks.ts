@@ -120,16 +120,33 @@ function github(event: string, b: Fields): Fields | null {
   }
 }
 
+/** The files of a message, once more for another channel. */
+const copyFiles = (w: World, m: Message, to: ID) => (m.attachments ?? []).flatMap((a) => {
+  const file = w.files.get(`attachments/${m.channel_id}/${a.id}`);
+  if (!file) return [];
+  const id = newId();
+  w.files.put(`attachments/${to}/${id}`, file.type, file.bytes);
+  return [{ ...a, id }];
+});
+/** The copies of a published message follow its edits. When it is deleted, they say so. */
+export function syncCopies(w: World, m: Message, gone = false): void {
+  for (const x of [...w.messages.values()]) {
+    const c = w.channels.get(x.channel_id);
+    if (!(x.flags & 2) || x.reference?.message_id !== m.id || !c) continue;
+    for (const a of x.attachments ?? []) w.files.delete(`attachments/${x.channel_id}/${a.id}`);
+    w.saveEdit(c, { ...x, edited_timestamp: new Date().toISOString(), ...(gone ? { content: "[Original Message Deleted]", embeds: [], components: [], attachments: [], flags: 2 | 8 } : { content: m.content, embeds: m.embeds, components: m.components, attachments: copyFiles(w, m, x.channel_id), flags: m.flags & ~1 | 2 }) });
+  }
+}
 /** Sends a message of an announcement channel to all channels that follow it. */
-// ponytail: a later edit or delete of the source does not reach the copies. Discord updates them.
 function publish(w: World, actor: Actor, channelId: ID, id: ID): Message {
   const c = w.channel(actor, channelId), m = w.message(channelId, id);
   if (c.type !== 5) throw new ApiError(400, 50024, "Cannot execute action on this channel type");
   if (!(w.permissions(actor, c.guild_id, c) & (m.author_id === actor ? P.SEND_MESSAGES : P.MANAGE_MESSAGES))) throw new ApiError(403, 50013, "Missing Permissions");
+  if (![0, 19, 20, 23].includes(m.type)) throw new ApiError(400, 50068, "Invalid message type");
   if (m.flags & 1) throw new ApiError(400, 40033, "This message has already been crossposted");
   const done = w.saveEdit(c, { ...m, flags: m.flags | 1 }), g = w.guilds.get(c.guild_id!)!;
   for (const h of [...w.webhooks.values()]) if (h.source_channel_id === c.id && w.channels.has(h.channel_id)) w.post(w.channels.get(h.channel_id)!, h.id, {
-    content: m.content, embeds: m.embeds, components: m.components, attachments: [], flags: m.flags & ~1 | 2, webhook_id: h.id, webhook_author: { username: `${g.name} #${c.name}`, avatar: h.avatar },
+    content: m.content, embeds: m.embeds, components: m.components, attachments: copyFiles(w, m, h.channel_id), flags: m.flags & ~1 | 2, webhook_id: h.id, webhook_author: { username: `${g.name} #${c.name}`, avatar: h.avatar },
     reference: { type: 0, guild_id: g.id, channel_id: c.id, message_id: m.id },
   });
   return done;

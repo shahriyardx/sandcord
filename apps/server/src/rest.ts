@@ -126,7 +126,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     console.error(err);
     return json({ message: "sandcord: internal error, see the server output", code: 0 }, 500);
   });
-  api.notFound((c) => json({ message: `sandcord: ${c.req.method} ${plain(c.req.path)} is not supported yet`, code: 0 }, 404));
+  api.notFound((c) => /^\/api\/v\d+\//.test(c.req.path) && !/^\/api\/v(6|9|10)\//.test(c.req.path) ? json({ message: "Invalid API version", code: 50041 }, 400) : json({ message: `sandcord: ${c.req.method} ${plain(c.req.path)} is not supported yet`, code: 0 }, 404));
 
   api.use("*", async (c, next) => {
     const path = plain(c.req.path), as = c.env.as;
@@ -287,6 +287,8 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     const upsert = (app: App, guild: ID | null, input: any, id?: ID) => {
       const body = checkCommand(object(input));
       const same = app.commands.find((x) => (id ? x.id === id : x.guild_id === guild && x.body.name === body.name && (x.body.type ?? 1) === body.type));
+      const most = (body.type ?? 1) === 1 ? 100 : 15;
+      if (!same && app.commands.filter((x) => x.guild_id === guild && ((x.body as any).type ?? 1) === (body.type ?? 1)).length >= most) throw new ApiError(400, 30032, `Maximum number of application commands reached (${most})`);
       const command = { id: same?.id ?? newId(), guild_id: guild, body };
       app.commands = same ? app.commands.map((x) => (x === same ? command : x)) : [...app.commands, command];
       return command;

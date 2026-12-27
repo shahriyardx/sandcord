@@ -130,6 +130,7 @@ export function runEvents(w: World, now: number): void {
 /** A stage starts for this event. */
 export function startEvent(w: World, s: Stage): void {
   const e = w.events.get(s.guild_scheduled_event_id!);
+  if (e && e.entity_type !== 1) throw new ApiError(400, 50091, "The entity type of the event is different from the entity you are trying to start the event for");
   if (!e || e.channel_id !== s.channel_id || e.status > 2) throw unknown("Guild Scheduled Event", 10070);
   if (e.status === 1) save(w, { ...e, status: 2 });
 }

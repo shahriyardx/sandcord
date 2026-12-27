@@ -1,5 +1,6 @@
 // Threads and forum posts.
 import { P } from "../permissions.ts";
+import { moderate } from "./automod.ts";
 import { type C, idOf, json, type Kit, limitOf, none, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Channel, type ID, type Message, type ThreadMember } from "../types.ts";
 import * as wire from "../wire.ts";
@@ -85,6 +86,7 @@ const tagsOf = (w: World, actor: Actor, parent: Channel, input: unknown, old: ID
 
 export function createThread(w: World, actor: ID, parentId: ID, b: Fields, o: { type: number; id?: ID; tags?: ID[] }): Channel {
   const parent = w.channels.get(parentId)!, now = new Date().toISOString();
+  try { if (w.users.has(actor)) moderate(w, actor, parent, String(b.name ?? ""), 0); } catch (e) { throw e instanceof ApiError && e.code === 200000 ? new ApiError(400, 200001, "Title was blocked by automatic moderation") : e; }
   w.slowMode(actor, parent, "thread");
   const c: Channel = {
     id: o.id ?? newId(), guild_id: parent.guild_id, type: o.type, name: str(b.name, "name", 1, 100), topic: null, position: 0, parent_id: parentId, overwrites: [], last_message_id: null,
@@ -136,6 +138,7 @@ export function editThread(w: World, actor: Actor, id: ID, b: Fields): Channel {
   if (b.rate_limit_per_user != null) c.rate_limit_per_user = int(b.rate_limit_per_user, "rate_limit_per_user", 0, 21600);
   if (b.applied_tags != null) t.applied_tags = tagsOf(w, actor, w.channels.get(c.parent_id!)!, b.applied_tags, t.applied_tags);
   if (b.flags != null) c.flags = Number(bits(b.flags, "flags") & 2n);
+  if (c.flags && !old.flags && w.threadsOf(c.guild_id!).some((x) => x.parent_id === c.parent_id && x.id !== c.id && x.flags)) throw new ApiError(400, 30047, "Maximum number of pinned threads in a forum channel has been reached (1)");
   save(w, c);
   const flat = (x: Channel) => ({ ...x.thread, name: x.name, flags: x.flags ?? 0, rate_limit_per_user: x.rate_limit_per_user });
   w.writeAudit(old.guild_id, actor, 111, id, { changes: diff(flat(old), flat(c), AUDITED) });

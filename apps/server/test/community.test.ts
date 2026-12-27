@@ -65,7 +65,7 @@ test("a quiet thread archives itself, and a new message opens it again", async (
 test("a forum takes posts with tags and no plain messages", async () => {
   const f = await ok("POST", `/guilds/${g}/channels`, { name: "Help Me", type: 15, available_tags: [{ name: "bug", emoji_name: "🐛" }, { name: "solved", moderated: true }], default_reaction_emoji: { emoji_name: "👍" } });
   expect(f.available_tags.map((t: any) => t.name)).toEqual(["bug", "solved"]);
-  expect((await s.api("POST", `/channels/${f.id}/messages`, { content: "x" })).body.code).toBe(50008);
+  expect((await s.api("POST", `/channels/${f.id}/messages`, { content: "x" })).body.code).toBe(40058);
   const p = await ok("POST", `/channels/${f.id}/threads`, { name: "It breaks", applied_tags: [f.available_tags[0].id], message: { content: "help" } });
   expect(p).toMatchObject({ applied_tags: [f.available_tags[0].id], message: { id: p.id, content: "help" } });
   expect((await ok("GET", `/channels/${f.id}/threads/search?name=breaks`)).total_results).toBe(1);
@@ -350,6 +350,7 @@ test("welcome screen, onboarding, widget, preview and safety actions", async () 
   expect((await ok("GET", `/guilds/${g}`)).features).toContain("WELCOME_SCREEN_ENABLED");
 
   const role = s.world.rolesOf(g).find((r) => r.name === "Member")!.id;
+  s.world.editGuild(null, g, { features: ["COMMUNITY"], rules_channel_id: ch, public_updates_channel_id: ch, verification_level: 1, explicit_content_filter: 2 });
   const { body: o } = await as("system", "PUT", `/guilds/${g}/onboarding`, { enabled: true, mode: 0, default_channel_ids: [ch], prompts: [{ id: "0", title: "Who?", options: [{ title: "Player", role_ids: [role], channel_ids: [], emoji_name: "🎮" }], single_select: true, required: false, in_onboarding: true, type: 0 }] });
   expect((await ok("GET", `/guilds/${g}/onboarding`)).prompts).toEqual(o.prompts);
   await control("/onboarding", { user_id: bob, guild_id: g, option_ids: [o.prompts[0].options[0].id] });
@@ -441,6 +442,7 @@ test("onboarding cannot give a role above your own", async () => {
   const mod = s.world.rolesOf(g).find((r) => r.name === "Moderator")!, low = s.world.rolesOf(g).find((r) => r.name === "Member")!;
   await as("system", "PATCH", `/guilds/${g}/roles/${low.id}`, { permissions: String((1n << 28n) | (1n << 5n)) });
   await as("system", "PUT", `/guilds/${g}/members/${bob}/roles/${low.id}`);
+  s.world.editGuild(null, g, { features: ["COMMUNITY"], rules_channel_id: ch, public_updates_channel_id: ch, verification_level: 1, explicit_content_filter: 2 });
   const set = (role: string) => as(bob, "PUT", `/guilds/${g}/onboarding`, { enabled: true, prompts: [{ id: "0", title: "Q", options: [{ title: "A", role_ids: [role] }] }] });
   expect((await set(mod.id)).body.code).toBe(50013);
   expect((await set(s.world.member(g, BOT)?.roles[0] ?? mod.id)).body.code).toBe(50013);
