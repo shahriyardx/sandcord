@@ -5,8 +5,9 @@ import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { version } from "../package.json";
 import { codeOf, command, FLAGS, HELP } from "./client.ts";
-import { line, problem, screen } from "./screen.ts";
+import { line, problem, screen, update } from "./screen.ts";
 import { startServer } from "./server.ts";
+import { howToUpdate, newer } from "./update.ts";
 
 /** Color only for a person who looks at it. NO_COLOR turns it off: https://no-color.org */
 const colors = (out: { isTTY?: boolean }) => !!out.isTTY && !process.env.NO_COLOR && process.env.TERM !== "dumb";
@@ -26,7 +27,8 @@ const help = `sandcord ${version} - a Discord sandbox on your computer
 
 ${HELP}
 
-The environment works too: SANDCORD_PORT, SANDCORD_HOST, SANDCORD_PASSWORD, SANDCORD_DATA, SANDCORD_URL.`;
+The environment works too: SANDCORD_PORT, SANDCORD_HOST, SANDCORD_PASSWORD, SANDCORD_DATA, SANDCORD_URL.
+SANDCORD_NO_UPDATE_CHECK=1 stops the look for a newer version at the start.`;
 
 const stop = (why: string, title?: string): never => { console.error(problem(why, colors(process.stderr), title)); process.exit(1); };
 const START = { host: { type: "string" }, data: { type: "string", short: "d" }, temp: { type: "boolean", short: "t" }, open: { type: "boolean", short: "o" } } as const;
@@ -65,6 +67,9 @@ try {
   const bot = url.replace("0.0.0.0", "127.0.0.1"), page = bot.replace("127.0.0.1", "localhost");
   const color = colors(process.stdout), home = homedir();
   console.log(screen({ version, page, bot, data: temp ? "temporary" : data.startsWith(home) ? data.replace(home, "~") : data }, { art: !!process.stdout.isTTY && process.env.TERM !== "dumb", color, width: process.stdout.columns || 80 }));
+  // Only for a person who looks at it. Tests and scripts get no extra line, and make no request.
+  const from = process.stdout.isTTY && !env.CI && !env.SANDCORD_NO_UPDATE_CHECK ? howToUpdate(import.meta.dir) : undefined;
+  if (from) void newer(version, from).then((latest) => { if (latest) console.log(update(latest, version, from.command, color)); });
   log.onEntry((e) => { if (e.kind === "gateway") console.log(line(e.at, world.users.get(e.app_id ?? "")?.username ?? "A bot", e.text, color)); });
   if (flags.open) {
     const cmd = process.platform === "darwin" ? ["open"] : process.platform === "win32" ? ["cmd", "/c", "start", ""] : ["xdg-open"];

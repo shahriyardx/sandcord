@@ -202,6 +202,10 @@ Each flag has a variable, too. A flag wins.
 | `--password` | `SANDCORD_PASSWORD`. Better than the flag, which other programs can see |
 | `--data` | `SANDCORD_DATA` |
 
+`sandcord start` tells you when a newer version is out. For this, it asks npm or PyPI for the
+newest version number. `SANDCORD_NO_UPDATE_CHECK=1` turns it off. It is always off in scripts
+and in automatic tests.
+
 ## Docker
 
 `docker compose up` in the project folder. Keep `127.0.0.1` in `compose.yaml`: without
