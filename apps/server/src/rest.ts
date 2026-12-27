@@ -89,8 +89,8 @@ export function idOf(c: C, name: string): ID | undefined {
   if (v !== undefined && !/^\d{1,20}$/.test(v)) throw invalidForm(name, "NUMBER_TYPE_COERCE", "Value is not snowflake.");
   return v;
 }
-/** In a few places Discord says 400 and not 404 for a thing that is not there. */
-export const unknownIs400 = <T>(find: () => T): T => { try { return find(); } catch (e) { throw e instanceof ApiError && e.status === 404 ? new ApiError(400, e.code, e.message) : e; } };
+/** Here Discord says 400 and not 404 for a message that is not there. The rights come first, so nobody can look for messages in this way. */
+const unknownIs400 = <T>(act: () => T): T => { try { return act(); } catch (e) { throw e instanceof ApiError && e.code === 10008 ? new ApiError(400, e.code, e.message) : e; } };
 /** The bot sends the audit log reason as URL-encoded text. */
 const reasonOf = (c: C) => {
   const r = c.req.header("x-audit-log-reason");
@@ -554,7 +554,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     return json(world.pins(c.req.param("channel")).slice(0, 50).map((m) => show(c, m)));
   });
   for (const base of [`${msgs}/pins/:message`, "/channels/:channel/pins/:message"]) {
-    r.put(base, (c) => { unknownIs400(() => world.message(c.req.param("channel")!, c.req.param("message")!)); world.pin(me(c), c.req.param("channel")!, c.req.param("message")!, true); return none(); });
+    r.put(base, (c) => { unknownIs400(() => world.pin(me(c), c.req.param("channel")!, c.req.param("message")!, true)); return none(); });
     r.delete(base, (c) => { world.pin(me(c), c.req.param("channel")!, c.req.param("message")!, false); return none(); });
   }
 
