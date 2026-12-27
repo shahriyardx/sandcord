@@ -196,7 +196,10 @@ inside your own network. So give the password only to people that you trust.
 
 - The verification level, the inactive channel and the content filter are values that
   a bot can read. They stop or move nobody.
-- Discord does not publish its rate limits. Ours are close, not exact.
+- Rate limits are off until you turn on "Real rate limits" in the admin panel. The limits
+  of 50 requests per second and 120 gateway events per minute are the ones that Discord
+  publishes. Discord does not publish the limits of each route, so ours are estimates. Your
+  bot must read them from the response headers, as on real Discord.
 - AutoMod: the ready word lists have a few test words only. "Spam" means the same text
   five times in ten seconds. Real Discord keeps its own rules secret.
 - A member gets a linked role at once when the data fits. In real Discord, the member
