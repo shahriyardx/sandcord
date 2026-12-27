@@ -35,6 +35,9 @@ for (const [name, cmd] of Object.entries(bots)) test.concurrent(`${name}: errors
     await control("fault", { delay: 1, method, path });
     expect((await welcome("dora")).took).toBeGreaterThan(950);
     expect(welcomes("dora")).toBe(1);
+    // The bot also gives a role. An outage in the middle of that is an error that our small bots do not catch, and they would stop.
+    const dora = [...s.world.users.values()].find((u) => u.username === "dora")!.id;
+    await until("role of dora", () => s.world.member(s.guildId, dora)!.roles.length > 0);
     // Nobody is welcomed while the server is down. After it, all is as before.
     await control("outage", { guild_id: s.guildId });
     s.world.join(s.guildId, s.world.createUser("ghost").id);
