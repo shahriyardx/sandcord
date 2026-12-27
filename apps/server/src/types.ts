@@ -45,6 +45,10 @@ export interface App { id: ID; privileged_intents: number; commands: Command[]; 
   interactions_endpoint_url?: string | null;
   /** What the app says about itself, in Discord's own format. */
   about?: { tags?: string[]; custom_install_url?: string | null; install_params?: { scopes: string[]; permissions: string } | null; cover_image?: string | null; integration_types_config?: Record<string, { oauth2_install_params?: { scopes: string[]; permissions: string } }> };
+  /** What a game told about its players. */
+  identities?: Identity[];
+  /** The app has no secret, for example a game on a phone. */
+  public_client?: boolean;
   /** The people who installed the app for themselves. */
   user_installs?: ID[];
   /** Status 1 is off, 2 is on. */
@@ -119,6 +123,8 @@ export interface Invite {
   target_ids?: ID[]; targets_at?: string;
 }
 /** Status: 1 planned, 2 now, 3 done, 4 canceled. Entity type: 1 stage, 2 voice, 3 another place. */
+/** A player: the person here, and the ID in the game. */
+export interface Identity { user_id: ID; external: string; provider_type: string; provider_id?: string; username: string | null; metadata: Record<string, unknown> | null; data: Record<string, unknown> | null }
 /** How often an event comes again. Frequency: 0 each year, 1 each month, 2 each week, 3 each day. Days: 0 is Monday. All days are those of UTC. */
 export interface Repeat {
   start: string; end: string | null; frequency: 0 | 1 | 2 | 3; interval: number; by_weekday: number[] | null; by_n_weekday: { n: number; day: number }[] | null;

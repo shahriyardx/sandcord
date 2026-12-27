@@ -9,7 +9,9 @@ let away: string, there: string;
 const control = async (path: string, body: object) => { const r = await fetch(`${s.url}/sandcord/${path}`, { method: "POST", body: JSON.stringify(body) }), t = await r.text(); return { status: r.status, body: t ? JSON.parse(t) : null }; };
 const install = (user_id: string, more: object = {}) => control("oauth2/authorize", { user_id, client_id: BOT, integration_type: "1", scope: "applications.commands", authorize: true, ...more });
 const command = async (name: string, more: object = {}) => (await s.api("POST", `/applications/${BOT}/commands`, { name, description: "x", integration_types: [1], contexts: [0, 1, 2], ...more })).body;
-const use = (c: any, channel_id = there, user_id = bob) => control("interaction", { type: 2, user_id, channel_id, app_id: BOT, command_id: c.id });
+/** The answer can also come after the end of a test, when the server is gone. */
+const quietly = (p: Promise<any>) => p.catch(() => ({ status: 0, body: null }));
+const use = (c: any, channel_id = there, user_id = bob) => quietly(control("interaction", { type: 2, user_id, channel_id, app_id: BOT, command_id: c.id }));
 const next = async () => { const i = (await bot.event("INTERACTION_CREATE")).d; bot.got.length = 0; return i; };
 const answer = (i: any, data: object, type = 4) => fetch(`${s.url}/api/v10/interactions/${i.id}/${i.token}/callback?with_response=true`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type, data }) }).then((r) => r.json() as any);
 const seen = async (user: string, channel: string) => ((await (await fetch(`${s.url}/sandcord/commands/${channel}?user=${user}`)).json()) as any[]).map((x) => x.name);
@@ -71,7 +73,7 @@ test("an app that is not in the server can send 5 more messages for one command"
 test("a button on such an answer names the person who has the app", async () => {
   const c = await command("mine"); await install(bob);
   void use(c); const m = (await answer(await next(), { content: "x", components: [{ type: 1, components: [{ type: 2, style: 1, label: "b", custom_id: "b" }] }] })).resource.message;
-  void control("interaction", { type: 3, user_id: alice, channel_id: there, message_id: m.id, custom_id: "b" });
+  void quietly(control("interaction", { type: 3, user_id: alice, channel_id: there, message_id: m.id, custom_id: "b" }));
   const i = await next();
   expect([i.member.user.id, i.authorizing_integration_owners]).toEqual([alice, { "1": bob }]);
 });

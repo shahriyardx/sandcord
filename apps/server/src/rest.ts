@@ -7,6 +7,7 @@ import { sounds } from "./features/sounds.ts";
 import { stages } from "./features/stage.ts";
 import { invites } from "./features/invites.ts";
 import { groups, makeGroup } from "./features/groups.ts";
+import { profiles } from "./features/profiles.ts";
 import { lobbies } from "./features/lobbies.ts";
 import { polls } from "./features/polls.ts";
 import { scheduled } from "./features/scheduled.ts";
@@ -551,7 +552,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   r.delete(`${msgs}/:message`, (c) => { world.deleteMessage(me(c), c.req.param("channel"), c.req.param("message")); return none(); });
 
   const kit: Kit = { world, interactions, me, self, appOf, ownApp, guildOf, target, show };
-  for (const mount of [threads, expressions, polls, webhooks, invites, scheduled, automod, community, sounds, stages, shop, oauth, lobbies, groups]) mount(r, kit);
+  for (const mount of [threads, expressions, polls, webhooks, invites, scheduled, automod, community, sounds, stages, shop, oauth, lobbies, groups, profiles]) mount(r, kit);
 
   // ---- Reactions ----
   const reactions = `${msgs}/:message/reactions`;

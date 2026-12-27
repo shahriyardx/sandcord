@@ -11,7 +11,7 @@ import { createWebhook, webhook } from "./webhooks.ts";
 
 type Fields = Record<string, any>;
 const ISSUER = "https://discord.com", WEEK = 604800, CODE_LIFE = 600_000;
-export const SCOPES = ["identify", "email", "connections", "guilds", "guilds.join", "guilds.members.read", "gdm.join", "bot", "rpc", "rpc.notifications.read", "rpc.voice.read", "rpc.voice.write", "rpc.video.read", "rpc.video.write", "rpc.screenshare.read", "rpc.screenshare.write",
+export const SCOPES = ["identify", "email", "connections", "guilds", "guilds.join", "guilds.members.read", "gdm.join", "application_identities.write", "bot", "rpc", "rpc.notifications.read", "rpc.voice.read", "rpc.voice.write", "rpc.video.read", "rpc.video.write", "rpc.screenshare.read", "rpc.screenshare.write",
   "rpc.activities.write", "webhook.incoming", "messages.read", "applications.builds.upload", "applications.builds.read", "applications.commands", "applications.commands.permissions.update", "applications.commands.update", "applications.store.update", "applications.entitlements",
   "activities.read", "activities.write", "activities.invites.write", "relationships.read", "voice", "dm_channels.read", "role_connections.write", "openid", "identify.premium", "sdk.social_layer", "sdk.social_layer_presence"];
 
@@ -231,7 +231,7 @@ export function oauth(r: Router, { world: w, me, self, ownApp }: Kit): void {
     }
     if (grant === "refresh_token") {
       const key = hash(String(b.refresh_token)), old = [...w.logins].find(([, l]) => l.refresh === key && l.app_id === app.id);
-      if (!who.secret && !old?.[1].public) return needSecret();
+      if (!who.secret && !app.public_client) return needSecret();
       if (!old) return wrong("invalid_grant", 'Invalid "refresh_token" in request.');
       w.logins.delete(old[0]);
       const { user_id, scopes } = old[1];

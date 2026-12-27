@@ -108,7 +108,7 @@ See [More libraries](docs/guide.md#more-libraries) in the guide. Bots that use v
 
 - **Members:** joins, leaves, roles, permissions, nicknames, boosts, bans, timeouts
 - **Messages:** embeds, buttons, menus, forms, polls, reactions, threads, forums, webhooks
-- **Commands:** slash commands, options, suggestions, permissions, commands on a person or a message
+- **Commands:** slash commands, options, suggestions, permissions, commands on a person or a message, apps that a person installs
 - **Moderation:** AutoMod, audit log, slow mode, rate limits, server rules
 - **Voice:** join, play and record real sound, soundboard, stages
 - **Shop:** products, purchases and subscriptions, with no real money

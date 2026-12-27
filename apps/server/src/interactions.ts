@@ -43,12 +43,22 @@ export class Interactions {
   }
 
   /** Sends an event to the web address of the app, if the app wants this type. */
-  // ponytail: one try only. Discord tries again for up to 10 minutes.
+  /** When a web address misses an event, it gets it again after these times. Discord also gives up after about 10 minutes. */
+  again = [2_000, 10_000, 60_000, 180_000, 340_000];
   webhookEvent(appId: ID, type: string, data: unknown): void {
     const app = this.world.apps.get(appId);
     if (!app?.event_webhooks_url || app.event_webhooks_status !== 2 || !app.event_webhooks_types?.includes(type)) return;
     const event = { type, timestamp: new Date().toISOString(), data }, note = (text: string) => this.log.add({ kind: "event", app_id: appId, t: type, d: data, ...(text ? { skipped: text } : {}) });
-    this.#post(app.event_webhooks_url, app, { version: 1, application_id: appId, type: 1, event }, 3000).then((r) => note(r.ok ? "" : `the web address gave status ${r.status}`), (e) => note(`the web address did not answer: ${(e as Error).message}`));
+    const url = app.event_webhooks_url, go = (n: number): void => {
+      const missed = (why: string) => {
+        const wait = this.again[n];
+        note(`${why}${wait === undefined ? ", and this was the last try" : `, next try in ${wait / 1000} s`}`);
+        // Not when the app has another address by then.
+        if (wait !== undefined) setTimeout(() => { if (this.world.apps.get(appId)?.event_webhooks_url === url) go(n + 1); }, wait).unref();
+      };
+      this.#post(url, app, { version: 1, application_id: appId, type: 1, event }, 3000).then((r) => (r.ok ? note("") : missed(`the web address gave status ${r.status}`)), (e) => missed(`the web address did not answer: ${(e as Error).message}`));
+    };
+    go(0);
   }
   /** Discord sends a ping before it saves the address. */
   async checkEventsUrl(app: App, url: unknown): Promise<string | null> {

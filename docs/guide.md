@@ -188,7 +188,7 @@ inside your own network. So give the password only to people that you trust.
 
 **Not built**
 
-- Group chats, calls, friends, super reactions, avatar decorations and paid role
+- Calls, friends, super reactions, avatar decorations and paid role
   subscriptions.
 - Activities have all their API calls, but sandcord does not show the activity itself.
 
