@@ -38,15 +38,22 @@ export const NavGroups = ({ list, here, href }: { list: Nav[]; here: string; hre
 export function Frame({ admin, nav, here, title, about, trail, action, wide, children }: { admin: boolean; nav: ReactNode; here: string; title: string; about?: ReactNode; /** The name of the thing that is open. */ trail?: string; action?: ReactNode; wide?: boolean; children: ReactNode }) {
   const { server, connected } = useStore(), main = useRef<HTMLElement>(null), online = server!.bots.filter((b) => b.online).length;
   useEffect(() => { document.title = `${trail ? `${trail} · ` : ""}${title} · sandcord`; main.current?.scrollTo(0, 0); }, [trail, here]);
+  const swap = "text-muted-foreground no-underline hover:bg-muted hover:text-foreground hover:no-underline", other = <a href={admin ? "/developers" : "/admin"} className={cn("flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap [&_svg]:size-4", swap)}>{admin ? <><CodeXml /> Developer Portal</> : <><SlidersHorizontal /> Admin Panel</>}</a>;
   return (
-    <div className="grid h-full grid-cols-[232px_minmax(0,1fr)] grid-rows-[48px_minmax(0,1fr)] bg-[var(--chat)] max-md:grid-cols-1 max-md:grid-rows-[48px_auto_minmax(0,1fr)]">
-      <header className="col-span-full flex items-center gap-3 border-b border-border px-5 text-sm max-md:px-3">
-        <a href={admin ? "/admin" : "/developers"} className="flex items-center gap-2.5 text-white no-underline hover:no-underline"><Mark /><b className="text-[13px] font-extrabold tracking-wide whitespace-nowrap uppercase">{admin ? "Admin Panel" : "Developer Portal"}</b></a>
-        <span className="flex-1" />
-        <span className="flex items-center gap-2 text-[13px] text-muted-foreground max-md:hidden"><i className={cn("size-2 rounded-full", !connected ? "bg-destructive" : online ? "bg-[#45a366]" : "bg-muted-foreground")} />{connected ? `${online} ${online === 1 ? "bot" : "bots"} online` : "No connection"}</span>
-        <Button asChild variant="ghost" size="sm"><a href={admin ? "/developers" : "/admin"} className="text-foreground hover:no-underline">{admin ? <><CodeXml /> Developer Portal</> : <><SlidersHorizontal /> Admin Panel</>}</a></Button><Button asChild variant="secondary" size="sm" className="max-md:hidden"><a href="/" className="text-foreground hover:no-underline">Open Discord <ExternalLink /></a></Button>
-      </header>
-      <nav aria-label="Pages" className="min-h-0 overflow-y-auto p-4 max-md:flex max-md:items-center max-md:gap-1 max-md:overflow-x-auto max-md:border-b max-md:border-border max-md:p-2">{nav}</nav>
+    <div className="grid h-full grid-cols-[232px_minmax(0,1fr)] bg-[var(--chat)] max-md:grid-cols-1 max-md:grid-rows-[48px_auto_minmax(0,1fr)]">
+      {/* On a phone the parts of the sidebar are lines above the page. */}
+      <aside className="flex min-h-0 flex-col border-r border-border max-md:contents">
+        <header className="flex h-14 shrink-0 items-center px-5 max-md:h-12 max-md:border-b max-md:border-border max-md:px-3">
+          <a href={admin ? "/admin" : "/developers"} className="flex flex-1 items-center gap-2.5 text-white no-underline hover:no-underline"><Mark /><b className="text-[13px] font-extrabold tracking-wide whitespace-nowrap uppercase">{admin ? "Admin Panel" : "Developer Portal"}</b></a>
+          <span className="md:hidden">{other}</span>
+        </header>
+        <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto p-4 pt-2 max-md:flex max-md:items-center max-md:gap-1 max-md:overflow-x-auto max-md:border-b max-md:border-border max-md:p-2">{nav}</nav>
+        <footer className="grid gap-1 border-t border-border p-4 max-md:hidden">
+          <span role="status" className="flex items-center gap-2.5 px-3 py-1.5 text-[13px] text-muted-foreground"><span className="grid size-4 place-items-center"><i className={cn("size-2 rounded-full", !connected ? "bg-destructive" : online ? "bg-[#45a366]" : "bg-muted-foreground")} /></span>{connected ? `${online} ${online === 1 ? "bot" : "bots"} online` : "No connection"}</span>
+          {other}
+          <Button asChild variant="secondary" className="mt-1.5"><a href="/" className="text-foreground hover:no-underline">Open Discord <ExternalLink /></a></Button>
+        </footer>
+      </aside>
       <main ref={main} className="relative min-h-0 overflow-y-auto"><div className={cn("mx-auto px-8 pt-8 pb-28 max-md:px-4", wide ? "max-w-[1240px]" : "max-w-[960px]")}>
         <div className="mb-7 flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><h1 className="text-2xl font-semibold text-white">{title}</h1>{about && <p className="mt-2 max-w-3xl text-base text-muted-foreground">{about}</p>}</div>{action}</div>
         {children}</div></main>
