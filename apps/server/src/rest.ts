@@ -449,9 +449,12 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     // Look first, because the server hears about a join at once.
     if (nick != null) str(nick, "nick", 1, 32);
     for (const role of list(roles ?? [])) world.giveable(me(c), g.id, String(role));
+    if (mute != null) world.guild(me(c), g.id, P.MUTE_MEMBERS);
+    if (deaf != null) world.guild(me(c), g.id, P.DEAFEN_MEMBERS);
     return json(wire.member(world, world.atomic(() => {
-      world.join(g.id, id);
-      const extra = Object.fromEntries(Object.entries({ nick, roles, mute, deaf }).filter(([, v]) => v !== undefined));
+      const m = world.join(g.id, id);
+      if (mute != null || deaf != null) world.members.set(`${g.id}:${id}`, { ...m, mute: mute === true, deaf: deaf === true });
+      const extra = Object.fromEntries(Object.entries({ nick, roles }).filter(([, v]) => v !== undefined));
       return Object.keys(extra).length ? world.editMember(me(c), g.id, id, extra) : world.member(g.id, id)!;
     })), 201);
   });

@@ -139,7 +139,7 @@ export interface GuildChannel extends Channel { guild_id: ID }
 /** Discord controls these roles. People cannot give, take or delete them. */
 export const isManaged = (r: Role): boolean => r.bot_id !== null || !!r.booster;
 export interface Member {
-  guild_id: ID; user_id: ID; nick: string | null; roles: ID[]; joined_at: string; timeout_until: string | null;
+  guild_id: ID; user_id: ID; nick: string | null; roles: ID[]; joined_at: string; timeout_until: string | null; /** Muted or deafened by a moderator. It stays when the person leaves voice. */ mute?: boolean; deaf?: boolean;
   /** Automod stopped this person because of the name. */
   quarantined?: boolean; onboarded?: boolean;
   /** This person has not agreed to the server rules yet. */

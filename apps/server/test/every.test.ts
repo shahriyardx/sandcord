@@ -105,3 +105,34 @@ test("an answer to a command keeps all flags that a bot can set", async () => {
   await fetch(`${s.url}/api/v10/interactions/${i.id}/${i.token}/callback`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ type: 4, data: { flags, components: [{ type: 10, content: "hi" }] } }) });
   expect((await ok("GET", `/webhooks/${BOT}/${i.token}/messages/@original`)).flags & flags).toBe(flags);
 });
+test("the audit log has no change without a value", async () => {
+  const at = (h: number) => new Date(Date.now() + h * 3600_000).toISOString();
+  await ok("POST", `/guilds/${g}/scheduled-events`, { name: "x", privacy_level: 2, entity_type: 3, entity_metadata: { location: "x" }, scheduled_start_time: at(1), scheduled_end_time: at(2) });
+  s.world.setMemberRole(null, g, BOT, s.world.createRole(g, "Boss", { permissions: "8" }).id, true);
+  for (const x of (await audit(100)).changes) expect([x.key, "new_value" in x || "old_value" in x]).toEqual([x.key, true]);
+});
+test("search: channels for adults stay out if nobody asks for them, and a pin is not a reply", async () => {
+  const adult = s.world.createChannel(g, "adult", { nsfw: true }).id;
+  await ok("POST", `/channels/${adult}/messages`, { content: "needle" });
+  const count = async (q: string) => (await ok("GET", `/guilds/${g}/messages/search?${q}`)).total_results;
+  expect([await count("content=needle"), await count("content=needle&include_nsfw=true")]).toEqual([0, 1]);
+  const m = await ok("POST", `/channels/${ch}/messages`, { content: "a" });
+  await ok("PUT", `/channels/${ch}/messages/pins/${m.id}`);
+  expect(await count(`replied_to_message_id=${m.id}`)).toBe(0);
+  await ok("POST", `/channels/${ch}/messages`, { content: "b", message_reference: { message_id: m.id } });
+  expect(await count(`replied_to_message_id=${m.id}`)).toBe(1);
+});
+test("an app can add a person who is muted from the start", async () => {
+  const second = s.world.createGuild("Second", s.userId("alice"));
+  s.world.join(second.id, BOT);
+  s.world.setMemberRole(null, second.id, BOT, s.world.createRole(second.id, "Boss", { permissions: "8" }).id, true);
+  const back = await control("oauth2/authorize", { user_id: bob, client_id: BOT, redirect_uri: "http://localhost/cb", response_type: "token", scope: "guilds.join", authorize: true });
+  const m = await ok("PUT", `/guilds/${second.id}/members/${bob}`, { access_token: /access_token=([^&]+)/.exec(back.location)![1], mute: true, deaf: true });
+  expect([m.mute, m.deaf]).toEqual([true, true]);
+  const voice = s.world.channelsOf(second.id).find((x) => x.type === 2)!.id;
+  expect(s.world.setVoice(bob, second.id, { channel_id: voice })).toMatchObject({ mute: true, deaf: true });
+  // The mute stays when the person leaves the voice channel.
+  await ok("PATCH", `/guilds/${second.id}/members/${bob}`, { deaf: false });
+  s.world.setVoice(bob, second.id, { channel_id: null });
+  expect(await ok("GET", `/guilds/${second.id}/members/${bob}`)).toMatchObject({ mute: true, deaf: false });
+});

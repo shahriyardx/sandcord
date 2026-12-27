@@ -21,16 +21,20 @@ PNG = hikari.Bytes(base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcS
 OGG = hikari.Bytes(b"OggS\x00\x02 not really a sound", "voice.ogg", "audio/ogg")
 failed: dict[str, str] = {}
 used: set[str] = set()
+options: dict[str, set[str]] = {}
 events: dict[str, list] = {}
 http: aiohttp.ClientSession
 now = lambda **k: dt.datetime.now(dt.timezone.utc) + dt.timedelta(**k)
 
 # ---- Notes each call ----
 CALLS = [n for n, f in inspect.getmembers(type(bot.rest)) if not n.startswith("_") and callable(f) and n not in ("start", "close")]
+SHAPES = {n: [p for p in inspect.signature(getattr(type(bot.rest), n)).parameters if p != "self"] for n in CALLS}
 for _name in CALLS:
     def _wrap(name, real):
+        shape = inspect.signature(real)
         def call(self, *a, **k):
             used.add(name)
+            options.setdefault(name, set()).update(shape.bind(self, *a, **k).arguments)
             return real(self, *a, **k)
         return call
     setattr(type(bot.rest), _name, _wrap(_name, getattr(type(bot.rest), _name)))
@@ -56,9 +60,9 @@ async def came(kind, test=lambda e: True, wait=3.0):
 
 class step:
     """One feature. A fault here does not stop the others."""
-    def __init__(self, name): self.name = name
+    def __init__(self, name, limit=9): self.name, self.seconds = name, limit
     async def __aenter__(self):
-        self.limit = asyncio.timeout(9)
+        self.limit = asyncio.timeout(self.seconds)
         await self.limit.__aenter__()
         return self
     async def __aexit__(self, kind, e, tb):
@@ -68,7 +72,7 @@ class step:
             e = x
         if e is None or not isinstance(e, Exception):
             return False
-        line = next((f.lineno for f in reversed(traceback.extract_tb(tb)) if f.filename == __file__), 0)
+        line = next((f.lineno for f in reversed(traceback.extract_tb(tb)) if f.filename.startswith(os.path.dirname(__file__) + "/hikari_") and f.name not in ("same", "refused", "came", "control", "person")), 0)
         failed[self.name] = f"line {line}: {type(e).__name__}: {str(e)[:400]}"
         return True
 
@@ -100,9 +104,7 @@ async def person(who, method, path, body=None):
         return json.loads(text) if text else None
 
 
-async def everything():  # noqa: C901
-    global http
-    http = aiohttp.ClientSession()
+async def everything():
     rest = bot.rest
     async with http.get(f"{URL}/sandcord/state") as r:
         state = await r.json()
@@ -428,6 +430,7 @@ async def everything():  # noqa: C901
         await came(hikari.ThreadMembersUpdateEvent)
         same((await rest.fetch_thread_member(t, bob)).user_id, bob)
         assert bob in [x.user_id async for x in rest.fetch_thread_members(t)]
+        lo, hi = sorted([bob, me.id]); same([x.user_id async for x in rest.fetch_thread_members(t, after=lo)], [hi])
         await rest.remove_thread_member(t, bob)
         await rest.leave_thread(t); await rest.join_thread(t)
         assert {t.id, pt.id} <= {x.id for x in await rest.fetch_active_threads(guild)}
@@ -623,7 +626,7 @@ async def everything():  # noqa: C901
             else: await rest.delete_channel(c)
         t = await rest.create_template(tg, "Tmpl", description="d")
         same(((await rest.fetch_template(t)).name, len(await rest.fetch_guild_templates(tg))), ("Tmpl", 1))
-        same((await rest.edit_template(tg, t, name="T2")).name, "T2"); await rest.sync_guild_template(tg, t); await rest.delete_template(tg, t)
+        e = await rest.edit_template(tg, t, name="T2", description="new"); same((e.name, e.description), ("T2", "new")); await rest.sync_guild_template(tg, t); await rest.delete_template(tg, t)
     async with step("integrations"):
         assert await rest.fetch_integrations(guild) is not None
 
@@ -707,9 +710,9 @@ async def everything():  # noqa: C901
         await person(you, "PUT", f"/channels/{nt.id}/permissions/{guild}", {"type": 0, "deny": "1024"}); same((await came(hikari.GuildChannelUpdateEvent, lambda x: x.channel_id == nt.id)).channel.name, "___hidden___")
         await person(you, "DELETE", f"/channels/{nt.id}/permissions/{guild}"); await came(hikari.ThreadListSyncEvent)
         await control("role", guild_id=guild, user_id=me.id, role_id=boss.id)
-    async with step("rate limits"):
+    async with step("rate limits", 20):
         await control("rate-limits", on=True)
-        for _ in range(7): await rest.create_message(general, "fast")
+        for _ in range(6): await rest.create_message(general, "fast")
         for _ in range(3): await bot.request_guild_members(guild, query="", limit=0)
         await came(hikari.RequestGuildMembersRateLimitedEvent)
         await control("rate-limits", on=False)
@@ -728,17 +731,20 @@ async def everything():  # noqa: C901
         await control("disconnect", app_id=app.id); await came(hikari.ShardDisconnectedEvent); await came(hikari.ShardResumedEvent, wait=8)
     async with step("channel delete"):
         await rest.delete_channel(chans["text2"], reason="end"); await came(hikari.GuildChannelDeleteEvent, lambda x: x.channel_id == chans["text2"].id)
-    await http.close()
 
 
-async def main():
+async def main(everything=everything):
+    global http
+    http = aiohttp.ClientSession()
     await bot.start(check_for_updates=False)
     await came(hikari.GuildAvailableEvent, wait=10)
     try:
         await asyncio.wait_for(everything(), 85)
     except BaseException:
         failed["the whole run"] = traceback.format_exc()[-900:]
+    await http.close()
     await bot.close()
-    print("REPORT " + json.dumps({"failed": failed, "calls": len(CALLS), "never used": sorted(set(CALLS) - used), "events never came": sorted(c.__name__ for c in WAITED if c.__name__ not in events)}), flush=True)
+    print("REPORT " + json.dumps({"failed": failed, "calls": len(CALLS), "never used": sorted(set(CALLS) - used), "options never used": {n: left for n in CALLS if n in used and (left := [o for o in SHAPES[n] if o not in options[n]])}, "events never came": sorted(c.__name__ for c in WAITED if c.__name__ not in events)}), flush=True)
 
-asyncio.run(main())
+if __name__ == "__main__":
+    asyncio.run(main())

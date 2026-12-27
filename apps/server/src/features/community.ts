@@ -99,14 +99,14 @@ function search(w: World, c: C, g: Guild, viewer: ID | null) {
   const kind = (m: Message) => (m.webhook_author ? "webhook" : w.users.get(m.author_id)?.bot ? "bot" : "user");
   const any = (k: string, values: (string | undefined | null)[]) => { const x = many(k); return !x.length || values.some((v) => v && x.includes(v)); };
   const seen = new Map<ID, boolean>(), sees = (id: ID) => {
-    if (!seen.has(id)) { const ch = w.channels.get(id), perms = ch?.guild_id === g.id ? w.permissions(viewer, g.id, ch) : 0n; seen.set(id, !!(perms & P.VIEW_CHANNEL && perms & P.READ_MESSAGE_HISTORY) && (!ch!.nsfw || q.include_nsfw !== "false")); }
+    if (!seen.has(id)) { const ch = w.channels.get(id), perms = ch?.guild_id === g.id ? w.permissions(viewer, g.id, ch) : 0n; seen.set(id, !!(perms & P.VIEW_CHANNEL && perms & P.READ_MESSAGE_HISTORY) && (!ch!.nsfw || yes(c, "include_nsfw"))); }
     return seen.get(id)!;
   };
   const found = [...w.messages.values()].filter((m) => {
     if (!sees(m.channel_id) || m.ephemeral_to || min && BigInt(m.id) <= BigInt(min) || max && BigInt(m.id) >= BigInt(max)) return false;
-    const text = m.content.toLowerCase(), reply = m.reply_to && w.messages.get(m.reply_to);
+    const text = m.content.toLowerCase(), reply_to = m.type === 6 ? null : m.reply_to, reply = reply_to && w.messages.get(reply_to); // A note about a pin only points to its message.
     if (!terms.every((t) => text.includes(t)) || !any("author_id", [m.author_id]) || !fits(many("author_type"), (x) => x === kind(m)) || !any("mentions", m.mention_ids) || !any("mentions_role_id", m.mention_role_ids) || !any("channel_id", [m.channel_id])) return false;
-    if (!any("replied_to_user_id", [reply ? reply.author_id : null]) || !any("replied_to_message_id", [m.reply_to]) || q.mention_everyone !== undefined && m.mention_everyone !== yes(c, "mention_everyone") || q.pinned !== undefined && !!m.pinned_at !== yes(c, "pinned")) return false;
+    if (!any("replied_to_user_id", [reply ? reply.author_id : null]) || !any("replied_to_message_id", [reply_to]) || q.mention_everyone !== undefined && m.mention_everyone !== yes(c, "mention_everyone") || q.pinned !== undefined && !!m.pinned_at !== yes(c, "pinned")) return false;
     if (!["has", "link_hostname", "embed_provider", "embed_type", "attachment_extension", "attachment_filename"].some((k) => q[k] !== undefined)) return true;
     const full = wire.message(w, m);
     return fits(many("has"), (x) => HAS[x]?.(full) ?? false) && any("link_hostname", [...m.content.matchAll(/https?:\/\/([^/\s:]+)/g)].map((x) => x[1])) && any("embed_provider", full.embeds.map((e: any) => e.provider?.name)) && any("embed_type", full.embeds.map((e: any) => e.type))

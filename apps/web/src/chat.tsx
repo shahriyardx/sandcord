@@ -36,7 +36,7 @@ export function Chat() {
   useEffect(() => { setPanel(null); setQ(""); }, [s.guildId, s.me]);
   if (!channel) return <main className="chat empty"><p>{s.guildId === "home" ? "Choose a person on the left to write to them." : "You cannot see a text channel in this server."}</p></main>;
   const parent = isThread(channel) ? guild?.channels.find((c) => c.id === channel.parent_id) : undefined, forum = isForum(channel);
-  const find = async () => { if (guild && q.trim()) { const r = await as("GET", `/guilds/${guild.id}/messages/search?${searchQuery(q, guild)}`); setPanel({ title: `${r.total_results} ${r.total_results === 1 ? "result" : "results"}`, list: r.messages.map((x: Message[]) => x[0]) }); } };
+  const find = async () => { if (guild && q.trim()) { const r = await as("GET", `/guilds/${guild.id}/messages/search?include_nsfw=true&${searchQuery(q, guild)}`); setPanel({ title: `${r.total_results} ${r.total_results === 1 ? "result" : "results"}`, list: r.messages.map((x: Message[]) => x[0]) }); } };
   return (
     <main className="chat">
       <header className="bar">

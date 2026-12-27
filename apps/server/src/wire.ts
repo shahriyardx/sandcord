@@ -26,7 +26,7 @@ export const memberOnly = (m: Member) => ({
 
 export const member = (w: World, m: Member) => {
   const v = w.voice.get(`${m.guild_id}:${m.user_id}`);
-  return { ...memberOnly(m), deaf: v?.deaf ?? false, mute: v?.mute ?? false, user: user(w.users.get(m.user_id)!) };
+  return { ...memberOnly(m), deaf: v?.deaf ?? m.deaf ?? false, mute: v?.mute ?? m.mute ?? false, user: user(w.users.get(m.user_id)!) };
 };
 
 export const role = (r: Role) => ({

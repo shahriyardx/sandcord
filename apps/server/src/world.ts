@@ -69,7 +69,7 @@ export const bits = (v: unknown, path: string): bigint => {
 /** Lists what is different between two records, for the audit log. */
 export const diff = (before: object, after: object, keys: string[]) => keys.flatMap((key) => {
   const a = (before as Fields)[key], b = (after as Fields)[key];
-  return JSON.stringify(a) === JSON.stringify(b) ? [] : [{ key, ...(a != null ? { old_value: a } : {}), ...(b != null ? { new_value: b } : {}) }];
+  return JSON.stringify(a ?? null) === JSON.stringify(b ?? null) ? [] : [{ key, ...(a != null ? { old_value: a } : {}), ...(b != null ? { new_value: b } : {}) }];
 });
 
 /** The Discord sandbox: all data and all rules. It knows nothing about HTTP or WebSockets. */
@@ -906,6 +906,8 @@ export class World {
         this.writeAudit(guildId, actor, 27, null, { options: { count: "1" } });
         return;
       }
+      const m = this.member(guildId, userId)!;
+      this.members.set(`${guildId}:${userId}`, { ...m, mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf });
       this.saveVoice({ ...v, channel_id: to?.id ?? v.channel_id, mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf });
       if (to) this.writeAudit(guildId, actor, 26, null, { options: { channel_id: to.id, count: "1" } });
       this.writeAudit(guildId, actor, 24, userId, { changes: diff(v, { mute: patch.mute ?? v.mute, deaf: patch.deaf ?? v.deaf }, ["mute", "deaf"]) });
@@ -953,7 +955,7 @@ export class World {
     if (!this.users.get(userId)!.bot) for (const v of [...this.voice.values()]) if (v.user_id === userId && v.guild_id !== guildId) this.#endVoice(v);
     const v: VoiceState = {
       guild_id: guildId, user_id: userId, channel_id: id, session_id: patch.session_id ?? old?.session_id ?? crypto.randomUUID().replaceAll("-", ""),
-      mute: old?.mute ?? false, deaf: old?.deaf ?? false,
+      mute: old?.mute ?? this.member(guildId, userId)?.mute ?? false, deaf: old?.deaf ?? this.member(guildId, userId)?.deaf ?? false,
       self_mute: patch.self_mute ?? old?.self_mute ?? false, self_deaf: patch.self_deaf ?? old?.self_deaf ?? false,
       self_video: patch.self_video ?? old?.self_video ?? false, self_stream: patch.self_stream ?? old?.self_stream ?? false,
       suppress: old?.suppress ?? false, request_to_speak: old?.request_to_speak ?? null,
