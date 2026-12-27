@@ -6,7 +6,7 @@ import { P } from "@sandcord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, linkTo, openGuild, useLoad } from "./api.ts";
 import { ChannelIcon, Chat } from "./chat.tsx";
 import { linkedRoles } from "./apps.tsx";
-import { BoostPage, showBoosts } from "./boosts.tsx";
+import { BoostGoal, BoostPage, GuildBadge, showBoosts } from "./boosts.tsx";
 import { editEvent, showEvents } from "./events.tsx";
 import { joinByInvite, newInvite } from "./extras.tsx";
 import { copy, leave, memberMenu, doing, setActivity, showProfile, STATUS, StatusDot, statusMenu } from "./members.tsx";
@@ -201,8 +201,9 @@ function Channels({ guild: g }: { guild: Guild }) {
   const inside = (id: string | null) => g.channels.filter((c) => c.type !== 4 && (c.parent_id === id || (id === null && c.parent_id && !g.channels.some((x) => x.id === c.parent_id)))).sort(order);
   return (
     <>
-      <div className="title"><button onClick={(e) => openMenu({ preventDefault() {}, stopPropagation() {}, clientX: e.currentTarget.getBoundingClientRect().left + 10, clientY: e.currentTarget.getBoundingClientRect().bottom + 6 }, guildMenu(g))} onContextMenu={(e) => openMenu(e, guildMenu(g))}><span>{g.name}</span><ChevronDown size={14} /></button>
+      <div className="title"><button onClick={(e) => openMenu({ preventDefault() {}, stopPropagation() {}, clientX: e.currentTarget.getBoundingClientRect().left + 10, clientY: e.currentTarget.getBoundingClientRect().bottom + 6 }, guildMenu(g))} onContextMenu={(e) => openMenu(e, guildMenu(g))}><GuildBadge g={g} /><span>{g.name}</span><ChevronDown size={14} /></button>
         {invite && can(g.permissions, P.CREATE_INSTANT_INVITE) && <button className="icon" aria-label="Invite people" title="Invite people" onClick={() => newInvite(invite, g)}><UserPlus size={20} /></button>}</div>
+      <BoostGoal g={g} />
       <div className="list" onContextMenu={(e) => openMenu(e, empty())}>
         <ul><li><div className="channel"><button onClick={() => showEvents(g.id)}><CalendarDays size={20} /><span>Events</span></button>{!!events?.length && <b className={events.some((e) => e.status === 2) ? "count live" : "count"}>{events.some((e) => e.status === 2) ? "Now" : events.length}</b>}</div></li>
           {[P.MANAGE_GUILD, P.KICK_MEMBERS, P.BAN_MEMBERS, P.MANAGE_ROLES].some((p) => can(g.permissions, p)) && <li><div className="channel"><button onClick={() => openModal(<GuildSettings id={g.id} start="Members" />)}><Users size={20} /><span>Members</span></button></div></li>}

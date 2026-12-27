@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { Button } from "@/components/ui/button";
 import { control } from "./api.ts";
-import { Badge, Gem, Headphones, Lock, MapPin, Radio, ShieldCheck, Smile, Soundboard, Sparkle, Tag as TagIcon, Upload } from "./icons.tsx";
+import { Badge, ChevronRight, Gem, Globe, Headphones, House, Lock, MapPin, Radio, ShieldCheck, Smile, Soundboard, Sparkle, Tag as TagIcon, Upload } from "./icons.tsx";
 import { time } from "./markdown.tsx";
 import { type Guild, nameOf, set, useStore } from "./store.ts";
 import { ask, Avatar, openModal } from "./ui.tsx";
@@ -19,6 +19,28 @@ export function askBoost(g: Guild, me: string | null): void {
     { name: "user", label: "Who", type: "select", value: first?.user.id, options: people.map((m): [string, string] => [m.user.id, nameOf(m.user, g)]) },
     { name: "count", label: "Boosts of this person", type: "number", min: 0, max: 30, value: Math.min(30, (first?.boosts ?? 0) + 1), hint: "This is the full number. 0 takes them all back." },
   ], "Boost", (v) => boost(g, v.user, Number(v.count)), false, "It costs nothing here. Bots get the same events as for a real boost.");
+}
+
+/** A round flower with nine leaves, behind the small picture of the badge. */
+const FLOWER = Array.from({ length: 9 }, (_, i) => { const a = (i / 9) * 2 * Math.PI; return <circle key={i} cx={8 + 5.6 * Math.sin(a)} cy={8 - 5.6 * Math.cos(a)} r={2.3} />; });
+/** The sign beside the name of a server: a community, one that everybody can find, or one with boosts. The mouse shows more. */
+export function GuildBadge({ g }: { g: Guild }) {
+  const open = g.features.includes("DISCOVERABLE"), community = g.features.includes("COMMUNITY"), n = g.premium_subscription_count;
+  if (!open && !community && !g.premium_tier) return null;
+  const [name, about, Icon] = open ? ["Discoverable Server", "Anyone can join this server.", Globe] as const : community ? ["Community Server", "It has rules and a channel for news from Discord.", House] as const : ["Boosted Server", "Members boosted this server.", Gem] as const, top = g.premium_tier === 3;
+  return (
+    <i className="group/badge relative grid size-4 shrink-0 place-items-center not-italic" role="img" aria-label={`${name}${n ? `, level ${g.premium_tier}, ${many(n)}` : ""}`}>
+      <svg viewBox="0 0 16 16" className="absolute inset-0 size-4" fill={top ? "#ff73d1" : "#fff"} aria-hidden>{FLOWER}<circle cx="8" cy="8" r="6" /></svg><Icon size={10} className="relative text-[#1c1b20]" />
+      <i aria-hidden className="pointer-events-none absolute top-6 -left-3 z-20 hidden w-[196px] overflow-hidden rounded-lg border border-border bg-popover text-center text-[13px] leading-snug font-normal whitespace-normal text-muted-foreground not-italic shadow-lg group-hover/badge:block">
+        <i className="block px-3 py-2.5 not-italic"><b className="block font-semibold text-white">{name}</b>{about}</i>
+        {n > 0 && <i className="grid grid-cols-2 bg-gradient-to-r from-[#b377f3] to-[#e87fa8] font-semibold text-white not-italic"><i className="flex items-center justify-center gap-1 border-r border-black/20 py-1.5 not-italic"><Gem size={13} />Level {g.premium_tier}</i><i className="py-1.5 not-italic">{many(n)}</i></i>}</i>
+    </i>);
+}
+/** The bar under the name, if the server shows it. The goal is the next level. */
+export function BoostGoal({ g }: { g: Guild }) {
+  if (!g.premium_progress_bar_enabled) return null;
+  const n = g.premium_subscription_count, goal = NEEDS[g.premium_tier + 1] ?? NEEDS[3]!;
+  return <button type="button" aria-label={`Boost goal: ${n} of ${goal}`} onClick={() => showBoosts(g)} className="relative mx-2 mt-2 flex shrink-0 items-center gap-1 overflow-hidden rounded-md border border-border bg-black/20 px-2 py-1 text-xs font-semibold text-white hover:bg-white/5"><i className="absolute inset-y-0 left-0 bg-[#ff5cd1]/40" style={{ width: `${Math.min(1, n / goal) * 100}%` }} /><b className="relative flex-1 text-left font-semibold">Boost Goal</b><b className="relative font-medium text-muted-foreground">{n}/{many(goal)}</b><ChevronRight size={12} className="relative" /></button>;
 }
 
 const LEVELS: [ReactNode, string][][] = [

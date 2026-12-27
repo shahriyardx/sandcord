@@ -12,6 +12,7 @@ export const ArrowDown = make(P.ArrowDownIcon, "bold"), ArrowUp = make(P.ArrowUp
   UserCircle = make(P.UserCircleIcon), Users = make(P.UsersIcon), UsersRound = make(P.UsersThreeIcon), Volume2 = make(P.SpeakerHighIcon), Wrench = make(P.WrenchIcon), X = make(P.XIcon, "bold"), Copy = make(P.CopyIcon), Sticker = make(P.StickerIcon), Soundboard = make(P.MusicNotesIcon), Plug = make(P.PlugsConnectedIcon), Ban = make(P.ProhibitIcon), Clipboard = make(P.ClipboardTextIcon),
   Bot = make(P.RobotIcon), Grid = make(P.SquaresFourIcon), Wave = make(P.HandWavingIcon), Door = make(P.DoorOpenIcon), Badge = make(P.IdentificationBadgeIcon), Tag = make(P.TagIcon), Poll = make(P.ChartBarHorizontalIcon), Upload = make(P.UploadSimpleIcon), Power = make(P.CrownSimpleIcon), Sparkle = make(P.SparkleIcon), Megaphone2 = make(P.ConfettiIcon), Key = make(P.KeyIcon), Sync = make(P.ArrowsClockwiseIcon, "bold"), Speaker = make(P.SpeakerHighIcon), Info = make(P.InfoIcon);
 
+export const House = make(P.HouseIcon), Globe = make(P.GlobeHemisphereWestIcon, "bold");
 /** The sign of a boost: a tall stone with six sides. */
 export const Gem = ({ size = 20, className }: { size?: number; className?: string }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden><path fillRule="evenodd" d="M12 1.5 19 6.5v11l-7 5-7-5v-11zM12 4 7 7.5v9l5 3.5 5-3.5v-9zM12 6.8l2.8 2v6.4L12 17.2l-2.8-2V8.800z" /></svg>;
 
