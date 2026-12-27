@@ -16,7 +16,7 @@ import { shop } from "./features/shop.ts";
 import { threads } from "./features/threads.ts";
 import { webhooks } from "./features/webhooks.ts";
 import { botIdFromToken, newId, parseJson, readTime, toJson } from "./ids.ts";
-import { errorOf, type Faults, noAnswer, pageOf } from "./faults.ts";
+import { errorOf, type Faults, LOST, pageOf } from "./faults.ts";
 import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
@@ -210,7 +210,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     // The gateway address can hold the password, so it stays out of the log.
     const response = !path.startsWith("/gateway") && c.res.headers.get("content-type") === "application/json" ? await c.res.clone().json() : undefined;
     log.add({ kind: "rest", app_id: c.get("app")?.id ?? c.get("login")?.app_id ?? null, method: c.req.method, path: hidePath(path), status: fault?.lost ? 0 : c.res.status, request: hide(c.get("body")), response: hide(response), ...(fault ? { made_up: true as const } : {}) });
-    if (fault?.lost) c.res = noAnswer();
+    if (fault?.lost) c.header(LOST, "1");
   });
 
   /** Who does this request. Null is the admin. */

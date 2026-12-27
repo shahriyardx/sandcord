@@ -75,5 +75,12 @@ export const pageOf = (f: Fault): Response | null => {
   const text = f.code === null && f.message === null && GATE[f.status!];
   return text ? new Response(`<html>\r\n<head><title>${f.status} ${text}</title></head>\r\n<body>\r\n<center><h1>${f.status} ${text}</h1></center>\r\n<hr><center>cloudflare</center>\r\n</body>\r\n</html>\r\n`, { status: f.status!, headers: { "content-type": "text/html" } }) : null;
 };
-/** Closes the connection with no answer. */
-export const noAnswer = () => new Response(new ReadableStream({ start(c) { c.error(); } })); // With an error in it, Bun would print it.
+/** The header that tells server.ts to give no answer. */
+export const LOST = "x-sandcord-lost";
+const CUTS = Bun.semver.satisfies(Bun.version, ">=1.5.0");
+/** Closes the connection with no answer. Before Bun 1.5 a broken body still arrives as an empty 200, so there we stay silent until Bun closes the line, after 4 seconds. */
+export const noAnswer = (req: Request, srv: Bun.Server<any>): Response | Promise<Response> => {
+  if (CUTS) return new Response(new ReadableStream({ start(c) { c.error(); } })); // With an error in it, Bun would print it.
+  srv.timeout(req, 1);
+  return new Promise(() => {});
+};

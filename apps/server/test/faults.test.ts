@@ -82,7 +82,7 @@ test("a lost answer: Discord did it, but the bot hears nothing", async () => {
   expect(await say("ghost").then(() => "an answer", () => "nothing")).toBe("nothing");
   expect(said()).toEqual(["ghost"]);
   expect((await say("next")).status).toBe(200);
-});
+}, 12_000);
 test("only one bot, and never the people in the window", async () => {
   const other = "222222222222222222", token = `${Buffer.from(other).toString("base64url")}.a.b`;
   s.world.ensureApp(other);

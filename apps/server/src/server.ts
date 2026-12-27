@@ -8,7 +8,7 @@ import { Log } from "./log.ts";
 import { defaultAvatar } from "./files.ts";
 import { faces, icons } from "./looks.ts";
 import { pages, pageVersion } from "./pages.ts";
-import { Faults } from "./faults.ts";
+import { Faults, LOST, noAnswer } from "./faults.ts";
 import { createRest, json, Limits, NO_TOKEN } from "./rest.ts";
 import { openDb } from "./store.ts";
 import type { App } from "./types.ts";
@@ -135,6 +135,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
         if (cors.vary && req.method === "OPTIONS") return new Response(null, { status: 204, headers: { ...cors, "access-control-allow-headers": "authorization, content-type", "access-control-allow-methods": "GET, POST, PUT, PATCH, DELETE" } });
         srv.timeout(req, 120); // An answer can be slow on purpose, and Bun gives up after 10 seconds.
         const r = await rest.fetch(new Request(new URL(path + url.search, url.origin), req), { gatewayUrl });
+        if (r.headers.has(LOST)) return noAnswer(req, srv);
         for (const k in cors) r.headers.set(k, cors[k]!);
         return r;
       }

@@ -14,7 +14,7 @@ const run = async (cmd: string[], env: Record<string, string> = {}) => {
 };
 const good = (r: { code: number; text: string }) => { if (r.code) throw new Error(r.text.slice(-6000)); };
 for (const [name, bot] of [["discord.py", "discordpy_bot.py"], ["hikari", "hikari_bot.py"]] as const)
-  test.concurrent(`pytest: everyday tests with ${name}`, async () => good(await run([python, "-m", "pytest", "test_everyday.py", "--sandcord-bot", join(py, bot)])), 90_000);
+  test.concurrent(`pytest: everyday tests with ${name}`, async () => good(await run([python, "-m", "pytest", "test_everyday.py", "test_lost.py", "--sandcord-bot", join(py, bot)])), 90_000);
 test.concurrent("pytest: all that people can do", async () => good(await run([python, "-m", "pytest", "test_people.py", "--sandcord-bot", join(py, "discordpy_bot.py")])), 90_000);
 for (const [lib, version] of [["discord", "py-cord==2.8.1"], ["disnake", "disnake==2.12.2"], ["nextcord", "nextcord==3.2.0"]] as const)
   test.concurrent(`pytest: ${version}`, async () => good(await run(["uv", "run", "-q", "--no-project", "-p", "3.13", "--with", version, "--with", "audioop-lts", "--with", "pytest", "--with-editable", helper, "python", "-m", "pytest", "test_fork.py", "--sandcord-bot", join(py, "fork_bot.py")], { LIB: lib })), 90_000);
