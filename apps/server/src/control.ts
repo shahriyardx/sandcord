@@ -11,7 +11,7 @@ import type { Log } from "./log.ts";
 import { makeToken, parseJson } from "./ids.ts";
 import { P } from "./permissions.ts";
 import { installWays, errorBody, json, type Limits } from "./rest.ts";
-import { ApiError } from "./types.ts";
+import { ApiError, type Message } from "./types.ts";
 import * as wire from "./wire.ts";
 import { str, SYSTEM, type World } from "./world.ts";
 import { installFor, authorize, checkRedirect, SCOPES, setConnections, setRoleLinks } from "./features/oauth.ts";
@@ -60,6 +60,12 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
     });
   });
   app.get("/messages/:channel", (c) => json(world.history(SYSTEM, c.req.param("channel")).map((m) => wire.message(world, m))));
+  /** What bots wrote or changed since a moment in milliseconds, as one person sees it. "system" sees all. The Python test helper waits with it. */
+  app.get("/news/:user", (c) => {
+    const who = c.req.param("user"), me = who === "system" ? SYSTEM : world.requireUser(who).id, after = Number(c.req.query("after")) || 0;
+    const sees = (m: Message) => { try { world.channel(me, m.channel_id); return me === SYSTEM || !m.ephemeral_to || m.ephemeral_to === me; } catch { return false; } };
+    return json([...world.messages.values()].filter((m) => (m.webhook_author || world.users.get(m.author_id)?.bot) && m.type !== 7 && (Number((BigInt(m.id) >> 22n) + 1420070400000n) >= after || Date.parse(m.edited_timestamp ?? "") >= after) && sees(m)).map((m) => wire.message(world, m, me)));
+  });
   app.get("/commands/:channel", (c) => json(interactions.available(c.req.query("user") ?? "", c.req.param("channel"))));
   app.get("/form/:user", (c) => json(interactions.form(c.req.param("user"))));
   app.get("/log", () => json(log.entries));
