@@ -15,7 +15,7 @@ import { checkRedirect, checkScope, findLogin, oauth } from "./features/oauth.ts
 import { shop } from "./features/shop.ts";
 import { threads } from "./features/threads.ts";
 import { webhooks } from "./features/webhooks.ts";
-import { botIdFromToken, newId, parseJson, readTime } from "./ids.ts";
+import { botIdFromToken, newId, parseJson, readTime, toJson } from "./ids.ts";
 import { errorOf, type Faults, noAnswer, pageOf } from "./faults.ts";
 import type { Interactions } from "./interactions.ts";
 import type { Log } from "./log.ts";
@@ -36,7 +36,7 @@ export interface Kit {
 
 /** discord.py needs exactly "application/json", with no charset. */
 export const json = (data: unknown, status = 200) =>
-  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json" } });
+  new Response(toJson(data), { status, headers: { "content-type": "application/json" } });
 export const none = () => new Response(null, { status: 204 });
 export const errorBody = (e: ApiError) => ({ message: e.message, code: e.code, ...(e.errors ? { errors: e.errors } : {}), ...e.extra });
 

@@ -1229,8 +1229,9 @@ export class World {
   }
 
   pin(actor: Actor, channelId: ID, id: ID, on: boolean): void {
-    const c = this.channel(actor, channelId), m = this.message(channelId, id);
+    const c = this.channel(actor, channelId);
     if (c.guild_id && !(this.permissions(actor, c.guild_id, c) & (P.PIN_MESSAGES | P.MANAGE_MESSAGES))) throw missingPermissions();
+    const m = this.message(channelId, id);
     if (on && ![0, 19, 20, 23].includes(m.type)) throw new ApiError(403, 50021, "Cannot execute action on a system message");
     if (!!m.pinned_at === on) return;
     if (on && this.pins(channelId).length >= 250) throw new ApiError(400, 30003, "Maximum number of pins reached for the channel (250)");

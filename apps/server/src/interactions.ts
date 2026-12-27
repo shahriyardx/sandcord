@@ -6,7 +6,7 @@ import { ownersOf } from "./commands.ts";
 import { checkComponents, flat } from "./components.ts";
 import { invalidForm } from "./embeds.ts";
 import type { Gateway } from "./gateway.ts";
-import { newId, parseJson } from "./ids.ts";
+import { newId, parseJson, toJson } from "./ids.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
 import { type Activity, ApiError, type App, type Channel, type Command, type ID, type InteractionInfo, type Message, type Upload } from "./types.ts";
@@ -275,7 +275,7 @@ export class Interactions {
 
   // ---- Bots that get interactions at a web address ----
   #post(url: string, app: App, payload: object, wait = this.wait, forged = false): Promise<Response> {
-    const text = JSON.stringify(payload), at = String(Math.floor(Date.now() / 1000));
+    const text = toJson(payload), at = String(Math.floor(Date.now() / 1000));
     const key = createPrivateKey({ key: Buffer.from(this.world.appKey(app).key!, "base64"), format: "der", type: "pkcs8" });
     return fetch(url, { method: "POST", body: text, redirect: "error", signal: AbortSignal.timeout(wait), headers: { "content-type": "application/json", "user-agent": "Discord-Interactions/1.0 (+https://discord.com)", "x-signature-timestamp": at, "x-signature-ed25519": forged ? "00".repeat(64) : sign(null, Buffer.from(at + text), key).toString("hex") } });
   }

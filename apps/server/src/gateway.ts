@@ -1,6 +1,6 @@
 import type { ServerWebSocket } from "bun";
 import zlib from "node:zlib";
-import { botIdFromToken, parseJson } from "./ids.ts";
+import { botIdFromToken, parseJson, toJson } from "./ids.ts";
 import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
 import { ApiError, type App, type ID, type WorldEvent } from "./types.ts";
@@ -59,7 +59,7 @@ class Connection {
     this.#stream?.on("data", (c: Buffer) => this.#chunks.push(c));
   }
   send(payload: unknown): void {
-    const json = JSON.stringify(payload);
+    const json = toJson(payload);
     this.#queue = this.#queue.then(() => this.#write(json));
   }
   #write(json: string): Promise<void> | void {

@@ -31,4 +31,7 @@ export function makeToken(botId: string): string {
 }
 
 /** Reads a time from a request. One with no time zone is UTC, as in Discord. JavaScript takes the zone of this computer. */
+/** JSON for bots. Discord writes a time as 2026-01-01T10:00:00.123000+00:00, and Python 3.10 cannot read the short form with a Z. */
+const TIME = /"(timestamp|expiry|premium_since|start|end|\w+_(?:at|timestamp|time|until|start|end))":"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3})Z"/g;
+export const toJson = (data: unknown): string => JSON.stringify(data)?.replace(TIME, '"$1":"$2000+00:00"');
 export const readTime = (v: unknown): number => { const s = String(v); return Date.parse(/T[\d:.]+$/.test(s) ? `${s}Z` : s); };
