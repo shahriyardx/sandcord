@@ -8,7 +8,7 @@ import { time } from "./markdown.tsx";
 import { copy } from "./members.tsx";
 import { Form } from "./settings.tsx";
 import { type Guild, nameOf, toast, useStore } from "./store.ts";
-import { ask, Avatar, GuildIcon, Tag } from "./ui.tsx";
+import { ask, Avatar, CloseButton, Dialog, GuildIcon, Tag } from "./ui.tsx";
 
 const quiet = (p: Promise<unknown>) => { p.catch(() => {}); };
 const texts = (g: Guild): [string, string][] => g.channels.filter((c) => c.type === 0 || c.type === 5).map((c) => [c.id, `#${c.name}`]);
@@ -88,6 +88,13 @@ export const agree = (g: Guild, user_id: string) => asBot(user_id, "PUT", `/guil
 const paused = (x?: string | null) => !!x && Date.parse(x) > Date.now();
 const Pause = ({ g, name, children }: { g: Guild; name: "invites_disabled_until" | "dms_disabled_until"; children: string }) => { const on = paused(g.incidents_data?.[name]); return <Toggle on={on} onChange={() => quiet(as("PUT", `/guilds/${g.id}/incident-actions`, { [name]: on ? null : new Date(Date.now() + 3600_000).toISOString() }))}>{children}</Toggle>; };
 export const PauseInvites = ({ g }: { g: Guild }) => <fieldset><legend>Pause Invites</legend><Toggle on={g.features.includes("INVITES_DISABLED")} onChange={() => quiet(flip(g, "INVITES_DISABLED"))}>Pause all invites</Toggle><Pause g={g} name="invites_disabled_until">Pause invites for one hour</Pause></fieldset>;
+
+/** "Security Actions" in the menu of the server: stop invites and private messages in a hurry. */
+export function SecurityActions({ id }: { id: string }) {
+  const g = useStore().view?.guilds.find((x) => x.id === id);
+  if (!g) return null;
+  return <Dialog label="Security Actions"><header><h2>Security Actions</h2><CloseButton /></header><div className="fields full"><p>For a raid, or too much spam. Bots see it in the server data as incidents_data and in the features.</p><PauseInvites g={g} /><fieldset><legend>Direct Messages</legend><Pause g={g} name="dms_disabled_until">Stop private messages between members for one hour</Pause></fieldset></div></Dialog>;
+}
 
 export function Safety({ g }: { g: Guild }) {
   const s = useStore(), path = `/guilds/${g.id}`, change = (key: string) => (v: string) => quiet(as("PATCH", path, { [key]: Number(v) }));

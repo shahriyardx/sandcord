@@ -1,12 +1,13 @@
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
-import { Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, EyeOff, FolderPlus, Gamepad, HeadphoneOff, Headphones, IdCard, Link2, LogOut, Logo, MessageCircle, Mic, MicOff, Pencil, Plus, PlusCircle, Search, Settings, Shield, ShieldCheck, Sync, Trash2, UserCircle, UserPlus, UserRound, Users, UsersRound, Wrench, Gem } from "./icons.tsx";
+import { Bell, CalendarDays, ChevronDown, ChevronRight, CodeXml, EyeOff, FolderPlus, Gamepad, HeadphoneOff, Headphones, IdCard, Link2, LogOut, Logo, MessageCircle, Mic, MicOff, Pencil, Plus, PlusCircle, Search, Settings, Shield, ShieldCheck, Sync, Trash2, UserCircle, UserPlus, UserRound, Users, UsersRound, Wrench, Gem, Lock } from "./icons.tsx";
 import { type ReactNode, useEffect, useState } from "react";
 import { P } from "@sandcord/server/src/permissions.ts";
 import { as, become, control, openChannel, openDm, linkTo, openGuild, useLoad } from "./api.ts";
 import { ChannelIcon, Chat } from "./chat.tsx";
 import { linkedRoles } from "./apps.tsx";
 import { BoostGoal, BoostPage, GuildBadge, showBoosts } from "./boosts.tsx";
+import { SecurityActions } from "./safety.tsx";
 import { editEvent, showEvents } from "./events.tsx";
 import { joinByInvite, newInvite } from "./extras.tsx";
 import { copy, leave, memberMenu, doing, setActivity, showProfile, STATUS, StatusDot, statusMenu } from "./members.tsx";
@@ -95,7 +96,7 @@ function guildMenu(g: Guild, icon = false): MenuItem[] {
   const power: MenuItem[] = settings && may(P.MANAGE_CHANNELS) && !get().power ? [] : [{ label: get().power ? "Turn Off Admin Power" : "Turn On Admin Power", ...pic(get().power ? <ShieldCheck size={18} /> : <Shield size={18} />), onClick: () => { set({ power: !get().power }); toast(get().power ? "You can do everything now." : "You have the rights of this person again."); } }];
   return icon
     ? [readItem([...g.channels, ...g.threads].map((c) => c.id)), "-", ...invite, "-", muteItem(g.id, "Server"), hideItem(), "-", ...(settings ? [{ label: "Server Settings", children: pages.filter(([, p]) => may(p)).map(([n]) => ({ label: n, onClick: () => open(n) })) }] : []), { label: "Notification Settings", onClick: () => showNotify(g) }, { label: "Edit Per-server Profile", onClick: () => editInServer(g) }, { label: "Edit Profile", onClick: editMe }, "-", ...make, "-", ...ours, ...power, "-", ...end, "-", id]
-    : [{ label: "Server Boost", icon: <Gem size={18} />, onClick: () => showBoosts(g) }, "-", ...invite, ...(settings ? [{ label: "Server Settings", icon: <Settings size={18} />, onClick: () => open() }] : []), ...make, ...roles, "-", ...ours, ...power, "-", { label: "Notification Settings", icon: <Bell size={18} />, onClick: () => showNotify(g) }, { label: "Edit Per-server Profile", icon: <Pencil size={18} />, onClick: () => editInServer(g) }, { ...(hideItem() as object), icon: <EyeOff size={18} /> } as MenuItem, "-", ...end, "-", id];
+    : [{ label: "Server Boost", icon: <Gem size={18} />, onClick: () => showBoosts(g) }, "-", ...invite, ...(settings ? [{ label: "Server Settings", icon: <Settings size={18} />, onClick: () => open() }] : []), ...make, ...roles, "-", ...ours, ...power, "-", { label: "Notification Settings", icon: <Bell size={18} />, onClick: () => showNotify(g) }, { label: "Edit Per-server Profile", icon: <Pencil size={18} />, onClick: () => editInServer(g) }, { ...(hideItem() as object), icon: <EyeOff size={18} /> } as MenuItem, "-", ...(may(P.MANAGE_GUILD) ? [{ label: "Security Actions", icon: <Lock size={18} />, danger: true, onClick: () => openModal(<SecurityActions id={g.id} />) }] : []), ...end, "-", id];
 }
 
 function Rail() {
