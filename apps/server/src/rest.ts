@@ -98,26 +98,48 @@ const reasonOf = (c: C) => {
   try { return decodeURIComponent(r); } catch { return r; }
 };
 
+type Rate = [limit: number, seconds: number, steady?: boolean];
 /** Real rate limits. They are off until a developer turns them on. */
 export class Limits {
   on = false;
   #used = new Map<string, { left: number; reset: number }>();
-  take(key: string, limit = 5, seconds = 2): { left: number; wait: number; limit: number; ok: boolean } {
+  constructor(private clock = () => Date.now() / 1000) {}
+  /** Two kinds, as on Discord. A window gives all requests back at its end. A steady limit gives one back after each part of the time. */
+  take(key: string, limit = 1000, seconds = 1, steady = false): { left: number; wait: number; limit: number; ok: boolean } {
     if (!this.on) return { left: 49, wait: 1, limit: 50, ok: true };
-    const now = Date.now() / 1000;
+    const now = this.clock();
     if (this.#used.size > 5000) for (const [k, x] of this.#used) if (x.reset <= now) this.#used.delete(k);
     let b = this.#used.get(key);
-    if (!b || b.reset <= now) this.#used.set(key, b = { left: limit, reset: now + seconds });
-    return { ok: b.left-- > 0, left: Math.max(0, b.left), wait: b.reset - now, limit };
+    if (!b || b.reset <= now) this.#used.set(key, b = { left: limit, reset: steady ? now : now + seconds });
+    if (!steady) return { ok: b.left-- > 0, left: Math.max(0, b.left), wait: b.reset - now, limit };
+    // `reset` is when all requests are back.
+    const part = seconds / limit, next = b.reset + part - now;
+    if (next > seconds + 1e-6) return { ok: false, left: 0, wait: next - seconds, limit };
+    b.reset += part;
+    return { ok: true, left: Math.floor((seconds - next) / part + 1e-6), wait: next, limit };
   }
 }
 
 /** The events that Discord can send to the web address of an app. */
 const WEBHOOK_EVENTS = ["APPLICATION_AUTHORIZED", "APPLICATION_DEAUTHORIZED", "ENTITLEMENT_CREATE", "ENTITLEMENT_UPDATE", "ENTITLEMENT_DELETE", "QUEST_USER_ENROLLMENT", "LOBBY_MESSAGE_CREATE", "LOBBY_MESSAGE_UPDATE", "LOBBY_MESSAGE_DELETE", "GAME_DIRECT_MESSAGE_CREATE", "GAME_DIRECT_MESSAGE_UPDATE", "GAME_DIRECT_MESSAGE_DELETE"];
 
-/** How many requests in how many seconds. A route that is not here gets 5 in 2 seconds. */
-// ponytail: Discord does not publish its limits. These are the ones that bot developers see most, so a bot must still read the headers.
-const RATES: [RegExp, number, number][] = [[/^(PUT|DELETE) .*\/reactions/, 1, 0.25], [/^(POST|PATCH) \/channels\/\d+\/messages(\/:id)?$/, 5, 5], [/^DELETE \/channels\/\d+\/messages\/:id$/, 5, 1]];
+const DAY = 86_400, CHANNEL = "/channels/\\d+", GUILD = "/guilds/\\d+", HOOK = "/webhooks/\\d+/[^/]+";
+/** The limits that real Discord sent on 2026-12-27, see test/real. It does not publish them and can change them, so a bot must read the headers. */
+// ponytail: seen with one bot and mostly one request each. Where one number does not tell the kind of the limit, this takes the window.
+const RATES: [RegExp, ...Rate][] = ([
+  ["(PUT|DELETE) .*/reactions", 1, 0.25], [`GET ${CHANNEL}/messages/:id/reactions`, 5, 5], [`GET ${CHANNEL}/(messages/)?pins`, 6, 6, true], [`(PUT|DELETE) ${CHANNEL}/(messages/)?pins/:id`, 5, 5, true],
+  [`(GET|POST|PATCH) ${CHANNEL}/messages(/:id)?`, 5, 5, true], [`DELETE ${CHANNEL}/messages/:id`, 3, 1], [`POST ${CHANNEL}/messages/bulk-delete`, 1, 3], [`POST ${CHANNEL}/messages/:id/crosspost`, 5, 5, true], [`POST ${CHANNEL}/typing`, 5, 5, true],
+  [`PATCH ${CHANNEL}`, 10, 15], [`(PUT|DELETE) ${CHANNEL}/permissions/:id`, 10, 10], [`POST ${CHANNEL}/(messages/:id/)?threads`, 50, 300], [`GET ${CHANNEL}/threads/archived/.*`, 10, 1], [`GET ${CHANNEL}/thread-members/[^/]+`, 5, 1], [`POST ${CHANNEL}/invites`, 5, 15, true],
+  ["GET /invites/[^/]+", 50, 1], ["DELETE /invites/[^/]+", 5, 5, true], [`(GET|POST|PATCH|DELETE) ${HOOK}(/messages/[^/]+)?`, 5, 2], ["GET /users/\\d+", 30, 30, true], ["GET /gateway/bot", 2, 5], ["GET /gateway", 100, 1],
+  [`PATCH ${GUILD}`, 100, 60], [`GET ${GUILD}/preview`, 5, 5], [`GET ${GUILD}/channels`, 10, 1], [`POST ${GUILD}/channels`, 2000, DAY], [`POST ${GUILD}/roles`, 250, 2 * DAY, true], [`DELETE ${GUILD}/roles/:id`, 5, 5, true], [`GET ${GUILD}/members(/search)?`, 10, 10], [`GET ${GUILD}/members/:id`, 5, 1],
+  [`GET ${GUILD}/onboarding`, 5, 12], [`(PATCH|DELETE) ${GUILD}/emojis/:id`, 10, 20], [`POST ${GUILD}/scheduled-events`, 5, 60, true], [`GET ${GUILD}/scheduled-events/:id`, 1, 5], [`GET ${GUILD}/scheduled-events/:id/users`, 5, 6], [`(PATCH|DELETE) ${GUILD}/scheduled-events/:id`, 5, 20, true],
+  [`POST ${GUILD}/auto-moderation/rules`, 5, 30, true], [`GET ${GUILD}/auto-moderation/rules/:id`, 5, 2], [`PATCH ${GUILD}/auto-moderation/rules/:id`, 10, 30, true], [`DELETE ${GUILD}/auto-moderation/rules/:id`, 5, 30, true],
+  ["POST /applications/\\d+/(guilds/:id/)?commands", 5, 20, true], ["(PATCH|DELETE) /applications/\\d+/(guilds/:id/)?commands/:id", 5, 20, true],
+] as [string, ...Rate][]).map(([route, ...rate]) => [new RegExp(`^${route}$`), ...rate]);
+/** All other routes: so many that only the limit of 50 in a second for the whole bot counts. */
+export const rateOf = (bucket: string): Rate => { const [, ...rate] = RATES.find(([route]) => route.test(bucket)) ?? [null, 1000, 1]; return rate as Rate; };
+/** Requests that count together. The part of a path that Discord counts as its own limit is the first id. */
+export const bucketOf = (method: string, path: string): string => { let n = 0; return `${method} ${path.replace(/\/\d{17,20}/g, (id) => (n++ ? "/:id" : id)).replace(/\/reactions\/.*/, "/reactions")}`; };
 const limited = (wait: number, global = false) => new ApiError(429, 0, "You are being rate limited.", undefined, { retry_after: Math.ceil(wait * 1000) / 1000, global });
 
 /** The ways to install an app: "0" is a server and "1" is a person. */
@@ -140,12 +162,9 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   api.use("*", async (c, next) => {
     const path = plain(c.req.path), as = c.env.as;
     let failed: ApiError | null = null, limit: ReturnType<Limits["take"]> | null = null;
-    // The part of a path that Discord counts as its own limit is the first id.
-    let n = 0;
-    const bucket = `${c.req.method} ${path.replace(/\/\d{17,20}/g, (id) => (n++ ? "/:id" : id)).replace(/\/reactions\/.*/, "/reactions")}`;
+    const bucket = bucketOf(c.req.method, path);
     const count = (who: string) => {
-      const [, most, seconds] = RATES.find(([route]) => route.test(bucket)) ?? [];
-      limit = limits.take(`${who} ${bucket}`, most, seconds);
+      limit = limits.take(`${who} ${bucket}`, ...rateOf(bucket));
       if (!limit.ok) throw limited(limit.wait);
     };
     let renames = "";

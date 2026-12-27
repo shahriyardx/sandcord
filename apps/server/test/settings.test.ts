@@ -56,7 +56,7 @@ test("rate limits: a bot can rename a channel twice in ten minutes", async () =>
 
 test("rate limits: 50 requests in one second for the whole bot", async () => {
   s.limits.on = true;
-  const all = await Promise.all(Array.from({ length: 60 }, (_, i) => s.api("GET", `/users/${700000000000000000n + BigInt(i)}`))), no = all.filter((r) => r.status === 429);
+  const all = await Promise.all(Array.from({ length: 60 }, (_, i) => s.api("GET", `/guilds/${s.guildId}/roles`))), no = all.filter((r) => r.status === 429);
   expect(no.length).toBeGreaterThan(0);
   expect(no[0]!.body.global).toBe(true);
   expect(no[0]!.headers.get("x-ratelimit-global")).toBe("true");

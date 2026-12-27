@@ -1,6 +1,7 @@
 // sandcord must answer as real Discord did. See real/record.ts for how the answers were recorded.
 import { expect, test } from "bun:test";
 import answers from "./real/answers.json";
+import { bucketOf, Limits, rateOf } from "../src/rest.ts";
 import { compare } from "./real/compare.ts";
 import type { Answer } from "./real/run.ts";
 import { BOT, Client, setup } from "./helpers.ts";
@@ -35,4 +36,32 @@ test("times have the form of real Discord, which older Python versions need", as
     // The same time can come back in a request.
     expect((await s.api("PATCH", `/guilds/${s.guildId}/members/${s.userId("bob")}`, { communication_disabled_until: new Date(Date.now() + 60_000).toISOString().replace("Z", "000+00:00") })).status).toBe(200);
   } finally { c.ws.close(); await s.stop(); }
+});
+
+test("the rate limits are the ones that real Discord sent", () => {
+  const wrong: string[] = [], seen = new Set<string>(), id = "123456789012345678";
+  for (const { step, status, limit } of answers as Answer[]) {
+    const [method, path] = step.split(" ") as [string, string], real = path.split("?")[0]!.replace(/\{hooktoken\}/g, "x".repeat(68)).replace(/\{invite\}/g, "abc").replace(/\{\w+\}/g, id), key = `${method} ${path.replace(/\d{17,}|\{m\d\}|\{h1\}/g, "ID")}`;
+    // A wrong request often has another limit, or none.
+    if (!limit || status >= 400 || seen.has(key)) continue;
+    seen.add(key);
+    const [most, after] = limit.replace("s", "").split(" in ").map(Number) as [number, number], ours = new Limits();
+    ours.on = true;
+    const got = ours.take("x", ...rateOf(bucketOf(method, real)));
+    // The time can be shorter if the window began before our request.
+    if (got.limit !== most || most < 1000 && (Math.round(got.wait) < after - 1 || after > 5 && got.wait > after * 1.6)) wrong.push(`${key}: Discord ${limit}, sandcord ${got.limit} in ${got.wait.toFixed(1)}s`);
+  }
+  expect(seen.size).toBeGreaterThan(60);
+  expect(wrong).toEqual([]);
+});
+test("a slow refill: five at once, and then one more after each part of the time", () => {
+  let now = 1000;
+  const l = new Limits(() => now), go = () => l.take("k", 5, 20, true);
+  l.on = true;
+  expect([1, 2, 3, 4, 5].map(() => { const x = go(); return [x.ok, x.left, Math.round(x.wait)]; })).toEqual([[true, 4, 4], [true, 3, 8], [true, 2, 12], [true, 1, 16], [true, 0, 20]]);
+  expect([go().ok, Math.round(go().wait)]).toEqual([false, 4]);
+  now += 4.01;
+  expect([go().ok, go().ok]).toEqual([true, false]);
+  now += 100;
+  expect(go().left).toBe(4);
 });

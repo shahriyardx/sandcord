@@ -49,3 +49,23 @@ for (const [name, cmd] of Object.entries(bots)) test.concurrent(`${name}: errors
     expect(bot.exitCode).toBe(null);
   } finally { bot.kill(); await s.stop(); }
 }, 60_000);
+
+for (const [name, cmd] of Object.entries(bots)) test.concurrent(`${name}: eight people come at once, with the real rate limits`, async () => {
+  const s = setup();
+  s.world.ensureApp(BOT); s.world.createRole(s.guildId, "Newbie");
+  const bot = Bun.spawn(cmd, { env: { ...process.env, TOKEN, SANDCORD_URL: s.url }, stdout: "pipe", stderr: "ignore" });
+  try {
+    let out = "";
+    (async () => { for await (const chunk of bot.stdout) out += new TextDecoder().decode(chunk); })();
+    await until("READY", () => out.includes("READY"));
+    s.limits.on = true;
+    const start = Date.now(), people = Array.from({ length: 8 }, (_, i) => { const u = s.world.createUser(`guest${i}`); s.world.join(s.guildId, u.id); return u; });
+    const greeted = (who: string) => [...s.world.messages.values()].filter((m) => m.author_id === BOT && m.content === `Welcome ${who}!`).length;
+    await until("all roles", () => people.every((u) => s.world.member(s.guildId, u.id)!.roles.length > 0));
+    // Nobody is forgotten, nobody is greeted two times, and five at once is the most.
+    expect(people.map((u) => greeted(u.username))).toEqual(people.map(() => 1));
+    expect(Date.now() - start).toBeGreaterThan(1800);
+    const refused = s.log.entries.filter((e) => e.kind === "rest" && e.status === 429).length;
+    expect(refused).toBeLessThan(12);
+  } finally { bot.kill(); await s.stop(); }
+}, 60_000);

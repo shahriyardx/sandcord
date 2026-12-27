@@ -250,8 +250,8 @@ test("a new member makes a system message, if the server wants it", () => {
 test("real 429 errors, only when the switch is on", async () => {
   for (let i = 0; i < 8; i++) expect((await s.api("GET", "/users/@me")).status).toBe(200);
   s.limits.on = true;
-  let last = await s.api("GET", ch());
-  for (let i = 0; i < 5; i++) last = await s.api("GET", ch());
+  let last = await s.api("GET", `${ch()}/messages`);
+  for (let i = 0; i < 5; i++) last = await s.api("GET", `${ch()}/messages`);
   expect(last.status).toBe(429);
   expect(last.body).toMatchObject({ global: false, message: "You are being rate limited." });
   expect(Number(last.headers.get("retry-after"))).toBeGreaterThan(0);
