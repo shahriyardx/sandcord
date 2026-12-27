@@ -132,7 +132,7 @@ test("embed limits", async () => {
   expect(await send({ title: "x".repeat(257) })).toBe(400);
   expect(await send({ description: "x".repeat(4097) })).toBe(400);
   expect(await send({ fields: Array.from({ length: 26 }, () => ({ name: "a", value: "b" })) })).toBe(400);
-  expect(await send({ fields: [{ name: "", value: "b" }] })).toBe(400);
+  expect(await send({ fields: [{ name: "", value: "b" }] })).toBe(200); // Real Discord takes it.
   expect(await send({ title: "ok", fields: [{ name: "a", value: "b", inline: true }], timestamp: new Date().toISOString(), color: 255, footer: { text: "f" } })).toBe(200);
 });
 

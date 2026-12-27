@@ -273,7 +273,8 @@ export const application = (w: World, a: App) => {
 };
 
 export const command = (a: App, c: Command) => ({
-  description: "", type: 1, options: [], default_member_permissions: null, nsfw: false, dm_permission: true,
-  integration_types: [0], contexts: null, ...c.body,
+  description: "", type: 1, options: [], default_member_permissions: null, nsfw: false, name_localizations: null, description_localizations: null,
+  // A command of one server has no place where it can be used.
+  ...(c.guild_id ? {} : { dm_permission: true, integration_types: [0], contexts: null }), ...c.body,
   id: c.id, application_id: a.id, version: c.id, ...(c.guild_id ? { guild_id: c.guild_id } : {}),
 });

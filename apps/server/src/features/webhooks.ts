@@ -5,7 +5,7 @@ import { P } from "../permissions.ts";
 import { type C, idOf, json, type Kit, list, none, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Channel, type ID, type Message, type Webhook } from "../types.ts";
 import * as wire from "../wire.ts";
-import { type Actor, diff, invalidForm, str, SYSTEM, unknown, type World } from "../world.ts";
+import { missingAccess, type Actor, diff, invalidForm, str, SYSTEM, unknown, type World } from "../world.ts";
 import { createPost } from "./threads.ts";
 
 type Fields = Record<string, any>;
@@ -61,7 +61,7 @@ export function execute(w: World, h: Webhook, b: Fields, uploads: any[], threadI
   const send = (id: ID, more = {}) => w.postAs(h.id, id, b, uploads, { ...extra, ...more }, false, true);
   if (threadId) {
     const t = w.channels.get(threadId);
-    if (!t?.thread || t.parent_id !== home.id) throw unknown("Channel", 10003);
+    if (!t?.thread || t.parent_id !== home.id) throw new ApiError(400, 10003, "Unknown Channel");
     if (b.thread_name) throw new ApiError(400, 220002, "Webhooks posted to forum channels cannot have both a thread_name and thread_id");
     return send(threadId);
   }
@@ -140,7 +140,7 @@ export function syncCopies(w: World, m: Message, gone = false): void {
 /** Sends a message of an announcement channel to all channels that follow it. */
 function publish(w: World, actor: Actor, channelId: ID, id: ID): Message {
   const c = w.channel(actor, channelId), m = w.message(channelId, id);
-  if (c.type !== 5) throw new ApiError(400, 50024, "Cannot execute action on this channel type");
+  if (c.type !== 5) throw missingAccess();
   if (!(w.permissions(actor, c.guild_id, c) & (m.author_id === actor ? P.SEND_MESSAGES : P.MANAGE_MESSAGES))) throw new ApiError(403, 50013, "Missing Permissions");
   if (![0, 19, 20, 23].includes(m.type)) throw new ApiError(400, 50068, "Invalid message type");
   if (m.flags & 1) throw new ApiError(400, 40033, "This message has already been crossposted");
@@ -215,7 +215,7 @@ export function webhooks(r: Router, { world: w, me, self, guildOf, show, interac
 
   r.post("/channels/:channel/followers", (c) => {
     const from = w.guildChannel(me(c), c.req.param("channel")), to = String(object(c.get("body")).webhook_channel_id);
-    if (from.type !== 5) throw new ApiError(400, 50024, "Cannot execute action on this channel type");
+    if (from.type !== 5) throw invalidForm("channel_id", "CHANNEL_FOLLOWER_INVALID_SOURCE_CHANNEL", "Can only follow announcement channels.");
     const h = createWebhook(w, me(c), to, {}, from);
     w.post(w.channels.get(to)!, h.user_id, { type: 12, content: h.name, reference: { type: 0, guild_id: from.guild_id, channel_id: from.id } });
     return json({ channel_id: from.id, webhook_id: h.id });

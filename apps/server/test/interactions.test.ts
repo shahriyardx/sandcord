@@ -148,7 +148,7 @@ test("a wrong command definition is refused", async () => {
   expect(await bad({ options: [{ type: 3, name: "BAD NAME", description: "x" }] })).toBe(400);
   expect(await bad({ options: [{ type: 3, name: "a", description: "x" }, { type: 3, name: "b", description: "x", required: true }] })).toBe(400);
   expect(await bad({ options: [{ type: 3, name: "a", description: "x" }, { type: 3, name: "a", description: "x" }] })).toBe(400);
-  expect(await bad({ options: [{ type: 3, name: "a", description: "x", autocomplete: true, choices: [{ name: "x", value: "x" }] }] })).toBe(400);
+  expect(await bad({ options: [{ type: 3, name: "a", description: "x", autocomplete: true, choices: [{ name: "x", value: "x" }] }] })).toBe(201); // Real Discord takes it.
   expect(await bad({ options: Array.from({ length: 26 }, (_, n) => ({ type: 3, name: `a${n}`, description: "x" })) })).toBe(400);
 });
 

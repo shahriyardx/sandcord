@@ -79,7 +79,7 @@ function fill(w: World, actor: Actor, old: ScheduledEvent, b: Fields): Scheduled
   if (b.name !== undefined) e.name = str(b.name, "name", 1, 100);
   if (b.description !== undefined) e.description = b.description ? str(b.description, "description", 1, 1000) : null;
   if (b.entity_type != null) e.entity_type = int(b.entity_type, "entity_type", 1, 3);
-  if (b.privacy_level !== undefined && b.privacy_level !== 2) throw invalidForm("privacy_level", "BASE_TYPE_CHOICES", "Value must be one of (2,).");
+  if (b.privacy_level !== undefined && b.privacy_level !== 2) throw invalidForm("privacy_level", "GUILD_SCHEDULED_EVENT_INVALID_PRIVACY_LEVEL", "Invalid privacy level for event.");
   if (b.scheduled_start_time !== undefined) {
     e.start = time(b.scheduled_start_time, "scheduled_start_time");
     if (Date.parse(e.start) < Date.now()) throw invalidForm("scheduled_start_time", "GUILD_SCHEDULED_EVENT_SCHEDULE_PAST", "Cannot schedule event in the past.");
@@ -94,20 +94,21 @@ function fill(w: World, actor: Actor, old: ScheduledEvent, b: Fields): Scheduled
   }
   if (b.image !== undefined) e.image = w.files.putImage("guild-events", e.id, b.image);
   if (b.status != null && b.status !== e.status) {
-    if (!(e.status === 1 && (b.status === 2 || b.status === 4) || e.status === 2 && b.status === 3)) throw invalidForm("status", "GUILD_SCHEDULED_EVENT_INVALID_STATUS_TRANSITION", "Invalid Guild Scheduled Event Status Transition");
+    if (!(e.status === 1 && (b.status === 2 || b.status === 4) || e.status === 2 && b.status === 3)) throw b.status === 3 ? invalidForm("status", "GUILD_SCHEDULED_EVENT_INVALID_COMPLETE", "Cannot complete a non-active event.") : invalidForm("status", "GUILD_SCHEDULED_EVENT_INVALID_STATUS_TRANSITION", "Invalid Guild Scheduled Event Status Transition");
     e.status = b.status;
   }
   const must = (field: string) => invalidForm(field, "BASE_TYPE_REQUIRED", "This field is required");
   if (e.entity_type === 3) {
     if (e.channel_id) throw invalidForm("channel_id", "GUILD_SCHEDULED_EVENT_CHANNEL_NOT_ALLOWED", "Channel must be null for external events.");
-    if (!e.location) throw must("entity_metadata.location");
-    if (!e.end) throw must("scheduled_end_time");
+    if (!e.location) throw must(b.entity_metadata ? "entity_metadata.location" : "entity_metadata");
+    if (!e.end) throw invalidForm("scheduled_end_time", "GUILD_SCHEDULED_EVENT_END_REQUIRED", "An end time is required for external events.");
   } else {
     e.location = null;
-    if (!e.channel_id) throw must("channel_id");
-    if (w.guildChannel(actor, e.channel_id, P.VIEW_CHANNEL).type !== (e.entity_type === 1 ? 13 : 2) || w.channels.get(e.channel_id)!.guild_id !== e.guild_id) throw invalidForm("channel_id", "CHANNEL_INVALID", "This channel does not fit the type of the event.");
+    const wrong = invalidForm("channel_id", "GUILD_SCHEDULED_EVENT_INVALID_CHANNEL_TYPE", "Invalid channel type for event.");
+    if (!e.channel_id) throw wrong;
+    if (w.guildChannel(actor, e.channel_id, P.VIEW_CHANNEL).type !== (e.entity_type === 1 ? 13 : 2) || w.channels.get(e.channel_id)!.guild_id !== e.guild_id) throw wrong;
   }
-  if (e.end && Date.parse(e.end) <= Date.parse(e.start)) throw invalidForm("scheduled_end_time", "GUILD_SCHEDULED_EVENT_END_BEFORE_START", "Cannot schedule event to end before the start.");
+  if (e.end && Date.parse(e.end) <= Date.parse(e.start)) throw invalidForm("scheduled_end_time", "GUILD_SCHEDULED_EVENT_SCHEDULE_END_BEFORE_START", "Cannot schedule event to end before starting.");
   return e;
 }
 
@@ -173,6 +174,7 @@ export function scheduled(r: Router, { world: w, me, guildOf }: Kit): void {
   r.post(base, (c) => {
     const g = guildOf(c), b = object(c.get("body"));
     if (!(w.permissions(me(c), g.id) & (P.CREATE_EVENTS | P.MANAGE_EVENTS))) throw missingPermissions();
+    if (b.entity_type == null) throw new ApiError(400, 50035, "Invalid Form Body", { _errors: [{ code: "TAG_FIELD_MISSING", message: 'Field "entity_type" is required to determine the model type.' }] });
     for (const k of ["name", "privacy_level", "entity_type", "scheduled_start_time"]) if (b[k] == null) throw invalidForm(k, "BASE_TYPE_REQUIRED", "This field is required");
     if (eventsOf(w, g.id).length >= 100) throw new ApiError(400, 30038, "Maximum number of guild scheduled events reached (100)");
     const e = fill(w, me(c), { id: newId(), guild_id: g.id, name: "", description: null, channel_id: null, creator_id: me(c) ?? g.owner_id, image: null, start: "", end: null, status: 1, entity_type: 3, location: null, recurrence_rule: null, exceptions: [], users: [], exception_users: {} }, { ...b, status: undefined });

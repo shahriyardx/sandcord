@@ -230,8 +230,9 @@ async def everything():
         same([u.username for u in voters], ["bob"])
         await control("poll/vote", user_id=bob, channel_id=general.id, message_id=poll.id, answer_ids=[])
         await came(hikari.PollVoteDeleteEvent)
-        ended = await rest.end_poll(general, poll)
-        assert ended.poll.results.is_finalized
+        # As on real Discord, the first answer still says that the votes are not final.
+        assert not (await rest.end_poll(general, poll)).poll.results.is_finalized
+        assert (await rest.fetch_message(general, poll)).poll.results.is_finalized
         await came(hikari.GuildMessageCreateEvent, lambda x: x.message.type == hikari.MessageType.POLL_RESULT)
     async with step("direct messages"):
         dm = await rest.create_dm_channel(bob)

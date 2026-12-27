@@ -4,7 +4,7 @@ import { moderate } from "./automod.ts";
 import { type C, idOf, json, type Kit, limitOf, none, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Channel, type ID, type Message, type ThreadMember } from "../types.ts";
 import * as wire from "../wire.ts";
-import { type Actor, bits, diff, int, invalidForm, missingAccess, missingPermissions, str, unknown, type World } from "../world.ts";
+import { type Actor, bits, diff, int, invalidForm, missingAccess, missingPermissions, oneOf, required, str, unknown, type World } from "../world.ts";
 import { newId, readTime } from "../ids.ts";
 
 export const THREADS = { durations: [60, 1440, 4320, 10080] };
@@ -24,7 +24,7 @@ function find(w: World, actor: Actor, id: ID, perm = 0n): Channel & { thread: No
 }
 const duration = (v: unknown, normal: number) => {
   if (v == null) return normal;
-  if (!THREADS.durations.includes(v as number)) throw invalidForm("auto_archive_duration", "BASE_TYPE_CHOICES", "Value must be one of (60, 1440, 4320, 10080).");
+  oneOf(v, "auto_archive_duration", THREADS.durations);
   return v as number;
 };
 
@@ -74,11 +74,10 @@ export function archiveOld(w: World, now: number): void {
 const tagsOf = (w: World, actor: Actor, parent: Channel, input: unknown, old: ID[] = []): ID[] => {
   if (input == null) input = old;
   if (!Array.isArray(input) || input.length > 5) throw invalidForm("applied_tags", "BASE_TYPE_MAX_LENGTH", "Must be 5 or fewer in length.");
-  const tags = [...new Set(input.map(String))];
+  const tags = [...new Set(input.map(String))].filter((id) => parent.available_tags?.some((t) => t.id === id)); // Discord drops the tags that it does not know.
   for (const id of tags) {
     const tag = parent.available_tags?.find((t) => t.id === id);
-    if (!tag) throw invalidForm("applied_tags", "TAG_INVALID", "Unknown tag");
-    if (tag.moderated && !old.includes(id) && !(w.permissions(actor, parent.guild_id, parent) & P.MANAGE_THREADS)) throw missingPermissions();
+    if (tag?.moderated && !old.includes(id) && !(w.permissions(actor, parent.guild_id, parent) & P.MANAGE_THREADS)) throw missingPermissions();
   }
   if ((parent.flags ?? 0) & 16 && !tags.length) throw new ApiError(400, 40067, "A tag is required to create a forum post in this channel");
   return tags;
@@ -164,6 +163,7 @@ export function threads(r: Router, { world: w, me, self, guildOf, target, show }
     const b = object(c.get("body")), id = c.req.param("channel"), parent = w.channel(self(c), id);
     if (parent.available_tags || parent.type === 15 || parent.type === 16) {
       w.channel(me(c), id, P.SEND_MESSAGES);
+      if (b.message == null && !c.get("uploads").length) throw required("message");
       const { thread, message } = createPost(w, self(c), id, b, (t) => {
         const m = w.createMessage(self(c), t.id, object(b.message ?? {}), c.get("uploads"), t.id);
         return m;
@@ -171,7 +171,7 @@ export function threads(r: Router, { world: w, me, self, guildOf, target, show }
       return json({ ...wire.channel(w, thread, me(c)), message: show(c, message) }, 201);
     }
     const type = b.type ?? 12;
-    if (![10, 11, 12].includes(type)) throw invalidForm("type", "BASE_TYPE_CHOICES", "Value must be one of (10, 11, 12).");
+    if (![10, 11, 12].includes(type)) throw invalidForm("type", "BASE_TYPE_CHOICES", "Value must be one of (10, 11, 12, 19).", ...(type < 10 ? [{ code: "NUMBER_TYPE_MIN", message: "int32 value should be greater than or equal to 10." }] : []));
     if (parent.type !== 0 && parent.type !== 5) throw new ApiError(400, 50024, "Cannot execute action on this channel type");
     w.channel(me(c), id, type === 12 ? P.CREATE_PRIVATE_THREADS : P.CREATE_PUBLIC_THREADS);
     const t = createThread(w, self(c), id, b, { type });
@@ -215,14 +215,16 @@ export function threads(r: Router, { world: w, me, self, guildOf, target, show }
     return json((full ? all.slice(0, limitOf(c, 100, 100)) : all).map((m) => wire.threadMember(w, m, full)));
   });
   r.get(`${members}/:user`, (c) => {
+    // Only this address does not know "@me".
+    if (c.req.param("user") === "@me") throw invalidForm("user_id", "NUMBER_TYPE_COERCE", 'Value "@me" is not snowflake.');
     const t = find(w, me(c), c.req.param("channel")), m = w.threadMembers.get(`${t.id}:${target(c)}`);
-    if (!m) throw unknown("Member", 10007);
+    if (!m) throw w.users.has(target(c)) ? unknown("Member", 10007) : unknown("User", 10013);
     return json(wire.threadMember(w, m, yes(c, "with_member")));
   });
   const open = (t: Channel) => { if (t.thread!.archived) throw new ApiError(400, 50083, "Thread is archived"); };
   r.put(`${members}/:user`, (c) => {
     const user = target(c), t = find(w, me(c), c.req.param("channel"), user === me(c) ? 0n : P.SEND_MESSAGES);
-    open(t);
+    if (!w.threadMembers.has(`${t.id}:${user}`)) open(t);
     w.requireMember(t.guild_id, user);
     if (user !== me(c) && t.type === 12 && !t.thread.invitable && me(c) !== t.thread.owner_id && !(w.permissions(me(c), t.guild_id, t) & P.MANAGE_THREADS)) throw missingPermissions();
     if (!(w.permissions(user, t.guild_id, w.channels.get(t.parent_id!)!) & P.VIEW_CHANNEL)) throw missingAccess();

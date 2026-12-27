@@ -20,7 +20,7 @@ export class Files {
   /** Reads a picture from a data URI. */
   image(dataUri: unknown, field: string, max = MAX_FILE): { type: string; bytes: Uint8Array } {
     const m = /^data:(image\/(?:png|jpeg|jpg|gif|webp|avif));base64,([A-Za-z0-9+/=\s]+)$/.exec(String(dataUri)), bytes = m && new Uint8Array(Buffer.from(m[2]!, "base64"));
-    if (!m || !imageSize(bytes!)) throw new ApiError(400, 50035, "Invalid Form Body", { [field]: { _errors: [{ code: "BASE_TYPE_REQUIRED", message: "Invalid image data" }] } });
+    if (!m || !imageSize(bytes!)) throw new ApiError(400, 50035, "Invalid Form Body", { [field]: { _errors: [{ code: "BASE_TYPE_REQUIRED", message: "This field is required" }] } });
     if (bytes!.length > max) throw new ApiError(400, 50035, "Invalid Form Body", { [field]: { _errors: [{ code: "BINARY_TYPE_MAX_SIZE", message: `File cannot be larger than ${max / 1024} kb.` }] } });
     return { type: m[1]!, bytes: bytes! };
   }

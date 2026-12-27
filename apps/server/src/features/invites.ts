@@ -5,7 +5,7 @@ import { scheduledEvent } from "./scheduled.ts";
 import { type C, json, list, none, type Kit, object, type Router, yes } from "../rest.ts";
 import { ApiError, type Channel, type Guild, type ID, type Invite, type Role, type Template, type Upload, isManaged } from "../types.ts";
 import * as wire from "../wire.ts";
-import { type Actor, int, invalidForm, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
+import { type Actor, int, invalidForm, missingAccess, missingPermissions, str, SYSTEM, unknown, type World } from "../world.ts";
 import { invitesPaused } from "./community.ts";
 import { isId, newId } from "../ids.ts";
 
@@ -134,7 +134,7 @@ const template = (w: World, t: Template) => {
     source_guild_id: t.guild_id, serialized_source_guild: t.data, is_dirty: g && JSON.stringify(snapshot(w, g)) !== JSON.stringify(t.data) ? true : null,
   };
 };
-const findTemplate = (w: World, id: string): Template => { const t = w.templates.get(id); if (!t) throw unknown("Guild Template", 10057); return t; };
+const findTemplate = (w: World, id: string): Template => { const t = w.templates.get(id); if (!t) throw unknown("server template", 10057); return t; };
 
 /** Makes a new server from a template. */
 export function guildFromTemplate(w: World, id: string, name: string, ownerId: ID): Guild {
@@ -213,10 +213,11 @@ export function invites(r: Router, { world: w, me, guildOf }: Kit): void {
     w.writeAudit(i.guild_id, me(c), 42, null, { changes: Object.entries({ code: i.code, channel_id: i.channel_id, inviter_id: i.inviter_id, uses: i.uses, max_uses: i.max_uses, max_age: i.max_age, temporary: i.temporary }).map(([key, old_value]) => ({ key, old_value })) });
     return json(shown);
   });
-  r.get("/guilds/:guild/vanity-url", (c) => { const { vanity } = guildOf(c, P.MANAGE_GUILD); return json(vanity ?? { code: null, uses: 0 }); });
+  // Our own page shows an empty field.
+  r.get("/guilds/:guild/vanity-url", (c) => { const { vanity } = guildOf(c, P.MANAGE_GUILD); if (!vanity && !c.env.as) throw missingAccess(); return json(vanity ?? { code: null, uses: 0 }); });
 
   r.get("/guilds/templates/:code", (c) => json(template(w, findTemplate(w, c.req.param("code")))));
-  const base = "/guilds/:guild/templates", own = (guild: ID, id: string) => { const t = findTemplate(w, id); if (t.guild_id !== guild) throw unknown("Guild Template", 10057); return t; };
+  const base = "/guilds/:guild/templates", own = (guild: ID, id: string) => { const t = findTemplate(w, id); if (t.guild_id !== guild) throw unknown("server template", 10057); return t; };
   const words = (b: Fields) => ({ ...(b.name !== undefined ? { name: str(b.name, "name", 1, 100) } : {}), ...(b.description !== undefined ? { description: b.description ? str(b.description, "description", 0, 120) : null } : {}) });
   const save = (t: Template) => { w.templates.set(t.code, t); return json(template(w, t)); };
   r.get(base, (c) => { const { id } = guildOf(c, P.MANAGE_GUILD); return json([...w.templates.values()].filter((t) => t.guild_id === id).map((t) => template(w, t))); });

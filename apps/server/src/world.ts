@@ -2,7 +2,7 @@ import type { Database } from "bun:sqlite";
 import { generateKeyPairSync } from "node:crypto";
 import { getMimeType } from "hono/utils/mime";
 import { checkComponents, V2 } from "./components.ts";
-import { checkEmbeds, invalidForm } from "./embeds.ts";
+import { badLength, checkEmbeds, flag, int, invalidForm, oneOf, required, str, tooLong } from "./embeds.ts";
 import { Files, imageSize } from "./files.ts";
 import { isId, newId, readTime } from "./ids.ts";
 import { ALL, computePermissions, DEFAULT_EVERYONE, DM_PERMISSIONS, isAbove, P } from "./permissions.ts";
@@ -29,7 +29,7 @@ import { endLobbies } from "./features/lobbies.ts";
 import { editGroup, leaveGroup } from "./features/groups.ts";
 import { runSubscriptions } from "./features/shop.ts";
 
-export { invalidForm } from "./embeds.ts";
+export { badLength, flag, int, invalidForm, oneOf, required, str, tooLong } from "./embeds.ts";
 
 /** Who does an action. SYSTEM skips the permission checks; the admin page uses it. */
 export const SYSTEM = null;
@@ -56,14 +56,6 @@ const MAY_SWITCH = ["COMMUNITY", "DISCOVERABLE", "INVITES_DISABLED", "RAID_ALERT
 /** The bits of `flags` that a new message can ask for. */
 export const MAY_SET = 4 | 4096 | 8192 | V2;
 
-export const str = (v: unknown, path: string, min: number, max: number): string => {
-  if (typeof v !== "string" || v.trim().length < min || v.length > max) throw invalidForm(path, "BASE_TYPE_BAD_LENGTH", `Must be between ${min} and ${max} in length.`);
-  return v;
-};
-export const int = (v: unknown, path: string, min: number, max: number): number => {
-  if (!Number.isInteger(v) || (v as number) < min || (v as number) > max) throw invalidForm(path, "NUMBER_TYPE_MAX", `int value should be between ${min} and ${max}.`);
-  return v as number;
-};
 export const bits = (v: unknown, path: string): bigint => {
   if ((typeof v !== "string" && typeof v !== "number") || !/^\d{1,20}$/.test(String(v))) throw invalidForm(path, "NUMBER_TYPE_COERCE", `Value "${v}" is not int.`);
   return BigInt(v);
@@ -340,7 +332,7 @@ export class World {
     if (patch.system_channel_id !== undefined) g.system_channel_id = channelOf("system_channel_id");
     for (const k of ["afk_channel_id", "rules_channel_id", "public_updates_channel_id", "safety_alerts_channel_id"]) if (patch[k] !== undefined) set[k] = channelOf(k);
     for (const [k, max] of [["verification_level", 4], ["default_message_notifications", 1], ["explicit_content_filter", 2], ["afk_timeout", 3600], ["nsfw_level", 3], ["system_channel_flags", 1023]] as const)
-      if (patch[k] !== undefined) set[k] = int(patch[k] ?? 0, k, 0, max);
+      if (patch[k] !== undefined) set[k] = k === "verification_level" ? oneOf(patch[k] ?? 0, k, [0, 1, 2, 3, 4]) : int(patch[k] ?? 0, k, 0, max);
     if (patch.description !== undefined) set.description = patch.description === null ? null : str(patch.description, "description", 0, 300);
     if (patch.preferred_locale !== undefined) set.preferred_locale = String(patch.preferred_locale ?? "en-US");
     if (patch.premium_progress_bar_enabled !== undefined) set.premium_progress_bar_enabled = patch.premium_progress_bar_enabled === true;
@@ -539,20 +531,21 @@ export class World {
   channelFields(actor: Actor, guildId: ID, type: number, patch: Fields, channel?: Channel): Partial<Channel> {
     const out: Partial<Channel> = {};
     if (patch.name !== undefined) {
+      if (patch.name === "") throw invalidForm("name", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.", { code: "CHANNEL_NAME_INVALID", message: 'Channel name cannot be ""' });
       out.name = str(patch.name, "name", 1, 100);
       if ([...TEXT_TYPES, ...FORUMS].includes(type)) out.name = out.name.trim().toLowerCase().replace(/\s+/g, "-");
     }
-    if (patch.topic !== undefined) out.topic = patch.topic ? str(patch.topic, "topic", 0, FORUMS.includes(type) ? 4096 : 1024) : null;
-    if (patch.nsfw != null) out.nsfw = patch.nsfw === true;
+    if (patch.topic !== undefined) out.topic = patch.topic ? str(patch.topic, "topic", 0, FORUMS.includes(type) || !channel ? 4096 : 1024) : null;
+    if (patch.nsfw != null) out.nsfw = flag(patch.nsfw, "nsfw");
     if (patch.position != null) out.position = int(patch.position, "position", 0, 10000);
     if (patch.rate_limit_per_user != null) out.rate_limit_per_user = int(patch.rate_limit_per_user, "rate_limit_per_user", 0, 21600);
-    if (patch.bitrate != null) out.bitrate = int(patch.bitrate, "bitrate", 8000, 384000);
+    if (patch.bitrate != null) out.bitrate = int(patch.bitrate, "bitrate", 8000, type === 13 ? 64000 : [96000, 128000, 256000, 384000][wire.boostTier(this.boosts(guildId))]!, "int32");
     if (patch.user_limit != null) out.user_limit = int(patch.user_limit, "user_limit", 0, 99);
     if (patch.flags != null) out.flags = int(patch.flags, "flags", 0, 2 ** 31) & (16 | 32768 | (type === 4 || type === 13 ? 0 : SPOILER));
     if ((out.flags ?? channel?.flags ?? 0) & SPOILER && (out.nsfw ?? channel?.nsfw)) throw invalidForm("flags", "CHANNEL_SPOILER_AND_NSFW", "A channel cannot be a spoiler channel and age-restricted at the same time.");
     if (patch.rtc_region !== undefined) out.rtc_region = patch.rtc_region ? str(patch.rtc_region, "rtc_region", 1, 50) : null;
     if (patch.video_quality_mode != null) out.video_quality_mode = int(patch.video_quality_mode, "video_quality_mode", 1, 2);
-    if (patch.default_auto_archive_duration != null) { if (!THREADS.durations.includes(patch.default_auto_archive_duration)) throw invalidForm("default_auto_archive_duration", "BASE_TYPE_CHOICES", "Value must be one of (60, 1440, 4320, 10080)."); out.default_auto_archive_duration = patch.default_auto_archive_duration; }
+    if (patch.default_auto_archive_duration != null) { out.default_auto_archive_duration = oneOf(patch.default_auto_archive_duration, "default_auto_archive_duration", THREADS.durations); }
     if (patch.default_thread_rate_limit_per_user != null) out.default_thread_rate_limit_per_user = int(patch.default_thread_rate_limit_per_user, "default_thread_rate_limit_per_user", 0, 21600);
     if (FORUMS.includes(type)) {
       if (patch.default_sort_order !== undefined) out.default_sort_order = patch.default_sort_order === null ? null : int(patch.default_sort_order, "default_sort_order", 0, 1);
@@ -563,20 +556,24 @@ export class World {
         if (!Array.isArray(patch.available_tags) || patch.available_tags.length > 20) throw invalidForm("available_tags", "BASE_TYPE_MAX_LENGTH", "Must be 20 or fewer in length.");
         if (new Set(patch.available_tags.map((t: Fields) => t?.name)).size < patch.available_tags.length) throw new ApiError(400, 40061, "Tag names must be unique");
         out.available_tags = patch.available_tags.map((t: Fields, i: number) => ({
-          id: channel?.available_tags?.some((x) => x.id === String(t?.id)) ? String(t.id) : newId(), name: str(t?.name, `available_tags.${i}.name`, 1, 20),
+          id: channel?.available_tags?.some((x) => x.id === String(t?.id)) ? String(t.id) : newId(), name: str(t?.name ?? "", `available_tags.${i}.name`, 0, 20),
           moderated: t.moderated === true, emoji_id: t.emoji_id ? String(t.emoji_id) : null, emoji_name: t.emoji_name || null,
         }));
       }
     }
     if (patch.parent_id !== undefined) {
       const parent = patch.parent_id === null ? null : this.channels.get(String(patch.parent_id));
+      if (parent && parent.guild_id === guildId && parent.type !== 4) throw invalidForm("parent_id", "CHANNEL_PARENT_INVALID_TYPE", "Not a category");
       if (parent !== null && (parent?.guild_id !== guildId || parent.type !== 4 || type === 4)) throw invalidForm("parent_id", "CHANNEL_PARENT_INVALID", "Category does not exist");
       out.parent_id = parent?.id ?? null;
       if (parent && patch.lock_permissions === true) out.overwrites = parent.overwrites;
     }
     if (patch.permission_overwrites != null) {
       if (!Array.isArray(patch.permission_overwrites)) throw invalidForm("permission_overwrites", "LIST_TYPE_CONVERT", "Only iterables may be used in a ListType");
-      out.overwrites = patch.permission_overwrites.map((o: Fields) => this.#overwrite(actor, guildId, String(o?.id), o ?? {}, channel));
+      out.overwrites = patch.permission_overwrites.map((o: Fields, i: number) => {
+        if (o?.type != null && o.type !== "role" && o.type !== "member") oneOf(Number(o.type), `permission_overwrites.${i}.type`, [0, 1]);
+        return this.#overwrite(actor, guildId, String(o?.id), o ?? {}, channel);
+      });
     }
     return out;
   }
@@ -598,9 +595,9 @@ export class World {
   addChannel(actor: Actor, guildId: ID, body: Fields): Channel {
     this.guild(actor, guildId, P.MANAGE_CHANNELS);
     const type = body.type ?? 0;
-    if (!CHANNEL_TYPES.includes(type)) throw invalidForm("type", "BASE_TYPE_CHOICES", `Value must be one of (${CHANNEL_TYPES.join(", ")}).`);
+    oneOf(type, "type", CHANNEL_TYPES);
     if (this.channelsOf(guildId).length >= 500) throw new ApiError(400, 30013, "Maximum number of guild channels reached (500)");
-    const { name = "", ...rest } = this.channelFields(actor, guildId, type, { ...body, name: body.name ?? "" });
+    const { name = "", ...rest } = this.channelFields(actor, guildId, type, { ...body, name: body.name ?? null });
     const parent = rest.parent_id ? this.channels.get(rest.parent_id) : undefined;
     const c = this.createChannel(guildId, name, { ...(parent && !rest.overwrites ? { overwrites: parent.overwrites } : {}), ...rest, type });
     this.writeAudit(guildId, actor, 10, c.id, { changes: diff({}, c, ["name", "type", "topic"]) });
@@ -676,7 +673,8 @@ export class World {
 
   setOverwrite(actor: Actor, channelId: ID, id: ID, body: Fields | null): void {
     const c = this.guildChannel(actor, channelId, P.MANAGE_ROLES), old = c.overwrites.find((o) => o.id === id);
-    if (!body && !old) throw unknown("Overwrite", 10009);
+    if (!body && !old) return; // Discord says yes to this.
+    if (body && Number(body.type) === 0 && this.roles.get(id)?.guild_id !== c.guild_id) throw unknown("Overwrite", 10009);
     const next = body && this.#overwrite(actor, c.guild_id, id, body, c);
     this.saveChannel({ ...c, overwrites: next ? (old ? c.overwrites.map((o) => (o === old ? next : o)) : [...c.overwrites, next]) : c.overwrites.filter((o) => o !== old) });
     this.writeAudit(c.guild_id, actor, next ? (old ? 14 : 13) : 15, channelId, {
@@ -854,8 +852,7 @@ export class World {
     }
 
     if (patch.nick !== undefined) {
-      if (patch.nick !== null && (typeof patch.nick !== "string" || patch.nick.length > 32))
-        throw invalidForm("nick", "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 32 in length.");
+      if (patch.nick !== null) str(patch.nick, "nick", 0, 32);
       this.guild(actor, guildId, self ? P.CHANGE_NICKNAME : P.MANAGE_NICKNAMES);
       if (!self) this.requireAboveMember(actor, m);
       m.nick = patch.nick || null;
@@ -993,12 +990,14 @@ export class World {
     if (content.length > 2000) throw invalidForm("content", "BASE_TYPE_MAX_LENGTH", "Must be 2000 or fewer in length.");
     const isNew = (Number(b.flags) & V2) !== 0;
     if (isNew && (content || (Array.isArray(b.embeds) && b.embeds.length) || b.poll))
-      throw invalidForm(content ? "content" : "embeds", "MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2", "The field cannot be used when using MessageFlags.IS_COMPONENTS_V2");
+      throw invalidForm(content ? "content" : "embeds", "MESSAGE_CANNOT_USE_LEGACY_FIELDS_WITH_COMPONENTS_V2", `The '${content ? "content" : b.poll && !(Array.isArray(b.embeds) && b.embeds.length) ? "poll" : "embeds"}' field cannot be used when using MessageFlags.IS_COMPONENTS_V2`);
     return { content, embeds: checkEmbeds(b.embeds), components: checkComponents(b.components, isNew ? "new" : "old") as unknown[] };
   }
 
   mentions(content: string, b: NewMessage, guildId: ID | null, mayPingAll: boolean) {
     const am = b.allowed_mentions;
+    if (Array.isArray(am?.parse)) for (const [i, x] of am.parse.entries()) oneOf(x, `allowed_mentions.parse.${i}`, ["users", "roles", "everyone"]);
+    for (const k of ["users", "roles"] as const) if (am?.parse?.includes?.(k) && am[k]?.length) throw invalidForm("allowed_mentions", "MESSAGE_ALLOWED_MENTIONS_PARSE_EXCLUSIVE", `parse:["${k}"] and ${k}: [ids...] are mutually exclusive.`);
     const has = (list: unknown, x: string) => Array.isArray(list) && list.map(String).includes(x);
     const allowed = (kind: "users" | "roles", id: ID) => !am || has(am.parse, kind) || has(am[kind], id);
     const ids = (re: RegExp) => [...new Set([...content.matchAll(re)].map((x) => x[1]!))];
@@ -1050,20 +1049,21 @@ export class World {
   createMessage(author: ID, channelId: ID, body: NewMessage, uploads: Upload[] = [], id?: ID): Message {
     const c = this.channel(author, channelId, P.SEND_MESSAGES), perms = this.permissions(author, c.guild_id, c);
     if (c.thread?.locked && !(perms & P.MANAGE_THREADS)) throw new ApiError(400, c.thread.archived ? 50083 : 160005, c.thread.archived ? "Thread is archived" : "Thread is locked");
-    if (FORUMS.includes(c.type)) throw new ApiError(400, 40058, "Cannot send a message in a forum channel");
+    if (FORUMS.includes(c.type)) throw new ApiError(400, 50008, "Cannot send messages in a non-text channel");
     if (c.type === 4) throw new ApiError(400, 50008, "Cannot send messages in a non-text channel");
     if (c.type === 1) {
       const other = this.users.get(c.recipient_ids!.find((id) => id !== author)!)!;
       if (other.dms_open === false) throw new ApiError(403, 50007, "Cannot send messages to this user");
       if (!this.guildsOf(author).some((g) => this.member(g.id, other.id)) && !this.apps.get(author)?.user_installs?.includes(other.id)) throw new ApiError(403, 50278, "Cannot send messages to this user due to having no mutual guilds");
     }
-    const parts = this.#checkBody(body);
+    const tts = flag(body.tts, "tts"), parts = this.#checkBody(body);
+    if (typeof body.nonce === "string" && body.nonce.length > 25) throw invalidForm("nonce", "NONCE_TYPE_TOO_LONG", "Must be 25 or fewer characters long.");
     const forward = Number(body.message_reference?.type) === 1 ? this.#forward(author, body.message_reference!) : null;
-    if (forward && (parts.content || parts.embeds.length || uploads.length)) throw invalidForm("message_reference", "MESSAGE_FORWARD_CANNOT_HAVE_CONTENT", "A forward cannot have content of its own");
+    if (forward && (parts.content || parts.embeds.length || uploads.length)) throw new ApiError(400, 160011, "Forward messages cannot have additional content");
     const poll = body.poll ? newPoll(body.poll) : undefined, sticker_ids = this.#stickers(author, c, body.sticker_ids);
     if (poll && !(perms & P.SEND_POLLS)) throw missingPermissions();
     if (!parts.content.trim() && !parts.embeds.length && !parts.components.length && !uploads.length && !poll && !sticker_ids && !forward)
-      throw new ApiError(400, 50006, "Cannot send an empty message");
+      throw Number(body.flags) & V2 ? new ApiError(400, 50035, "Invalid Form Body", { components: { _errors: [["Cannot send an empty message", 50006]] } }) : new ApiError(400, 50006, "Cannot send an empty message");
     if (uploads.length && !(perms & P.ATTACH_FILES)) throw missingPermissions();
     if (parts.embeds.length && !(perms & P.EMBED_LINKS)) throw missingPermissions();
     if (Number(body.flags) & 8192) this.#checkVoiceMessage(parts, body, uploads, perms);
@@ -1071,13 +1071,13 @@ export class World {
     if (Array.isArray(body.attachments) && body.attachments.some((a: any) => !uploads.some((u, i) => u.key === String(a?.id) || i === Number(a?.id)) && !a?.uploaded_filename)) throw new ApiError(400, 50146, "Uploaded file not found.");
     this.slowMode(author, c, "message");
 
-    let replyTo: ID | null = !forward && body.message_reference?.message_id ? String(body.message_reference.message_id) : null;
+    let gone = false, replyTo: ID | null = !forward && body.message_reference?.message_id ? String(body.message_reference.message_id) : null;
     if (replyTo && !(perms & P.READ_MESSAGE_HISTORY)) throw new ApiError(400, 160002, "Cannot reply without permission to read message history");
     const target = replyTo ? this.messages.get(replyTo) : undefined;
     // A reply shows the other message, so it cannot point to a private one.
     if (replyTo && (target?.channel_id !== channelId || target.ephemeral_to)) {
-      if (body.message_reference!.fail_if_not_exists !== false) throw invalidForm("message_reference", "REPLIES_UNKNOWN_MESSAGE", "Unknown message");
-      replyTo = null;
+      if (body.message_reference!.fail_if_not_exists !== false) throw invalidForm("message_reference", "MESSAGE_REFERENCE_UNKNOWN_MESSAGE", "Unknown message");
+      replyTo = null; gone = true;
     }
     const mentions = this.mentions(parts.content, body, c.guild_id, !!(perms & P.MENTION_EVERYONE));
     if (replyTo) {
@@ -1087,7 +1087,7 @@ export class World {
     const after = moderate(this, author, c, parts.content, mentions.mention_ids.length + mentions.mention_role_ids.length);
     const attachments = this.storeUploads(channelId, uploads, body.attachments);
     const m = this.post(c, author, {
-      ...parts, ...mentions, attachments, reply_to: replyTo, type: replyTo ? 19 : 0, tts: body.tts === true && !!(perms & P.SEND_TTS_MESSAGES),
+      ...parts, ...mentions, attachments, reply_to: replyTo, type: replyTo || gone ? 19 : 0, tts: tts && !!(perms & P.SEND_TTS_MESSAGES),
       flags: (Number(body.flags) || 0) & MAY_SET | (forward ? 16384 : 0), ...(poll ? { poll } : {}), ...(sticker_ids ? { sticker_ids } : {}), ...forward, ...(id ? { id } : {}),
     }, body.nonce);
     this.slowUsed.set(`message:${c.id}:${author}`, Date.now());
@@ -1107,8 +1107,8 @@ export class World {
     if (!Array.isArray(ids) || ids.length > 3) throw invalidForm("sticker_ids", "BASE_TYPE_MAX_LENGTH", "Must be 3 or fewer in length.");
     return ids.map(String).map((id) => {
       const st = this.stickers.get(id);
-      if (!st && !wire.packSticker(id)) throw unknown("Sticker", 10060);
-      if (st && st.guild_id !== c.guild_id && (!this.member(st.guild_id, author) || !(this.permissions(author, c.guild_id, c) & P.USE_EXTERNAL_STICKERS))) throw new ApiError(400, 50081, "Invalid sticker sent");
+      if (!st && !wire.packSticker(id)) throw new ApiError(400, 50081, "Cannot use this sticker");
+      if (st && st.guild_id !== c.guild_id && (!this.member(st.guild_id, author) || !(this.permissions(author, c.guild_id, c) & P.USE_EXTERNAL_STICKERS))) throw new ApiError(400, 50081, "Cannot use this sticker");
       return id;
     });
   }
@@ -1149,7 +1149,7 @@ export class World {
       throw new ApiError(403, 50005, "Cannot edit a message authored by another user");
     }
     if (old.flags & 8192 && Object.keys(body).some((k) => k !== "flags")) throw new ApiError(400, 50162, "Voice messages cannot be edited.");
-    if (old.poll) throw new ApiError(400, 520003, "Cannot edit a poll message");
+    if (old.poll && !old.poll.finalized) throw new ApiError(400, 520003, "Cannot edit a poll message");
     const text = body.content == null ? "" : String(body.content), after = text && moderate(this, actor, c, text, new Set(text.match(/<@[!&]?\d+>/g)).size), m = this.#rewrite(c, old, body, uploads);
     if (after) after(m);
     if (m.flags & 1) syncCopies(this, m);
@@ -1214,6 +1214,11 @@ export class World {
 
   bulkDelete(actor: Actor, channelId: ID, ids: unknown): void {
     const c = this.guildChannel(actor, channelId, P.MANAGE_MESSAGES);
+    if (ids == null) throw required("messages");
+    if (Array.isArray(ids) && new Set(ids.map(String)).size < ids.length) {
+      const seen = new Set<string>(), twice = { _errors: [{ code: "SET_TYPE_ALREADY_CONTAINS_VALUE", message: "The set already contains this value" }] };
+      throw new ApiError(400, 50035, "Invalid Form Body", { messages: Object.fromEntries(ids.flatMap((x, i) => (seen.size === seen.add(String(x)).size ? [[i, twice]] : []))) });
+    }
     if (!Array.isArray(ids) || ids.length < 2 || ids.length > 100 || !ids.every((x) => /^\d{1,20}$/.test(String(x)))) throw invalidForm("messages", "BASE_TYPE_BAD_LENGTH", "Must be between 2 and 100 in length.");
     const limit = BigInt(Date.now() - TWO_WEEKS - 1420070400000) << 22n;
     if (ids.some((id) => BigInt(id) < limit)) throw new ApiError(400, 50034, "You can only bulk delete messages that are under 14 days old.");

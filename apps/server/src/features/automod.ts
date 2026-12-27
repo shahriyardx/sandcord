@@ -3,7 +3,7 @@ import { newId } from "../ids.ts";
 import { P } from "../permissions.ts";
 import { type C, json, type Kit, none, object, type Router } from "../rest.ts";
 import { ApiError, type AutomodRule, type Channel, type ID, type Message } from "../types.ts";
-import { type Actor, diff, int, invalidForm, str, SYSTEM, unknown, type World } from "../world.ts";
+import { type Actor, diff, int, invalidForm, str, SYSTEM, type World } from "../world.ts";
 
 type Fields = Record<string, any>;
 interface Hit { rule: AutomodRule; keyword: string | null; found: string | null }
@@ -86,7 +86,7 @@ function fill(w: World, old: AutomodRule, b: Fields): AutomodRule {
     if (!Array.isArray(v) || v.length > most) throw invalidForm(field, "BASE_TYPE_MAX_LENGTH", `Must be ${most} or fewer in length.`);
     return v.map((x, i) => str(x, `${field}.${i}`, 1, long));
   };
-  if (b.name !== undefined) r.name = str(b.name, "name", 1, 100);
+  if (b.name !== undefined) r.name = b.name ? str(b.name, "name", 0, 100) : str(b.name, "name", 1, 100);
   if (b.enabled != null) r.enabled = b.enabled === true;
   if (b.event_type != null) r.event_type = int(b.event_type, "event_type", 1, 2);
   if ((r.trigger_type === 6) !== (r.event_type === 2)) throw invalidForm("event_type", "BASE_TYPE_CHOICES", "This event type does not fit the trigger type.");
@@ -96,7 +96,7 @@ function fill(w: World, old: AutomodRule, b: Fields): AutomodRule {
     const t = object(b.trigger_metadata), at = "trigger_metadata";
     if (r.trigger_type === 1 || r.trigger_type === 6) {
       r.trigger_metadata = { keyword_filter: strings(t.keyword_filter, `${at}.keyword_filter`, 1000, 60), regex_patterns: strings(t.regex_patterns, `${at}.regex_patterns`, 10, 260), allow_list: strings(t.allow_list, `${at}.allow_list`, 100, 60) };
-      for (const p of r.trigger_metadata.regex_patterns!) try { pattern(p); } catch { throw invalidForm(`${at}.regex_patterns`, "AUTO_MODERATION_INVALID_REGEX", `Invalid regex: ${p}`); }
+      for (const p of r.trigger_metadata.regex_patterns!) try { pattern(p); } catch { throw new ApiError(400, 50035, "Invalid Form Body", { trigger_metadata: { regex_patterns: { [p]: { _errors: [{ code: "AUTO_MODERATION_REGEX_SYNTAX", message: `"${p}" has invalid syntax` }] } } } }); }
     } else if (r.trigger_type === 4) r.trigger_metadata = { presets: (t.presets ?? []).map((p: unknown) => int(p, `${at}.presets`, 1, 3)), allow_list: strings(t.allow_list, `${at}.allow_list`, 1000, 60) };
     else if (r.trigger_type === 5) r.trigger_metadata = { mention_total_limit: int(t.mention_total_limit ?? 0, `${at}.mention_total_limit`, 0, 50), mention_raid_protection_enabled: t.mention_raid_protection_enabled === true };
   }
@@ -114,13 +114,13 @@ function fill(w: World, old: AutomodRule, b: Fields): AutomodRule {
 
 export function automod(r: Router, { world: w, me, guildOf }: Kit): void {
   const base = "/guilds/:guild/auto-moderation/rules", mine = (c: C) => guildOf(c, P.MANAGE_GUILD);
-  const find = (c: C) => { const g = mine(c), x = w.rules.get(c.req.param("rule")!); if (x?.guild_id !== g.id) throw unknown("Auto Moderation Rule", 10066); return x; };
+  const find = (c: C) => { const g = mine(c), x = w.rules.get(c.req.param("rule")!); if (x?.guild_id !== g.id) throw new ApiError(404, 0, "404: Not Found"); return x; };
   const told = (t: string, x: AutomodRule, actor: Actor, action: number, changes: any[]) => { w.emit({ t: `AUTO_MODERATION_RULE_${t}`, guild_id: x.guild_id, d: wireRule(x) }); w.writeAudit(x.guild_id, actor, action, x.id, { changes }); };
   r.get(base, (c) => json(rulesOf(w, mine(c).id).map(wireRule)));
   r.get(`${base}/:rule`, (c) => json(wireRule(find(c))));
   r.post(base, (c) => {
     const g = mine(c), b = object(c.get("body")), type = b.trigger_type;
-    if (!MOST[type]) throw invalidForm("trigger_type", "BASE_TYPE_CHOICES", "Value must be one of (1, 3, 4, 5, 6).");
+    if (!MOST[type]) throw new ApiError(400, 50035, "Invalid Form Body", { _errors: [type == null ? { code: "TAG_FIELD_MISSING", message: 'Field "trigger_type" is required to determine the model type.' } : { code: "UNION_TYPE_CHOICES", message: 'Value of field "trigger_type" must be one of (1, 3, 4, 5, 6, 7, 8).' }] });
     if (rulesOf(w, g.id).filter((x) => x.trigger_type === type).length >= MOST[type]!) throw invalidForm("trigger_type", "AUTO_MODERATION_MAX_RULES_OF_TYPE_EXCEEDED", `Maximum number of rules of this type reached (${MOST[type]})`);
     const x = fill(w, { id: newId(), guild_id: g.id, creator_id: me(c) ?? g.owner_id, name: "", event_type: 1, trigger_type: type, trigger_metadata: {}, actions: [], enabled: false, exempt_roles: [], exempt_channels: [] }, { trigger_metadata: {}, ...b, name: b.name ?? "", actions: b.actions ?? [] });
     w.rules.set(x.id, x);

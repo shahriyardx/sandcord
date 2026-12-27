@@ -22,7 +22,7 @@ import type { Log } from "./log.ts";
 import { P } from "./permissions.ts";
 import { ApiError, type App, type Guild, type ID, type Login, type Message, type Upload } from "./types.ts";
 import * as wire from "./wire.ts";
-import { type Actor, invalidForm, SYSTEM, type World, str } from "./world.ts";
+import { type Actor, int, invalidForm, required, SYSTEM, type World, str } from "./world.ts";
 
 /** `as` is set when one of our own pages acts as a test user, or as "system" (the admin). */
 export interface RestEnv { gatewayUrl: string; as?: string }
@@ -79,9 +79,7 @@ export const list = (v: any): any[] => {
 export function numberOf(c: C, name: string, normal: number, min: number, max: number): number {
   const raw = c.req.query(name);
   if (raw === undefined) return normal;
-  const n = Number(raw);
-  if (!Number.isInteger(n) || n < min || n > max) throw invalidForm(name, "NUMBER_TYPE_MAX", `int value should be between ${min} and ${max}.`);
-  return n;
+  return int(raw, name, min, max);
 }
 /** Libraries write a yes in more than one way. */
 export const yes = (c: C, name: string) => ["true", "True", "1"].includes(c.req.query(name) ?? "");
@@ -91,6 +89,8 @@ export function idOf(c: C, name: string): ID | undefined {
   if (v !== undefined && !/^\d{1,20}$/.test(v)) throw invalidForm(name, "NUMBER_TYPE_COERCE", "Value is not snowflake.");
   return v;
 }
+/** In a few places Discord says 400 and not 404 for a thing that is not there. */
+export const unknownIs400 = <T>(find: () => T): T => { try { return find(); } catch (e) { throw e instanceof ApiError && e.status === 404 ? new ApiError(400, e.code, e.message) : e; } };
 /** The bot sends the audit log reason as URL-encoded text. */
 const reasonOf = (c: C) => {
   const r = c.req.header("x-audit-log-reason");
@@ -170,6 +170,8 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
         count(id);
         if (/^PATCH \/channels\/\d+$/.test(bucket)) renames = `${id} rename ${path}`;
       }
+      const [, kind, word] = /^\/(channel|guild|user)s\/([^/]+)/.exec(path) ?? [];
+      if (kind && !/^\d{1,20}$/.test(word!) && word !== "@me" && !(kind === "guild" && word === "templates")) throw invalidForm(`${kind}_id`, "NUMBER_TYPE_COERCE", `Value "${word}" is not snowflake.`);
       const { body, uploads } = c.req.method === "GET" || c.req.method === "HEAD" ? { body: {}, uploads: [] } : await readBody(c.req.raw);
       // A new name or topic has a hard limit of its own: 2 in 10 minutes.
       if (renames && (body.name !== undefined || body.topic !== undefined)) { const r = limits.take(renames, 2, 600); if (!r.ok) { limit = r; throw limited(r.wait); } }
@@ -454,6 +456,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
   });
   r.get("/guilds/:guild/members/search", (c) => {
     const g = guildOf(c), q = (c.req.query("query") ?? "").toLowerCase();
+    if (!q) throw required("query");
     return json(world.membersOf(g.id).filter((m) => [m.nick, world.users.get(m.user_id)!.username].some((n) => n?.toLowerCase().startsWith(q)))
       .slice(0, limitOf(c, 1000, 1)).map((m) => wire.member(world, m)));
   });
@@ -551,7 +554,7 @@ export function createRest(world: World, log: Log, limits: Limits, interactions:
     return json(world.pins(c.req.param("channel")).slice(0, 50).map((m) => show(c, m)));
   });
   for (const base of [`${msgs}/pins/:message`, "/channels/:channel/pins/:message"]) {
-    r.put(base, (c) => { world.pin(me(c), c.req.param("channel")!, c.req.param("message")!, true); return none(); });
+    r.put(base, (c) => { unknownIs400(() => world.message(c.req.param("channel")!, c.req.param("message")!)); world.pin(me(c), c.req.param("channel")!, c.req.param("message")!, true); return none(); });
     r.delete(base, (c) => { world.pin(me(c), c.req.param("channel")!, c.req.param("message")!, false); return none(); });
   }
 

@@ -1,4 +1,4 @@
-import { invalidForm } from "./embeds.ts";
+import { invalidForm, oneOf, required, str } from "./embeds.ts";
 import { ALL, P } from "./permissions.ts";
 import type { App, Channel, Command, ID } from "./types.ts";
 import type { World } from "./world.ts";
@@ -7,9 +7,11 @@ type Any = Record<string, any>;
 const NAME = /^[-_'\p{L}\p{N}\p{sc=Deva}\p{sc=Thai}]{1,32}$/u;
 const goodName = (v: unknown) => typeof v === "string" && NAME.test(v) && v === v.toLowerCase();
 
+const badName = (v: unknown, at: string) => { str(v, at, 1, 32); return invalidForm(at, "STRING_TYPE_REGEX", "String value did not match validation regex."); };
+
 const describe = (v: unknown, at: string) => {
-  if (typeof v !== "string" || !v || v.length > 100) throw invalidForm(at, "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.");
-  return v;
+  if (!v) throw required(at);
+  return str(v, at, 0, 100);
 };
 function checkOptions(input: unknown, at: string, depth: number): Any[] | undefined {
   if (input == null) return undefined;
@@ -18,37 +20,48 @@ function checkOptions(input: unknown, at: string, depth: number): Any[] | undefi
   let optional = false;
   const list = input.map((o, i) => {
     const here = `${at}.${i}`, type = o?.type;
-    if (!Number.isInteger(type) || type < 1 || type > 11) throw invalidForm(`${here}.type`, "BASE_TYPE_CHOICES", "Value must be one of (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11).");
+    if (!Number.isInteger(type) || type < 1 || type > 11) throw invalidForm(here, "UNION_TYPE_CHOICES", 'Value of field "type" must be one of (1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11).');
     if (type === 2 && depth > 0 || type === 1 && depth > 1) throw invalidForm(`${here}.type`, "APPLICATION_COMMAND_OPTIONS_TYPE_INVALID", "Sub-command and sub-command group option types cannot be used here");
     if (!goodName(o.name)) throw invalidForm(`${here}.name`, "APPLICATION_COMMAND_INVALID_NAME", "Command name is invalid");
-    if (names.has(o.name)) throw invalidForm(`${here}.name`, "APPLICATION_COMMAND_OPTIONS_NAME_INVALID", "Option names must be unique");
+    if (names.has(o.name)) throw invalidForm(here, "APPLICATION_COMMAND_OPTIONS_NAME_INVALID", `Option name ${o.name} is already used in these options`);
     names.add(o.name);
     if (o.required && optional) throw invalidForm(here, "APPLICATION_COMMAND_OPTIONS_REQUIRED_INVALID", "Required options must be placed before non-required options");
     if (!o.required) optional = true;
     const { type: _t, name, description, options, choices, ...rest } = o;
-    if (o.autocomplete && choices?.length) throw invalidForm(`${here}.choices`, "APPLICATION_COMMAND_OPTIONS_CHOICES_AUTOCOMPLETE", "Choices cannot be used with autocomplete");
     if ((choices?.length || o.autocomplete) && ![3, 4, 10].includes(type)) throw invalidForm(`${here}.choices`, "APPLICATION_COMMAND_OPTIONS_CHOICES_INVALID", "Only string, integer and number options can have choices");
     if (choices != null && (!Array.isArray(choices) || choices.length > 25)) throw invalidForm(`${here}.choices`, "BASE_TYPE_MAX_LENGTH", "Must be 25 or fewer in length.");
     choices?.forEach((c: any, n: number) => {
       if (typeof c?.name !== "string" || !c.name || c.name.length > 100) throw invalidForm(`${here}.choices.${n}.name`, "BASE_TYPE_BAD_LENGTH", "Must be between 1 and 100 in length.");
-      if (type === 3 ? typeof c.value !== "string" || c.value.length > 100 : typeof c.value !== "number" || type === 4 && !Number.isInteger(c.value)) throw invalidForm(`${here}.choices.${n}.value`, "BASE_TYPE_CONVERT", "The value has the wrong type");
+      if (type === 3 ? typeof c.value !== "string" || c.value.length > 100 : typeof c.value !== "number" || type === 4 && !Number.isInteger(c.value)) throw invalidForm(`${here}.choices.${n}.value`, "NUMBER_TYPE_COERCE", type === 3 ? "Must be a text of 100 or fewer in length." : `Value "${c.value}" is not ${type === 4 ? "int53" : "float"}.`);
     });
+    if (o.min_length != null && o.max_length < o.min_length) throw invalidForm(`${here}.max_length`, "NUMBER_TYPE_MIN", `Int value should be greater than or equal to ${o.min_length}.`);
     const inside = type <= 2 ? checkOptions(options, `${here}.options`, type === 2 ? 1 : 2) ?? [] : undefined;
     if (type === 2 && inside!.some((x) => x.type !== 1)) throw invalidForm(`${here}.options`, "APPLICATION_COMMAND_OPTIONS_TYPE_INVALID", "A group can hold only sub-commands");
-    return { ...rest, type, name, description: describe(description, `${here}.description`), ...(inside ? { options: inside } : {}), ...(choices ? { choices } : {}) };
+    // Limits that do not fit the type are dropped.
+    if (type !== 4 && type !== 10) { delete rest.min_value; delete rest.max_value; }
+    if (type !== 3) { delete rest.min_length; delete rest.max_length; }
+    return {
+      name_localizations: null, description_localizations: null, ...rest, type, name, description: describe(description, `${here}.description`), ...(inside?.length ? { options: inside } : {}),
+      ...(choices ? { choices: choices.map((x: Any) => ({ name_localizations: null, ...x })) } : {}),
+    };
   });
-  if (list.some((o) => o.type <= 2) && list.some((o) => o.type > 2)) throw invalidForm(at, "APPLICATION_COMMAND_OPTIONS_TYPE_INVALID", "Sub-command and sub-command group option types are mutually exclusive to all other types");
+  const mixed = list.findIndex((o) => o.type <= 2 !== list[0]!.type <= 2);
+  if (mixed > 0) throw invalidForm(`${at}.${mixed}`, "APPLICATION_COMMAND_OPTIONS_TYPE_INVALID", "Sub-command and sub-command group option types are mutually exclusive to all other types");
   return list;
 }
 
 /** Checks the definition of a command and gives back the fields that we keep. */
 export function checkCommand(b: Any): Any {
   const type = b.type ?? 1;
-  if (![1, 2, 3, 4].includes(type)) throw invalidForm("type", "BASE_TYPE_CHOICES", "Value must be one of (1, 2, 3, 4).");
-  if (type === 1 ? !goodName(b.name) : typeof b.name !== "string" || !/^.{1,32}$/su.test(b.name)) throw invalidForm("name", "APPLICATION_COMMAND_INVALID_NAME", "Command name is invalid");
+  oneOf(type, "type", [1, 2, 3, 4]);
+  if ((type === 2 || type === 3) && b.description) throw invalidForm("description", "APPLICATION_COMMAND_CONTEXT_MENU_DESCRIPTION_INVALID", "Context menu commands cannot have description");
+  if (type === 1 ? !goodName(b.name) : typeof b.name !== "string" || !/^.{1,32}$/su.test(b.name)) throw badName(b.name, "name");
   const perms = b.default_member_permissions;
   if (perms != null && !/^\d{1,20}$/.test(String(perms))) throw invalidForm("default_member_permissions", "NUMBER_TYPE_COERCE", `Value "${perms}" is not int.`);
-  for (const [k, most] of [["contexts", 2], ["integration_types", 1]] as const) if (b[k] != null && (!Array.isArray(b[k]) || b[k].some((x: unknown) => !Number.isInteger(x) || (x as number) < 0 || (x as number) > most))) throw invalidForm(k, "BASE_TYPE_CHOICES", `Must be a list of numbers from 0 to ${most}.`);
+  for (const [k, most] of [["contexts", 2], ["integration_types", 1]] as const) if (b[k] != null) {
+    if (!Array.isArray(b[k])) throw invalidForm(k, "LIST_TYPE_CONVERT", "Only iterables may be used in a ListType");
+    b[k].forEach((x: unknown, i: number) => oneOf(x, `${k}.${i}`, [0, 1, 2].slice(0, most + 1)));
+  }
   const out: Any = { name: b.name, type, description: type === 1 ? describe(b.description, "description") : "" };
   if (type === 1) out.options = checkOptions(b.options, "options", 0) ?? [];
   out.default_member_permissions = perms == null ? null : String(perms);

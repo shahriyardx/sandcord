@@ -13,8 +13,9 @@ export function findEmoji(w: World, actor: Actor, id: ID): string {
   return `${e.name}:${id}`;
 }
 const goodName = (v: unknown) => {
-  if (typeof v !== "string" || !/^\w{2,32}$/.test(v)) throw invalidForm("name", "STRING_TYPE_REGEX", "String value did not match validation regex. Use 2 to 32 letters, numbers or underscores.");
-  return v;
+  const name = str(v, "name", 2, 32);
+  if (!/^\w+$/.test(name)) throw invalidForm("name", "STRING_TYPE_REGEX", "String value did not match validation regex.");
+  return name;
 };
 const animated = (type: string, bytes: Uint8Array) => type === "image/gif" || type === "image/webp" && Buffer.from(bytes.subarray(0, 64)).includes("ANIM");
 /** You can change your own emoji with one permission, and those of others with the other. */
@@ -72,7 +73,7 @@ export function expressions(r: Router, { world: w, me, ownApp, guildOf }: Kit): 
   const news = (guild: ID) => w.emit({ t: "GUILD_STICKERS_UPDATE", guild_id: guild, d: { guild_id: guild, stickers: stickersOf(guild).map((x) => wire.guildSticker(w, x)) } });
   const find = (c: C) => {
     const g = guildOf(c), x = w.stickers.get(c.req.param("sticker")!);
-    if (x?.guild_id !== g.id) throw unknown("Sticker", 10060);
+    if (x?.guild_id !== g.id) throw unknown("sticker", 10060);
     return x;
   };
   const fields = (b: Record<string, any>): Partial<Sticker> => ({
@@ -83,7 +84,7 @@ export function expressions(r: Router, { world: w, me, ownApp, guildOf }: Kit): 
   r.get("/sticker-packs/:pack", (c) => { if (c.req.param("pack") !== wire.PACK.id) throw unknown("Sticker Pack", 10061); return json(wire.PACK); });
   r.get("/stickers/:sticker", (c) => {
     const id = c.req.param("sticker"), own = w.stickers.get(id), found = own ? wire.guildSticker(w, own) : wire.packSticker(id);
-    if (!found) throw unknown("Sticker", 10060);
+    if (!found) throw unknown("sticker", 10060);
     return json(found);
   });
   r.get(base, (c) => json(stickersOf(guildOf(c).id).map((x) => wire.guildSticker(w, x, true))));

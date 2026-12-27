@@ -25,7 +25,7 @@ const WRONG: [number, string, () => Promise<{ status: number; body: any }>][] = 
   [30032, "more than 100 commands", async () => call("PUT", `/applications/${BOT}/commands`, Array.from({ length: 101 }, (_, i) => ({ name: `c${i}`, description: "x" })))],
   [30047, "a second pinned post", async () => { const post = async () => (await ok("POST", `/channels/${forum.id}/threads`, { name: "p", message: { content: "x" } })).id; await ok("PATCH", `/channels/${await post()}`, { flags: 2 }); return call("PATCH", `/channels/${await post()}`, { flags: 2 }); }],
   [40061, "two tags with one name", () => call("PATCH", `/channels/${forum.id}`, { available_tags: [{ name: "a" }, { name: "a" }] })],
-  [40058, "write in a forum itself", () => call("POST", `/channels/${forum.id}/messages`, { content: "x" })],
+  [50008, "write in a forum itself", () => call("POST", `/channels/${forum.id}/messages`, { content: "x" })],
   [50034, "delete old messages in bulk", () => call("POST", `/channels/${ch}/messages/bulk-delete`, { messages: ["400000000000000000", "400000000000000001"] })],
   [50006, "an empty message", () => call("POST", `/channels/${ch}/messages`, {})],
   [50005, "edit the message of another", async () => call("PATCH", `/channels/${ch}/messages/${s.world.createMessage(bob, ch, { content: "b" }).id}`, { content: "x" })],

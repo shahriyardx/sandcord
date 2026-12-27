@@ -65,7 +65,7 @@ test("a quiet thread archives itself, and a new message opens it again", async (
 test("a forum takes posts with tags and no plain messages", async () => {
   const f = await ok("POST", `/guilds/${g}/channels`, { name: "Help Me", type: 15, available_tags: [{ name: "bug", emoji_name: "🐛" }, { name: "solved", moderated: true }], default_reaction_emoji: { emoji_name: "👍" } });
   expect(f.available_tags.map((t: any) => t.name)).toEqual(["bug", "solved"]);
-  expect((await s.api("POST", `/channels/${f.id}/messages`, { content: "x" })).body.code).toBe(40058);
+  expect((await s.api("POST", `/channels/${f.id}/messages`, { content: "x" })).body.code).toBe(50008);
   const p = await ok("POST", `/channels/${f.id}/threads`, { name: "It breaks", applied_tags: [f.available_tags[0].id], message: { content: "help" } });
   expect(p).toMatchObject({ applied_tags: [f.available_tags[0].id], message: { id: p.id, content: "help" } });
   expect((await ok("GET", `/channels/${f.id}/threads/search?name=breaks`)).total_results).toBe(1);
@@ -133,7 +133,7 @@ test("poll: vote, change the vote, count, end", async () => {
   expect((await control("/poll/vote", { user_id: bob, channel_id: ch, message_id: m.id, answer_ids: [1, 2] })).status).toBe(400);
   expect((await ok("GET", `/channels/${ch}/polls/${m.id}/answers/2`)).users[0].id).toBe(bob);
   const end = await ok("POST", `/channels/${ch}/polls/${m.id}/expire`);
-  expect(end.poll.results).toEqual({ is_finalized: true, answer_counts: [{ id: 2, count: 1, me_voted: false }] });
+  expect(end.poll.results).toEqual({ is_finalized: false, answer_counts: [{ id: 2, count: 1, me_voted: false }] });
   expect((await ok("GET", `/channels/${ch}/messages?limit=1`))[0]).toMatchObject({ type: 46, embeds: [{ type: "poll_result" }] });
   expect((await control("/poll/vote", { user_id: you, channel_id: ch, message_id: m.id, answer_ids: [1] })).body.code).toBe(520001);
   c.ws.close();
@@ -232,7 +232,7 @@ test("invite: make, look at it, join with it, count the use, and the end of it",
 });
 
 test("the short address of a server", async () => {
-  expect(await ok("GET", `/guilds/${g}/vanity-url`)).toEqual({ code: null, uses: 0 });
+  expect((await s.api("GET", `/guilds/${g}/vanity-url`)).status).toBe(403); // It has none.
   await control("/vanity", { guild_id: g, code: "myplace" });
   await control("/join", { invite: "myplace", username: "v" });
   expect(await ok("GET", `/guilds/${g}/vanity-url`)).toEqual({ code: "myplace", uses: 1 });
@@ -422,7 +422,7 @@ test("nobody reaches a private message of another person by a thread, a reply, a
   expect((await as(alice, "POST", `/channels/${ch}/messages/${m.id}/threads`, { name: "leak" })).status).toBe(404);
   expect((await as(alice, "POST", `/channels/${ch}/messages`, { content: "r", message_reference: { message_id: m.id } })).status).toBe(400);
   expect((await as(alice, "PUT", `/channels/${ch}/messages/${m.id}/reactions/${encodeURIComponent("👍")}/@me`)).status).toBe(404);
-  expect((await as(you, "PUT", `/channels/${ch}/messages/pins/${m.id}`)).status).toBe(404);
+  expect((await as(you, "PUT", `/channels/${ch}/messages/pins/${m.id}`)).status).toBe(400);
   expect((await as(alice, "POST", `/channels/${ch}/messages`, { message_reference: { type: 1, channel_id: ch, message_id: m.id } })).status).toBe(404);
   c.ws.close();
 });
