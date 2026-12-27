@@ -149,7 +149,7 @@ your bot. The bot gets a token that is not real, and it cannot reach real Discor
 ## Make Discord fail
 
 Discord is sometimes slow, or it gives an error. See what your bot does then. In the admin
-panel, open Simulate and go to "Make Discord fail". Or use the terminal:
+panel, open Simulate and look under "Discord has a problem". Or use the terminal:
 
 ```bash
 sandcord fail 500                                   # the next request gets error 500

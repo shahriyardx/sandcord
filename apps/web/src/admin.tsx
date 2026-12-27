@@ -1,17 +1,17 @@
-import { Bot, CircleAlert, Clock, CloudOff,  Ellipsis, FileText, Gavel, MessageSquare, Plus, Repeat, Server as ServerIcon, Timer, Unplug, UserMinus, UserPlus, UsersRound, Volume2, Zap } from "lucide-react";
+import { Bot, CircleAlert, FileText, Plus, Server as ServerIcon, UsersRound, Zap } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
 import { Switch } from "@/components/ui/switch";
-import { control, read } from "./api.ts";
-import { Choice, Combo, options } from "./controls.tsx";
+import { control } from "./api.ts";
+import { Choice, options } from "./controls.tsx";
 import { fill, join, newGuild } from "./discord.tsx";
 import { clock, type Entry, isBad, LiveLog, Name, Result, useLog } from "./log.tsx";
 import { copy } from "./members.tsx";
 import { CopyField, Field } from "./portal.tsx";
-import { ADMIN, Box, Card, DataTable, day, Frame, Line, made, NavGroups, Nothing, Setting, Sheet, State, useRoute } from "./shell.tsx";
-import { isText, type Server, set, toast, type User, useStore } from "./store.ts";
+import { Simulate } from "./simulate.tsx";
+import { ADMIN, Box, Card, DataTable, day, Frame, Line, made, NavGroups, Nothing, Sheet, State, useRoute } from "./shell.tsx";
+import { type Server, set, type User, useStore } from "./store.ts";
 import { ask, Avatar, confirm, GuildIcon, Tag } from "./ui.tsx";
 
 export function Admin() {
@@ -78,82 +78,6 @@ function Overview({ server }: { server: Server }) {
     </div>
   );
 }
-
-// ---- Simulate ----
-function Simulate({ server }: { server: Server }) {
-  const [gid, setGid] = useState(""), g = server.guilds.find((x) => x.id === gid) ?? server.guilds[0], people = g?.members.filter((m) => !m.user.bot) ?? [], texts = g?.channels.filter(isText) ?? [];
-  const [uid, setUid] = useState(""), [cid, setCid] = useState(""), [text, setText] = useState("!ping"), [many, setMany] = useState(10), [log] = useLog();
-  const rooms = g?.channels.filter((c) => c.type === 2 || c.type === 13) ?? [], [rid, setRid] = useState(""), room = rooms.find((c) => c.id === rid) ?? rooms[0], [jump, setJump] = useState("1440");
-  if (!g) return <Card title="No server"><Nothing title="There is no server">Make one first. <Button className="mt-3" onClick={newGuild}>Create server</Button></Nothing></Card>;
-  const user = (people.find((m) => m.user.id === uid) ?? people.find((m) => m.user.id !== g.owner_id) ?? people[0])?.user, channel = texts.find((c) => c.id === cid) ?? texts.find((c) => c.id === g.system_channel_id) ?? texts[0];
-  const base = { guild_id: g.id, user_id: user?.id, channel_id: channel?.id }, who = user?.username ?? "somebody";
-  const run = (path: string, more: object = {}, done = "Done.") => () => control(path, { ...base, ...more }).then(() => toast(done), () => {});
-  const say = async (n: number) => { for (let i = 1; i <= n; i++) await control("message", { ...base, content: n === 1 ? text : `${text} ${i}` }); toast(n === 1 ? "Sent." : `${n} messages sent.`); };
-  const pick = (label: string, node: ReactNode) => <div className="grid gap-1.5"><b className="text-[13px] font-semibold">{label}</b>{node}</div>;
-  return (
-    <div className="grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_330px]">
-      <div className="min-w-0">
-        <Box><div className="grid gap-4 md:grid-cols-3">
-          {pick("Server", <Choice label="Server" value={g.id} onChange={setGid} list={server.guilds.map((x) => ({ value: x.id, label: x.name }))} />)}
-          {pick("Person", <Combo label="Person" value={user ? [user.id] : []} onChange={(v) => setUid(v[0]!)} list={people.map((m) => ({ value: m.user.id, label: m.nick || m.user.username, icon: <Avatar user={m.user} size={20} /> }))} />)}
-          {pick("Channel", <Choice label="Channel" value={channel?.id ?? ""} onChange={setCid} list={texts.map((c) => ({ value: c.id, label: `#${c.name}` }))} />)}</div></Box>
-        <Section title="Members">
-          <Tile icon={<UserPlus />} color="#45a366" title="Someone joins" about="A new person comes in. Use it to test welcome messages." event="GUILD_MEMBER_ADD"><Button size="sm" onClick={run("join", { user_id: undefined }, "Someone joined.")}>Run</Button><Button size="sm" variant="secondary" onClick={() => join(g as any)}>Choose who…</Button></Tile>
-          <Tile icon={<UsersRound />} color="#5865f2" title="Fill the server" about="Many members at one time, with no join events."><Button size="sm" onClick={run("populate", { count: 25 }, "25 members added.")}>Add 25</Button><Button size="sm" variant="secondary" onClick={() => fill(g)}>Choose how many…</Button></Tile>
-          <Tile icon={<UserMinus />} color="#94949c" title="Leave" about={`${who} leaves the server.`} event="GUILD_MEMBER_REMOVE"><Button size="sm" variant="secondary" disabled={!user} onClick={run("leave")}>Run</Button></Tile>
-          <Tile icon={<Gavel />} color="#f0545a" title="Kick or ban" about={`A moderator removes ${who}. It is in the audit log.`} event="GUILD_BAN_ADD"><Button size="sm" variant="destructive" disabled={!user} onClick={run("kick")}>Kick</Button><Button size="sm" variant="destructive" disabled={!user} onClick={run("ban")}>Ban</Button></Tile></Section>
-        <Section title="Messages">
-          <Tile icon={<MessageSquare />} color="#5865f2" title="Send a message" about={`${who} writes in #${channel?.name ?? "?"}.`} event="MESSAGE_CREATE"><Input className="h-8 min-w-32 flex-1" aria-label="Text" value={text} onChange={(e) => setText(e.target.value)} /><Button size="sm" className="h-8" disabled={!text} onClick={() => say(1).catch(() => {})}>Send</Button></Tile>
-          <Tile icon={<Repeat />} color="#f0b232" title="Send it many times" about="A spam test. It sends the text again and again."><Input type="number" className="h-8 w-20" aria-label="How many" min={2} max={200} value={many} onChange={(e) => setMany(Number(e.target.value))} /><Button size="sm" className="h-8" variant="secondary" disabled={!text} onClick={() => say(Math.min(200, many)).catch(() => {})}>Send all</Button></Tile>
-          <Tile icon={<Ellipsis />} color="#94949c" title="Start to type" about={`Shows that ${who} types.`} event="TYPING_START"><Button size="sm" variant="secondary" onClick={run("typing")}>Run</Button></Tile></Section>
-        <Section title="Voice and time">
-          <Tile icon={<Volume2 />} color="#45a366" title="Voice channel" about={rooms.length ? `${who} goes into the channel, or leaves it.` : "This server has no voice channel."} event="VOICE_STATE_UPDATE">{rooms.length > 0 && <><Choice className="h-8! min-w-32 flex-1" label="Voice channel" value={room!.id} onChange={setRid} list={rooms.map((c) => ({ value: c.id, label: c.name }))} /><Button size="sm" className="h-8" onClick={run("voice", { channel_id: room!.id })}>Join</Button><Button size="sm" className="h-8" variant="secondary" onClick={run("voice", { channel_id: null })}>Leave</Button></>}</Tile>
-          <Tile icon={<Clock />} color="#f0b232" title="Let the clock jump" about="Polls, invites, plans, threads and events that end in this time end now."><Choice className="h-8! w-32" label="How far" value={jump} onChange={setJump} list={options([["60", "1 hour"], ["1440", "1 day"], ["10080", "1 week"], ["43200", "30 days"]])} /><Button size="sm" className="h-8" onClick={() => control("tick", { minutes: Number(jump) }).then(() => toast("The clock jumped."), () => {})}>Jump</Button></Tile></Section>
-        <Failures server={server} g={g} />
-        <h2 className="mb-3 text-base font-semibold text-white">Connection</h2>
-        <Box>{!server.bots.length && <Nothing title="No bot yet">Connect your bot first.</Nothing>}{server.bots.map((b) => <Setting key={b.id} title={<Who user={server.users.find((u) => u.id === b.id)!} status={b.online ? "online" : "offline"} note={b.online ? "Online" : "Offline"} />}><Button size="sm" variant="secondary" disabled={!b.online} onClick={() => control("disconnect", { app_id: b.id })}>Drop, can resume</Button><Button size="sm" variant="secondary" disabled={!b.online} onClick={() => control("disconnect", { app_id: b.id, resumable: false })}>Drop, new session</Button></Setting>)}</Box>
-      </div>
-      <Card flush title="What your bots get" about="The newest is on top." className="xl:sticky xl:top-6">
-        <ul className="max-h-[calc(100vh-240px)] overflow-y-auto">{log.slice(0, 40).map((e) => <li key={e.n} className="flex items-center gap-2.5 border-b border-border px-4 py-2 last:border-0"><span className="min-w-0 flex-1 truncate [&_span]:text-xs"><Name e={e} /></span><Result e={e} /></li>)}{!log.length && <Nothing title="Nothing yet">Run an action.</Nothing>}</ul></Card>
-    </div>
-  );
-}
-/** The requests that bots make most. */
-const REQUESTS: [string, string][] = [["", "Every request"], ["POST /channels/*/messages", "Send a message"], ["PATCH /channels/*/messages/*", "Edit a message"], ["DELETE /channels/*/messages/*", "Delete a message"], ["POST /interactions/*/*/callback", "Answer a command or a button"],
-  ["PUT /guilds/*/members/*/roles/*", "Give a role"], ["PATCH /guilds/*/members/*", "Change a member"], ["PUT /guilds/*/bans/*", "Ban a member"], ["other", "Another one…"]];
-const ERRORS: [string, string][] = [["500", "500 Server error"], ["503", "503 Not available"], ["429", "429 Too fast"], ["403", "403 No permission"], ["404", "404 Not found"], ["400", "400 Wrong data"], ["401", "401 Wrong token"]];
-type Failing = { faults: { id: string; text: string }[]; outages: { guild_id: string; until: number | null }[] };
-/** Errors, slow answers and outages that the bots get on purpose. */
-function Failures({ server, g }: { server: Server; g: Server["guilds"][number] }) {
-  const [now, setNow] = useState<Failing>({ faults: [], outages: [] }), [bot, setBot] = useState(""), [what, setWhat] = useState(""), [other, setOther] = useState(""), [times, setTimes] = useState("1"), [status, setStatus] = useState("500"), [delay, setDelay] = useState("5"), [down, setDown] = useState("10");
-  const load = () => read("faults").then(setNow, () => {});
-  // A failure also ends by itself, and the terminal can change it, so the list looks again each second.
-  useEffect(() => { void load(); const t = setInterval(load, 1000); return () => clearInterval(t); }, []);
-  const go = (path: string, body: object, done: string) => () => control(path, body).then(() => { toast(done); void load(); }, () => {});
-  const [, method, path] = /^(?:([a-z]+)\s+)?(\/\S*)?$/i.exec((what === "other" ? other : what).trim()) ?? [], name = (id: string) => server.guilds.find((x) => x.id === id)?.name;
-  const fail = (more: object, done: string) => go("fault", { ...more, method, path, app_id: bot || undefined, times: times === "all" ? null : Number(times) }, done), isDown = now.outages.some((o) => o.guild_id === g.id), missing = what === "other" && !path;
-  const pick = (label: string, node: ReactNode) => <div className="grid min-w-0 content-start gap-1.5"><b className="text-[13px] font-semibold">{label}</b>{node}</div>;
-  return <>
-    <h2 className="mb-3 text-base font-semibold text-white">Make Discord fail</h2>
-    <Box><div className="grid gap-4 md:grid-cols-3">
-      {pick("Which request", <><Choice label="Which request" value={what} onChange={setWhat} list={options(REQUESTS)} />{what === "other" && <Input aria-label="Method and path" placeholder="PATCH /guilds/*" value={other} onChange={(e) => setOther(e.target.value)} />}</>)}
-      {pick("How often", <Choice label="How often" value={times} onChange={setTimes} list={options([["1", "The next one"], ["3", "The next 3"], ["10", "The next 10"], ["all", "Until I stop it"]])} />)}
-      {pick("Which bot", <Choice label="Which bot" value={bot} onChange={setBot} list={options([["", "Every bot"], ...server.bots.map((b): [string, string] => [b.id, server.users.find((u) => u.id === b.id)?.username ?? b.id])])} />)}</div></Box>
-    <div className="mb-6 grid gap-3 md:grid-cols-2">
-      <Tile icon={<CircleAlert />} color="#f0545a" title="Give an error" about="Discord does nothing and answers with this error."><Choice className="h-8! min-w-32 flex-1" label="Error" value={status} onChange={setStatus} list={options(ERRORS)} /><Button size="sm" className="h-8" disabled={missing} onClick={fail({ status: Number(status), ...(status === "429" ? { retry_after: 5 } : {}) }, `The bot will get ${status}.`)}>Run</Button></Tile>
-      <Tile icon={<Timer />} color="#f0b232" title="Answer slowly" about="The request works, but the answer comes late. A command must get its answer in 3 seconds."><Choice className="h-8! min-w-32 flex-1" label="How slow" value={delay} onChange={setDelay} list={options([["1", "1 second"], ["5", "5 seconds"], ["15", "15 seconds"], ["60", "60 seconds"]])} /><Button size="sm" className="h-8" disabled={missing} onClick={fail({ delay: Number(delay) }, "The answer will be slow.")}>Run</Button></Tile>
-      <Tile icon={<Unplug />} color="#94949c" title="Lose the answer" about="Discord does it, but the bot hears nothing. Does your bot send it two times?"><Button size="sm" disabled={missing} onClick={fail({ lost: true }, "The answer will be lost.")}>Run</Button></Tile>
-      <Tile icon={<CloudOff />} color="#f0545a" title="Server not available" about={`${g.name} is down for all bots, as in a Discord outage.`} event="GUILD_DELETE">{isDown ? <Button size="sm" className="h-8" onClick={go("outage", { guild_id: g.id, on: false }, `${g.name} is back.`)}>Bring it back</Button> : <><Choice className="h-8! min-w-32 flex-1" label="How long" value={down} onChange={setDown} list={options([["10", "10 seconds"], ["60", "1 minute"], ["", "Until I stop it"]])} /><Button size="sm" className="h-8" onClick={go("outage", { guild_id: g.id, seconds: down ? Number(down) : undefined }, `${g.name} is down.`)}>Run</Button></>}</Tile></div>
-    {now.faults.length + now.outages.length > 0 && <Box title="Fails now">
-      {now.faults.map((f) => <Setting key={f.id} title={<span className="text-sm">{f.text[0]!.toUpperCase() + f.text.slice(1)}</span>}><Button size="sm" variant="secondary" onClick={go("fault/clear", { id: f.id }, "Stopped.")}>Stop</Button></Setting>)}
-      {now.outages.map((o) => <Setting key={o.guild_id} title={<span className="text-sm">{name(o.guild_id)} is down{o.until ? ` for ${Math.max(0, Math.ceil((o.until - Date.now()) / 1000))} seconds` : ""}</span>}><Button size="sm" variant="secondary" onClick={go("outage", { guild_id: o.guild_id, on: false }, "It is back.")}>Stop</Button></Setting>)}</Box>}
-  </>;
-}
-const Section = ({ title, children }: { title: string; children: ReactNode }) => <section className="mb-6"><h2 className="mb-3 text-base font-semibold text-white">{title}</h2><div className="grid gap-3 md:grid-cols-2">{children}</div></section>;
-/** One thing that can happen. */
-const Tile = ({ icon, color, title, about, event, children }: { icon: ReactNode; color: string; title: string; about: string; event?: string; children: ReactNode }) => (
-  <div className="flex flex-col gap-3 rounded-lg border border-border bg-card p-4"><div className="flex gap-3"><span className="grid size-9 shrink-0 place-items-center rounded-lg [&_svg]:size-4.5" style={{ background: `${color}26`, color }}>{icon}</span><div className="min-w-0"><h3 className="flex flex-wrap items-center gap-x-2 text-sm font-semibold text-white">{title}{event && <code className="bg-transparent p-0 text-[11px] font-normal text-muted-foreground">{event}</code>}</h3><p className="mt-0.5 text-[13px] text-muted-foreground">{about}</p></div></div><div className="mt-auto flex flex-wrap items-center gap-2">{children}</div></div>
-);
 
 // ---- Servers and people ----
 function Servers({ server }: { server: Server }) {
