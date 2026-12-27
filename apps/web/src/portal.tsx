@@ -11,7 +11,7 @@ import { control } from "./api.ts";
 import { loginAddress } from "./apps.tsx";
 import { Choice, Combo, Tick } from "./controls.tsx";
 import { copy } from "./members.tsx";
-import { Box, Frame, Line, type Nav, NavGroups, NavLink } from "./shell.tsx";
+import { Box, Frame, Line, type Nav, NavGroups, NavList } from "./shell.tsx";
 import { type Server, toast, useStore } from "./store.ts";
 import { avatarUrl } from "./ui.tsx";
 
@@ -30,7 +30,7 @@ export function Portal({ bot, here, title, about, action, children }: { bot?: Bo
   return <Frame admin={false} here={here} title={title} about={about} action={action} trail={bot && botUser(server!, bot).username} nav={bot ? <>
     <a href="#bots" className="mb-3 flex items-center gap-1.5 px-1 text-sm font-medium whitespace-nowrap text-foreground no-underline max-md:mb-0"><ArrowLeft className="size-4" /> Applications</a>
     <Choice label="Application" className="mb-4 max-md:mb-0 max-md:w-44 max-md:shrink-0" value={bot.id} onChange={(id) => { if (id) location.hash = `bots/${id}/${here}`; }} list={server!.bots.map((b) => ({ value: b.id, label: botUser(server!, b).username, icon: <img src={avatarUrl(botUser(server!, b))} alt="" className="size-5 rounded" /> }))} />
-    <NavGroups list={APP} here={here} href={(id) => `#bots/${bot.id}/${id}`} /></> : <div className="grid gap-1 max-md:flex">{TOP.map((n) => <NavLink key={n.id} n={n} on={here === n.id} href={`#${n.id}`} />)}</div>}>{children}</Frame>;
+    <NavGroups list={APP} here={here} href={(id) => `#bots/${bot.id}/${id}`} /></> : <NavList list={TOP} here={here} />}>{children}</Frame>;
 }
 
 // ---- Parts ----

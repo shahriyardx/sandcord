@@ -10,7 +10,7 @@ import { clock, type Entry, isBad, LiveLog, Name, Result, useLog } from "./log.t
 import { copy } from "./members.tsx";
 import { CopyField, Field } from "./portal.tsx";
 import { Simulate } from "./simulate.tsx";
-import { ADMIN, Box, Card, DataTable, day, Frame, Line, made, NavGroups, Nothing, Sheet, State, useRoute } from "./shell.tsx";
+import { ADMIN, Box, Card, DataTable, day, Frame, Line, made, NavList, Nothing, Sheet, State, useRoute } from "./shell.tsx";
 import { type Server, set, type User, useStore } from "./store.ts";
 import { ask, Avatar, confirm, GuildIcon, Tag } from "./ui.tsx";
 
@@ -19,7 +19,7 @@ export function Admin() {
   if (!server) return <div className="loading">Loading…</div>;
   const action = page.id === "servers" ? <Button onClick={newGuild}><Plus /> Create Server</Button> : page.id === "people" ? <Button onClick={newPerson}><Plus /> New Person</Button> : page.id === "overview" ? <Button onClick={() => go("simulate")}><Zap /> Simulate an Event</Button> : undefined;
   return (
-    <Frame admin wide={page.id !== "settings"} here={page.id} title={page.name} about={page.about} action={action} nav={<NavGroups list={ADMIN} here={page.id} href={(x) => `#${x}`} />}>
+    <Frame admin wide={page.id !== "settings"} here={page.id} title={page.name} about={page.about} action={action} nav={<NavList list={ADMIN} here={page.id} />}>
       {page.id === "overview" ? <Overview server={server} /> : page.id === "simulate" ? <Simulate server={server} /> : page.id === "log" ? <Sheet><LiveLog kinds={["event", "rest", "gateway"]} /></Sheet>
         : page.id === "servers" ? <Servers server={server} /> : page.id === "people" ? <People server={server} /> : <Settings server={server} />}
     </Frame>

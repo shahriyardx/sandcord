@@ -1,5 +1,5 @@
 // The console: the frame of the admin and the developer pages, and the parts that both use.
-import { ArrowDown, ArrowUp, ArrowUpDown, Blocks, ChevronLeft, ChevronRight, CodeXml, Database, ExternalLink, Gem, House, type LucideIcon, MoreHorizontal, Search, Server, SlidersHorizontal, Zap } from "lucide-react";
+import { ArrowDown, ArrowUp, ArrowUpDown, Blocks, ChevronLeft, ChevronRight, CodeXml, Gem, House, LayoutDashboard, type LucideIcon, MessagesSquare, MoreHorizontal, ScrollText, Search, Server, Settings, SlidersHorizontal, UsersRound, Zap } from "lucide-react";
 import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "@/components/ui/empty";
@@ -12,14 +12,14 @@ import { openMenu } from "./ui.tsx";
 
 export interface Nav { id: string; name: string; icon?: LucideIcon; group?: string }
 export const ADMIN: (Nav & { about: string })[] = [
-  { id: "overview", name: "Overview", group: "Sandbox", about: "What happens in your Discord sandbox right now." },
-  { id: "simulate", name: "Simulate", group: "Sandbox", about: "Make things happen, and see how your bot reacts." },
-  { id: "log", name: "Live Log", group: "Sandbox", about: "Every event and every API call, as it happens. Select a line to see its data." },
-  { id: "servers", name: "Servers", group: "Data", about: "All servers in this sandcord. Select one to open it." },
-  { id: "people", name: "People", group: "Data", about: "All people and bots. Act as any person to see Discord with their eyes." },
-  { id: "settings", name: "Settings", group: "System", about: "How sandcord behaves." },
+  { id: "overview", name: "Overview", icon: LayoutDashboard, about: "What happens in your Discord sandbox right now." },
+  { id: "simulate", name: "Simulate", icon: Zap, about: "Make things happen, and see how your bot reacts." },
+  { id: "log", name: "Live Log", icon: ScrollText, about: "Every event and every API call, as it happens. Select a line to see its data." },
+  { id: "servers", name: "Servers", icon: Server, about: "All servers in this sandcord. Select one to open it." },
+  { id: "people", name: "People", icon: UsersRound, about: "All people and bots. Act as any person to see Discord with their eyes." },
+  { id: "settings", name: "Settings", icon: Settings, about: "How sandcord behaves." },
 ];
-const GROUP_ICONS: Record<string, LucideIcon> = { Overview: House, Testing: Server, Activities: Zap, "Premium Apps": Gem, Sandbox: Zap, Data: Database, System: SlidersHorizontal };
+const GROUP_ICONS: Record<string, LucideIcon> = { Overview: House, Testing: Server, Activities: Zap, "Premium Apps": Gem };
 
 /** The page is in the address (/admin#servers), so a reload and a link keep it. The rest after "/" is the thing that is open. */
 export function useRoute(first: string): [page: string, item: string | undefined, go: (to: string) => void, part: string | undefined] {
@@ -30,6 +30,8 @@ export function useRoute(first: string): [page: string, item: string | undefined
 }
 
 export const NavLink = ({ n, on, href, deep }: { n: Nav; on: boolean; href: string; deep?: boolean }) => <a href={href} aria-current={on ? "page" : undefined} className={cn("flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap text-muted-foreground no-underline hover:bg-muted hover:text-foreground hover:no-underline", deep && "md:pl-7", on && "bg-accent text-white hover:bg-accent")}>{n.icon && <n.icon className="size-4" />}{n.name}</a>;
+/** A short list of pages, with no groups. */
+export const NavList = ({ list, here }: { list: Nav[]; here: string }) => <div className="grid gap-1 max-md:flex">{list.map((n) => <NavLink key={n.id} n={n} on={here === n.id} href={`#${n.id}`} />)}</div>;
 export const NavGroups = ({ list, here, href }: { list: Nav[]; here: string; href: (id: string) => string }) => <>{[...new Set(list.map((n) => n.group!))].map((g) => { const Icon = GROUP_ICONS[g]!; return (
   <div key={g} className="border-b border-border py-2.5 first-of-type:pt-0 last:border-0 max-md:flex max-md:border-0 max-md:py-0"><h2 className="flex items-center gap-2 px-1 pb-1.5 text-sm font-semibold text-white max-md:hidden"><Icon className="size-4" />{g}</h2>
     <div className="grid gap-0.5 max-md:flex">{list.filter((n) => n.group === g).map((n) => <NavLink key={n.id} n={n} on={here === n.id} href={href(n.id)} deep />)}</div></div>); })}</>;
@@ -38,21 +40,20 @@ export const NavGroups = ({ list, here, href }: { list: Nav[]; here: string; hre
 export function Frame({ admin, nav, here, title, about, trail, action, wide, children }: { admin: boolean; nav: ReactNode; here: string; title: string; about?: ReactNode; /** The name of the thing that is open. */ trail?: string; action?: ReactNode; wide?: boolean; children: ReactNode }) {
   const { server, connected } = useStore(), main = useRef<HTMLElement>(null), online = server!.bots.filter((b) => b.online).length;
   useEffect(() => { document.title = `${trail ? `${trail} · ` : ""}${title} · sandcord`; main.current?.scrollTo(0, 0); }, [trail, here]);
-  const swap = "text-muted-foreground no-underline hover:bg-muted hover:text-foreground hover:no-underline", other = <a href={admin ? "/developers" : "/admin"} className={cn("flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm font-medium whitespace-nowrap [&_svg]:size-4", swap)}>{admin ? <><CodeXml /> Developer Portal</> : <><SlidersHorizontal /> Admin Panel</>}</a>;
+  /** The three places of sandcord. It is the same on each page, so you always know where you are. */
+  const places = (small: boolean) => <nav aria-label="Places" className={cn("grid grid-cols-3 gap-1 rounded-lg bg-black/25 p-1", small && "gap-0.5 p-0.5")}>{([["/", "Discord", MessagesSquare, false], ["/admin", "Admin", SlidersHorizontal, admin], ["/developers", "Developer", CodeXml, !admin]] as const).map(([href, name, Icon, on]) =>
+    <a key={href} href={href} aria-current={on ? "true" : undefined} aria-label={small ? name : undefined} title={small ? name : undefined} className={cn("grid justify-items-center gap-1 rounded-md px-1 py-2 text-[11px] leading-none font-medium text-muted-foreground no-underline transition-colors hover:bg-white/5 hover:text-white hover:no-underline", small && "px-2.5 py-1.5", on && "bg-white/10 text-white hover:bg-white/10")}><Icon className="size-4" />{!small && name}</a>)}</nav>;
   return (
-    <div className="grid h-full grid-cols-[232px_minmax(0,1fr)] bg-[var(--chat)] max-md:grid-cols-1 max-md:grid-rows-[48px_auto_minmax(0,1fr)]">
+    <div className="grid h-full grid-cols-[232px_minmax(0,1fr)] bg-[var(--chat)] max-md:grid-cols-1 max-md:grid-rows-[56px_auto_minmax(0,1fr)]">
       {/* On a phone the parts of the sidebar are lines above the page. */}
       <aside className="flex min-h-0 flex-col border-r border-border max-md:contents">
-        <header className="flex h-14 shrink-0 items-center px-5 max-md:h-12 max-md:border-b max-md:border-border max-md:px-3">
-          <a href={admin ? "/admin" : "/developers"} className="flex flex-1 items-center gap-2.5 text-white no-underline hover:no-underline"><Mark /><b className="text-[13px] font-extrabold tracking-wide whitespace-nowrap uppercase">{admin ? "Admin Panel" : "Developer Portal"}</b></a>
-          <span className="md:hidden">{other}</span>
+        <header className="flex shrink-0 items-center px-5 pt-5 pb-4 max-md:border-b max-md:border-border max-md:px-3 max-md:py-0">
+          <a href={admin ? "/admin" : "/developers"} className="flex min-w-0 flex-1 items-center gap-3 text-white no-underline hover:no-underline"><Mark /><span className="grid gap-1 leading-none"><b className="text-sm font-semibold whitespace-nowrap">{admin ? "Admin Panel" : "Developer Portal"}</b>
+            <span role="status" className="flex items-center gap-1.5 text-xs font-normal text-muted-foreground"><i className={cn("size-1.5 rounded-full", !connected ? "bg-destructive" : online ? "bg-[#45a366]" : "bg-muted-foreground")} />{connected ? `${online} ${online === 1 ? "bot" : "bots"} online` : "No connection"}</span></span></a>
+          <div className="md:hidden">{places(true)}</div>
         </header>
-        <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto p-4 pt-2 max-md:flex max-md:items-center max-md:gap-1 max-md:overflow-x-auto max-md:border-b max-md:border-border max-md:p-2">{nav}</nav>
-        <footer className="grid gap-1 border-t border-border p-4 max-md:hidden">
-          <span role="status" className="flex items-center gap-2.5 px-3 py-1.5 text-[13px] text-muted-foreground"><span className="grid size-4 place-items-center"><i className={cn("size-2 rounded-full", !connected ? "bg-destructive" : online ? "bg-[#45a366]" : "bg-muted-foreground")} /></span>{connected ? `${online} ${online === 1 ? "bot" : "bots"} online` : "No connection"}</span>
-          {other}
-          <Button asChild variant="secondary" className="mt-1.5"><a href="/" className="text-foreground hover:no-underline">Open Discord <ExternalLink /></a></Button>
-        </footer>
+        <nav aria-label="Pages" className="min-h-0 flex-1 overflow-y-auto p-4 pt-0 max-md:flex max-md:items-center max-md:gap-1 max-md:overflow-x-auto max-md:border-b max-md:border-border max-md:p-2">{nav}</nav>
+        <footer className="p-3 max-md:hidden">{places(false)}</footer>
       </aside>
       <main ref={main} className="relative min-h-0 overflow-y-auto"><div className={cn("mx-auto px-8 pt-8 pb-28 max-md:px-4", wide ? "max-w-[1240px]" : "max-w-[960px]")}>
         <div className="mb-7 flex flex-wrap items-start gap-3"><div className="min-w-0 flex-1"><h1 className="text-2xl font-semibold text-white">{title}</h1>{about && <p className="mt-2 max-w-3xl text-base text-muted-foreground">{about}</p>}</div>{action}</div>
