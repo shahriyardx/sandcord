@@ -10,3 +10,4 @@ __pycache__/
 # Local planning files
 docs/superpowers/
 .superpowers/
+.astro/

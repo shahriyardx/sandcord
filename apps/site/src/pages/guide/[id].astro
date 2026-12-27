@@ -1,0 +1,7 @@
+---
+import { getCollection, render } from "astro:content";
+import Guide from "../../components/Guide.astro";
+export const getStaticPaths = async () => (await getCollection("guide")).map((page) => ({ params: { id: page.id }, props: { page } }));
+const { page } = Astro.props, { Content } = await render(page);
+---
+<Guide title={page.data.title} seo={page.data.seo} description={page.data.description}><Content /></Guide>

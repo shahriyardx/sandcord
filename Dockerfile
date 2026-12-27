@@ -1,7 +1,7 @@
 FROM oven/bun:1.4.0-alpine AS build
 WORKDIR /app
 COPY . .
-RUN bun install --frozen-lockfile
+RUN bun install --frozen-lockfile --filter '!@sandcord/site'
 
 FROM oven/bun:1.4.0-alpine
 WORKDIR /app

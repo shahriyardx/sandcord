@@ -1,0 +1,48 @@
+<div class="win" role="group" aria-label="A small model of sandcord that you can try">
+  <div class="room">
+    <div class="rail" aria-hidden="true"><img src="/faces/server.webp" alt="" width="40" height="40"><span></span><span></span></div>
+    <div class="side" aria-hidden="true"><strong>Castle Club</strong><p>Text Channels</p><div>rules</div><div class="on">general</div><div>bot-commands</div><p>Voice Channels</p><div class="voice">Lounge</div></div>
+    <div class="talk"><div class="name">general</div><ul class="chat" id="chat" tabindex="0" aria-live="polite" aria-label="Messages"></ul></div>
+    <div class="people" id="people"></div>
+  </div>
+  <div class="dock"><code id="cmd"></code></div>
+</div>
+<script>
+  type Kid = Node | string;
+  const chat = document.getElementById("chat")!, cmd = document.getElementById("cmd")!, list = document.getElementById("people")!;
+  const el = (tag: string, cls = "", ...kids: Kid[]) => { const e = document.createElement(tag); if (cls) e.className = cls; e.append(...kids); return e; };
+  const calm = matchMedia("(prefers-reduced-motion: reduce)").matches, wait = (ms: number) => new Promise((r) => setTimeout(r, calm ? 0 : ms));
+  const face = (who: string) => Object.assign(document.createElement("img"), { src: `/faces/${who.toLowerCase()}.webp`, alt: "" });
+  const put = (e: HTMLElement) => { e.classList.add("new"); chat.append(e); chat.scrollTop = chat.scrollHeight; };
+  const bold = (t: string) => el("b", "", t), at = (t: string) => el("mark", "", "@" + t);
+  function say(who: string, text: Kid[], ...more: Kid[]) {
+    const head = el("div", "", bold(who));
+    if (who === "Gatekeeper") head.append(el("span", "app", "APP"));
+    put(el("li", "msg", face(who), head, el("p", "", ...text), ...more));
+  }
+  let here = false, newbie = false, busy = false, roles: HTMLButtonElement | null = null;
+  function people(fresh = false) {
+    const row = (who: string, cls = "") => el("div", cls, face(who), who), group = (name: string, rows: HTMLElement[]) => (rows.length ? [el("p", "", `${name} \u2014 ${rows.length}`), ...rows] : []);
+    list.replaceChildren(...group("Newbie", here && newbie ? [row("dave", "newbie new")] : []), ...group("Online", [...(here && !newbie ? [row("dave", fresh ? "new" : "")] : []), row("Gatekeeper"), row("maple"), row("nova"), row("pixel")]));
+  }
+  // Each action: its label, the same thing as a real command, when it is possible, and what happens.
+  const ACTIONS: [string, string, () => boolean, () => Promise<void>][] = [
+    ["Join as dave", "sandcord join dave --wait", () => !here, async () => {
+      here = true; newbie = false; people(true); put(el("li", "joined", bold("dave"), " just joined the server.")); await wait(500);
+      roles = Object.assign(document.createElement("button"), { type: "button", className: "inchat", textContent: "Pick roles", onclick: () => act(2) });
+      say("Gatekeeper", ["Welcome ", at("dave"), "!"], el("div", "embed", bold("You are member 5"), "Read the rules, then pick your roles."), roles);
+    }],
+    ["Write !ping", 'sandcord send "#general" "!ping" --as dave --wait', () => here, async () => { say("dave", ["!ping"]); await wait(400); say("Gatekeeper", ["pong"]); }],
+    ["Press its button", 'sandcord click "Pick roles" --as dave', () => here && !!roles, async () => { roles!.disabled = true; roles = null; await wait(300); newbie = true; people(); say("Gatekeeper", [at("dave"), " is now a Newbie."]); }],
+    ["Ban dave", "sandcord ban dave --as nova --wait", () => here, async () => { here = false; people(); if (roles) roles.disabled = true; roles = null; await wait(250); say("Gatekeeper", [bold("dave"), " was banned by ", at("nova"), "."]); }],
+  ];
+  const buttons = ACTIONS.map(([label], i) => { const b = Object.assign(document.createElement("button"), { type: "button", className: "act", textContent: label, onclick: () => act(i) }); cmd.before(b); return b; });
+  function draw() { ACTIONS.forEach(([, , can], i) => { buttons[i]!.disabled = busy || !can(); buttons[i]!.classList.toggle("go", i === 0 && !here); }); }
+  async function act(i: number) {
+    if (busy || !ACTIONS[i]![2]()) return;
+    busy = true; cmd.textContent = ACTIONS[i]![1]; draw();
+    try { await ACTIONS[i]![3](); } finally { busy = false; draw(); }
+    if (document.activeElement === document.body) buttons.find((b) => !b.disabled)?.focus({ preventScroll: true });
+  }
+  people(); say("maple", ["Did you change the welcome message?"]); say("nova", ["Yes, and it gives new people a role now."]); say("pixel", ["Then someone must join. Who has an alt account?"]); say("nova", ["No need. I run it in sandcord."]); draw();
+</script>

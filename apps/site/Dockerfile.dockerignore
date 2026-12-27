@@ -1,0 +1,12 @@
+# Only what the website needs: its own files, the guide, and the package files for the lockfile.
+*
+!package.json
+!bun.lock
+!docs/guide.md
+!apps/site
+!apps/*/package.json
+!packages/npm/package.json
+!e2e/package.json
+**/node_modules
+**/dist
+**/.astro

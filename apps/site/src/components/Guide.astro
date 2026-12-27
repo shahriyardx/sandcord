@@ -1,0 +1,19 @@
+---
+import { getCollection } from "astro:content";
+import Page from "./Page.astro";
+interface Props { title: string; description: string; seo?: string }
+const { title, description, seo = `${title} · sandcord guide` } = Astro.props, here = Astro.url.pathname;
+const links = [["/guide/", "Get started"], ...(await getCollection("guide")).sort((a, b) => a.data.order - b.data.order).map((p) => [`/guide/${p.id}/`, p.data.title])] as [string, string][];
+const n = links.findIndex(([href]) => href === here), before = links[n - 1], after = links[n + 1];
+const data = { "@context": "https://schema.org", "@type": "BreadcrumbList", itemListElement: [["sandcord", "/"], ["Guide", "/guide/"], ...(n > 0 ? [[title, here]] : [])].map(([name, path], i) => ({ "@type": "ListItem", position: i + 1, name, item: new URL(path!, Astro.site).href })) };
+---
+<Page title={seo} description={description} data={data}>
+  <div class="guide">
+    <nav class="toc" aria-label="Guide">{links.map(([href, name]) => <a href={href} aria-current={href === here ? "page" : undefined}>{name}</a>)}</nav>
+    <article>
+      <h1>{title}</h1>
+      <slot />
+      <div class="next">{before && <a href={before[0]} rel="prev"><small>Before</small>{before[1]}</a>}{after && <a href={after[0]} rel="next"><small>Next</small>{after[1]}</a>}</div>
+    </article>
+  </div>
+</Page>

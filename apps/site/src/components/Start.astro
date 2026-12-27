@@ -1,0 +1,31 @@
+---
+import { Code } from "astro:components";
+import { code } from "../code.mjs";
+const look = { themes: code.themes, defaultColor: code.defaultColor } as any;
+const get = [["pip", "pip install sandcord\nsandcord start"], ["npm", "npm install -g sandcord\nsandcord start"]] as const;
+const libs = [
+  ["discord.py", "python", `import discord, yarl
+
+discord.http.Route.BASE = "http://127.0.0.1:4500/api/v10"
+discord.asset.Asset.BASE = "http://127.0.0.1:4500/cdn"
+discord.gateway.DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL(
+    "ws://127.0.0.1:4500/gateway"
+)`],
+  ["discord.js", "js", `const client = new Client({
+  intents: [/* your intents */],
+  rest: { api: "http://127.0.0.1:4500/api", cdn: "http://127.0.0.1:4500/cdn" },
+});`],
+  ["hikari", "python", `bot = hikari.GatewayBot(token, rest_url="http://127.0.0.1:4500/api/v10")`],
+] as const;
+---
+<ol class="steps">
+  <li><h3>Install Bun</h3><p>sandcord runs on <a href="https://bun.sh">Bun</a>. You install it one time.</p>
+    <div class="box one"><Code code="curl -fsSL https://bun.sh/install | bash" lang="bash" {...look} /></div></li>
+  <li><h3>Install and start sandcord</h3><p>Then open <code>localhost:4500</code>. Right-click anything to see what you can do.</p>
+    <fieldset class="tabs box" aria-label="Install and start sandcord"><div class="bar"><div class="pick">{get.map(([name], i) => <label><input type="radio" name="get2" checked={!i}>{name}</label>)}</div></div>
+      {get.map(([, text]) => <div class="pane"><Code code={text} lang="bash" {...look} /></div>)}</fieldset></li>
+  <li><h3>Connect your bot</h3><p>Your token stays the same. Remove the lines to go back to real Discord. The guide has <a href="/guide/more-libraries/">more libraries</a>.</p>
+    <fieldset class="tabs box" aria-label="Connect your bot"><div class="bar"><div class="pick">{libs.map(([name], i) => <label><input type="radio" name="lib" checked={!i}>{name}</label>)}</div></div>
+      {libs.map(([, lang, text]) => <div class="pane"><Code code={text} lang={lang} {...look} /></div>)}</fieldset></li>
+</ol>
+<p class="small">sandcord is tested on Linux. It should also run on Windows, but that is not tested yet.</p>

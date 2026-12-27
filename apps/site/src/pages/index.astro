@@ -1,0 +1,59 @@
+---
+import Page from "../components/Page.astro";
+import Start from "../components/Start.astro";
+import Toy from "../components/Toy.astro";
+const description = "sandcord is a Discord sandbox on your own computer. Your real bot connects to it, and you play the members. Works with discord.py, discord.js, hikari and more.";
+const data = { "@context": "https://schema.org", "@type": "SoftwareApplication", name: "sandcord", url: "https://sandcord.com/", description, applicationCategory: "DeveloperApplication", operatingSystem: "Linux", license: "https://opensource.org/license/mit", sameAs: ["https://github.com/shahriyardx/sandcord", "https://pypi.org/project/sandcord/", "https://www.npmjs.com/package/sandcord"], offers: { "@type": "Offer", price: "0", priceCurrency: "USD" } };
+const areas = [
+  ["Members", "Joins, leaves, roles, permissions, nicknames, boosts, bans and timeouts."], ["Messages", "Embeds, buttons, menus, forms, polls, reactions, threads, forums and webhooks."], ["Commands", "Slash commands with options and suggestions, and commands on a person or a message."],
+  ["Moderation", "AutoMod, the audit log, slow mode, rate limits and server rules."], ["Voice", "Join, play and record real sound. Soundboard and stages too."], ["Shop", "Products, purchases and subscriptions, with no real money."],
+];
+const terminal = `<b>sandcord join dave --expect "Welcome dave!"</b>
+dave joined Castle Club
+#general Gatekeeper [bot]: Welcome dave!
+
+<b>sandcord send "#general" "!ping" --as dave --wait</b>
+dave wrote in #general
+#general Gatekeeper [bot]: pong
+
+<b>sandcord send "#general" "!nothing" --wait --timeout 1</b>
+nova wrote in #general
+The bot did nothing in 1 second.`;
+const pages = [["log", "Live log", "Every event and every API call of your bot."], ["simulate", "Simulate", "Joins, bans, boosts and more, with one click."], ["bot", "Developer portal", "Your bots, their commands and settings."]];
+---
+<Page title="sandcord: test your Discord bot without an alt account" description={description} data={data}>
+  <section class="hero">
+    <h1>Test your Discord bot <span>without an alt account.</span></h1>
+    <p>sandcord is a Discord sandbox on your own computer. Your real bot connects to it and works as always. You play the members.</p>
+    <div class="ways"><a class="btn full" href="#start">Get started</a><a class="btn" href="/guide/">Read the guide</a></div>
+    <fieldset class="tabs install" aria-label="Install sandcord">
+      <div class="pick"><label><input type="radio" name="get" checked>pip</label><label><input type="radio" name="get">npm</label></div>
+      <div class="pane"><pre>pip install sandcord</pre></div><div class="pane"><pre>npm install -g sandcord</pre></div>
+    </fieldset>
+  </section>
+
+  <section class="wide">
+    <div class="head"><h2>Try it here</h2><p>This is a small model with fixed answers. In sandcord, your own bot answers.</p></div>
+    <Toy />
+  </section>
+
+  <section class="cells">
+    <div class="head"><h2>What you can test</h2><p>sandcord speaks version 10 of the Discord API.</p></div>
+    <div class="grid">{areas.map(([name, text]) => <div><h3>{name}</h3><p>{text}</p></div>)}</div>
+  </section>
+
+  <section>
+    <div class="head"><h2>See what your bot does</h2><p>Next to the Discord window, there is a control panel and a developer portal.</p></div>
+    <div class="shots">{pages.map(([file, name, text]) => <figure><a href={`/pages/${file}.webp`}><img src={`/pages/${file}.webp`} width="960" height="640" loading="lazy" alt={`The page "${name}" of sandcord. ${text}`}></a><figcaption><b>{name}</b>{text}</figcaption></figure>)}</div>
+  </section>
+
+  <section class="half">
+    <div class="head"><h2>Scripts can play too</h2><p>Every action is also a command. A command fails if the bot does not answer. So GitHub Actions or an AI agent can test your bot.</p><p><a href="/guide/test-from-the-terminal/">See all commands</a></p></div>
+    <div class="term" role="img" aria-label="Three sandcord commands in a terminal, with the answers of the bot"><Fragment set:html={terminal} /></div>
+  </section>
+
+  <section class="half" id="start">
+    <div class="head"><h2>Get started</h2><p>Three steps. sandcord is free and open source.</p></div>
+    <div><Start /></div>
+  </section>
+</Page>
