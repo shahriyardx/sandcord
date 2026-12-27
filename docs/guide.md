@@ -23,7 +23,7 @@ The details that do not fit in the [README](../README.md).
 | `run /ban user:bob` | A slash command. Sub-commands are words: `run /role add user:bob` |
 | `click "Open"`, `click "Color" Red` | A button, or a choice in a menu |
 | `submit Name:Ann Color:Red` | The form that the bot opened |
-| `react 👍`, `join dave`, `leave`, `kick`, `ban`, `timeout`, `role`, `nick`, `fill 20` | People |
+| `react 👍`, `join dave`, `leave`, `kick`, `ban`, `timeout`, `role`, `nick`, `boost bob 2`, `fill 20` | People |
 | `bot MyBot` | Makes a bot and prints its token |
 | `api POST /boost '{…}'` | Everything else. With `--as bob`, it is Discord's own API as this person |
 
@@ -267,10 +267,9 @@ inside your own network. So give the password only to people that you trust.
 
 - The verification level, the inactive channel and the content filter are values that
   a bot can read. They stop or move nobody.
-- Rate limits are off until you turn on "Real rate limits" in the admin panel. The limits
-  of 50 requests per second and 120 gateway events per minute are the ones that Discord
-  publishes. Discord does not publish the limits of each route, so ours are estimates. Your
-  bot must read them from the response headers, as on real Discord.
+- Rate limits are off until you turn on "Real rate limits" in the admin panel. Then
+  most routes have the limits that real Discord sent to a bot in December 2026. Discord does
+  not publish them and can change them, so your bot must read the response headers.
 - AutoMod: the ready word lists have a few test words only. "Spam" means the same text
   five times in ten seconds. Real Discord keeps its own rules secret.
 - A member gets a linked role at once when the data fits. In real Discord, the member
