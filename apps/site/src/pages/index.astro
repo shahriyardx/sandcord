@@ -54,6 +54,18 @@ const pages = [["log", "Live log", "Every event and every API call of your bot."
   <section>
     <div class="head"><h2>See what your bot does</h2><p>Next to the Discord window, there is a control panel and a developer portal.</p></div>
     <div class="shots">{pages.map(([file, name, text]) => <figure><a href={`/pages/${file}.webp`}><img src={`/pages/${file}.webp`} width="960" height="640" loading="lazy" alt={`The page "${name}" of sandcord. ${text}`}></a><figcaption><b>{name}</b>{text}</figcaption></figure>)}</div>
+    <dialog class="popup" aria-label="Large picture"><button type="button" aria-label="Close">×</button><img alt=""></dialog>
+    <script>
+      // Without JavaScript, the link opens the picture.
+      const popup = document.querySelector<HTMLDialogElement>(".popup")!, big = popup.querySelector("img")!;
+      for (const a of document.querySelectorAll<HTMLAnchorElement>(".shots a")) a.onclick = (e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        big.src = a.href; big.alt = a.querySelector("img")!.alt;
+        popup.showModal();
+      };
+      popup.onclick = () => popup.close();
+    </script>
   </section>
 
   <section class="half">
