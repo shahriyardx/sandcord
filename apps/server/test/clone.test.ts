@@ -2,6 +2,7 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
 import { command } from "../src/client.ts";
 import { P } from "../src/permissions.ts";
+import { startServer } from "../src/server.ts";
 import * as wire from "../src/wire.ts";
 import { SYSTEM } from "../src/world.ts";
 import { BOT, Client, setup, TOKEN } from "./helpers.ts";
@@ -245,3 +246,21 @@ test("the window shows what is wrong, and a slow Discord does not cut the line",
   });
   expect((await ask("clone", { server_id: real.guildId })).status).toBe(200);
 }, 30_000);
+test("with a password, a guest cannot use the DISCORD_TOKEN of the owner", async () => {
+  const shared = startServer({ port: 0, password: "pw" });
+  const send = async (path: string, body: object) => {
+    const r = await fetch(`${shared.url}/sandcord/${path}`, {
+      method: "POST",
+      headers: { authorization: `Basic ${btoa("sandcord:pw")}` },
+      body: JSON.stringify(body),
+    });
+    return { status: r.status, body: (await r.json()) as any };
+  };
+  try {
+    expect((await send("clone/servers", {})).body).toEqual({ needs_token: true });
+    expect((await send("clone", { server_id: real.guildId })).status).toBe(400);
+    expect((await send("clone/servers", { token: TOKEN })).body.servers.length).toBe(1);
+  } finally {
+    shared.stop();
+  }
+});

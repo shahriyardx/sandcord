@@ -7,8 +7,8 @@ import { Stop } from "./stop.ts";
 type Any = Record<string, any>;
 
 /** The token that a person typed, or else the one from DISCORD_TOKEN. Empty if there is none. */
-export const tokenFrom = (typed?: unknown): string =>
-  [typed, process.env.DISCORD_TOKEN]
+export const tokenFrom = (typed?: unknown, set = process.env.DISCORD_TOKEN ?? ""): string =>
+  [typed, set]
     .map((t) => (typeof t === "string" ? t.trim().replace(/^Bot /, "") : ""))
     .find(Boolean) ?? "";
 

@@ -65,7 +65,7 @@ export function startServer({
   const interactions = new Interactions(world, gateway, log);
   const faults = new Faults(world, gateway);
   const rest = createRest(world, log, limits, interactions, faults);
-  const control = createControl(world, gateway, log, limits, interactions, faults);
+  const control = createControl(world, gateway, log, limits, interactions, faults, !!password);
   const secret = crypto.randomUUID();
   world.sign = (path) =>
     `?hm=${createHash("sha256")

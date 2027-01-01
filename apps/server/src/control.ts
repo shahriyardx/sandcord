@@ -46,6 +46,7 @@ export function createControl(
   limits: Limits,
   interactions: Interactions,
   faults: Faults,
+  shared = false,
 ): Hono {
   const app = new Hono().basePath("/sandcord");
   app.onError((e) => {
@@ -284,9 +285,11 @@ export function createControl(
         : world.createGuild(b.name, id(b, "owner_id")),
     ),
   );
+  /** With a password, other people can be here too. They must not read real servers with the owner's DISCORD_TOKEN. */
+  const cloneToken = (typed: unknown) => (shared ? tokenFrom(typed, "") : tokenFrom(typed));
   /** The real servers of a bot. The window asks for a token only when none is set. We use it one time, and never keep it. */
   post("/clone/servers", async (b) => {
-    const token = tokenFrom(b.token);
+    const token = cloneToken(b.token);
     return token
       ? {
           servers: (await servers(token)).map((g) => ({
@@ -303,7 +306,7 @@ export function createControl(
       const g = cloneGuild(world, b);
       return { id: g.id, name: g.name };
     }
-    const token = tokenFrom(b.token);
+    const token = cloneToken(b.token);
     const server = id(b, "server_id");
     if (!token) {
       throw new Stop("Give the token of your bot.");
