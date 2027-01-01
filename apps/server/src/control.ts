@@ -1,9 +1,11 @@
 import { newFace, newLook, newStatus } from "./looks.ts";
 import { Hono } from "hono";
+import { cloneGuild } from "./features/clone.ts";
 import { answerOnboarding, askToJoin } from "./features/community.ts";
 import { setInterest } from "./features/scheduled.ts";
 import { findInvite, guildFromTemplate, setVanity, useInvite } from "./features/invites.ts";
 import { vote } from "./features/polls.ts";
+import { readServer, servers, tokenFrom } from "./discord.ts";
 import { type Faults, outageSeconds } from "./faults.ts";
 import type { Gateway } from "./gateway.ts";
 import type { Interactions } from "./interactions.ts";
@@ -11,6 +13,7 @@ import type { Log } from "./log.ts";
 import { makeToken, parseJson } from "./ids.ts";
 import { P } from "./permissions.ts";
 import { installWays, errorBody, json, type Limits } from "./rest.ts";
+import { Stop } from "./stop.ts";
 import { ApiError, type Message } from "./types.ts";
 import * as wire from "./wire.ts";
 import { str, SYSTEM, type World } from "./world.ts";
@@ -25,6 +28,7 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   const app = new Hono().basePath("/sandcord");
   app.onError((e) => {
     if (e instanceof ApiError) return json(errorBody(e), e.status);
+    if (e instanceof Stop) return json({ message: e.message, code: 0 }, 400);
     if (e instanceof SyntaxError) return json({ message: "Invalid JSON", code: 50109 }, 400);
     console.error(e);
     return json({ message: "internal error", code: 0 }, 500);
@@ -115,6 +119,22 @@ export function createControl(world: World, gateway: Gateway, log: Log, limits: 
   post("/face", (b) => wire.user(world.randomFace(id(b, "user_id"))));
   post("/look", (b) => wire.user(world.randomLook(id(b, "user_id"))));
   post("/guild", (b) => wire.guild(world, b.template ? guildFromTemplate(world, String(b.template), b.name, id(b, "owner_id")) : world.createGuild(b.name, id(b, "owner_id"))));
+  /** The real servers of a bot. The window asks for a token only when none is set. We use it one time, and never keep it. */
+  post("/clone/servers", async (b) => {
+    const token = tokenFrom(b.token);
+    return token ? { servers: (await servers(token)).map((g) => ({ id: g.id, name: g.name, here: world.guilds.has(g.id) })) } : { needs_token: true };
+  });
+  /** Copies a real server. The command "sandcord clone" sends what Discord says about it. The window sends server_id, and then we read it here. */
+  post("/clone", async (b) => {
+    if (b.server_id === undefined) { const g = cloneGuild(world, b); return { id: g.id, name: g.name }; }
+    const token = tokenFrom(b.token), server = id(b, "server_id");
+    if (!token) throw new Stop("Give the token of your bot.");
+    if (world.guilds.has(server) && b.replace !== true) throw new Stop("A copy of this server is already here.");
+    const copy = await readServer(token, server), g = cloneGuild(world, { ...copy, replace: b.replace });
+    // The person at the window is not in the copy, so they go on as its owner. A bot cannot sit at the window.
+    const people = copy.members.filter((m) => !m.user.bot).map((m) => m.user.id);
+    return { id: g.id, name: g.name, person: people.includes(g.owner_id) ? g.owner_id : people[0] ?? null, roles: copy.guild.roles.length - 1, channels: copy.channels.length, members: copy.members.length, sees_all: copy.sees_all };
+  });
   post("/event/interest", (b) => setInterest(world, id(b, "user_id"), id(b, "event_id"), b.on !== false, b.exception_id));
   /** A new member answers the questions of the server. */
   post("/onboarding", (b) => answerOnboarding(world, id(b, "guild_id"), id(b, "user_id"), Array.isArray(b.option_ids) ? b.option_ids : []));

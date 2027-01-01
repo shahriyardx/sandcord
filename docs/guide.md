@@ -25,6 +25,7 @@ The details that do not fit in the [README](../README.md).
 | `submit Name:Ann Color:Red` | The form that the bot opened |
 | `react 👍`, `join dave`, `leave`, `kick`, `ban`, `timeout`, `role`, `nick`, `boost bob 2`, `fill 20` | People |
 | `bot MyBot` | Makes a bot and prints its token |
+| `clone` | Copies a real server, see below |
 | `api POST /boost '{…}'` | Everything else. With `--as bob`, it is Discord's own API as this person |
 
 - `--as bob` says who does it. Names work everywhere, so you need no long numbers.
@@ -44,6 +45,31 @@ sandcord status --wait --bot MyBot
 sandcord join dave --expect "Welcome dave!"
 sandcord run /ping --as dave --expect pong
 ```
+
+### Copy a real server
+
+Your bot is in a server on Discord, and you want the same server here. In the window, click
+"+", then "Clone a Real Server". Or use the terminal:
+
+```bash
+sandcord clone                        # the servers that your bot is in
+sandcord clone 123456789012345678     # copy one
+```
+
+- It takes the token of your bot from `DISCORD_TOKEN`. If that is not set, it asks. The token
+  goes only to Discord. sandcord does not save it.
+- It copies the roles, channels, permissions (also those of one member), the members with
+  their roles and nicknames, and the settings. All ids stay the same, so a bot that has
+  ids in its settings works in the copy.
+- You see the copy as one of its members. The window makes you the owner. To change who you
+  are, click your card, then "Switch Accounts", then "Manage Accounts".
+- It only reads. Nothing changes on Discord.
+- The bot needs "Server Members Intent", on the page "Bot" of the Discord developer page.
+- Discord leaves out the channels that the bot cannot see. With the permission
+  Administrator it sees all.
+- Pictures, messages, threads, own emojis, webhooks and automod rules do not come along.
+- `--replace` makes a new copy. The window asks you first. What you changed in the old one is lost.
+- The copy has the names of real people. Think of that before you share your data folder.
 
 ### For an AI agent
 

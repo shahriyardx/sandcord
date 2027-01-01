@@ -67,7 +67,28 @@ export const newGuild = () => ask("Create a server", [{ name: "name", label: "Se
   const g = await control("guild", { name: v.name, owner_id: get().me });
   if (v.count) await control("populate", { guild_id: g.id, count: v.count });
   await openGuild(g.id);
-});
+}, false, <>Is your server already on Discord? <button type="button" className="plain on p-0!" onClick={() => void cloneServer()}>Clone a real server</button></>);
+type Real = { id: string; name: string; here: boolean };
+/** Copies a real server. It asks for a token only when sandcord did not start with one, or when that one is wrong. */
+export async function cloneServer(): Promise<void> {
+  const ready = await control("clone/servers").catch(() => null);
+  if (ready?.servers) return pickServer(ready.servers);
+  ask("Clone a real server", [{ name: "token", label: "Token of your real bot", type: "secret", required: true, hint: "The bot must be in the server. The token goes only to Discord. sandcord does not save it." }], "Next", async (v) => pickServer((await control("clone/servers", { token: v.token })).servers, v.token), false,
+    <>You find it on the page “Bot” of your app, in the <a href="https://discord.com/developers/applications" target="_blank" rel="noreferrer">Discord developer page</a>. Turn on “Server Members Intent” there too.</>);
+}
+function pickServer(servers: Real[], token?: string): void {
+  if (!servers.length) return toast("Your bot is in no server on Discord.", true);
+  const copy = async (id: string, replace = false) => {
+    const made = await control("clone", { token, server_id: id, replace });
+    if (made.person) await become(made.person);
+    await openGuild(made.id);
+    toast(`Copied ${made.name}: ${made.roles} roles, ${made.channels} channels, ${made.members} members. You are now ${get().view?.me.global_name ?? get().view?.me.username}.${made.sees_all ? "" : " A channel can be missing: your bot is no administrator, so Discord hides some."}`);
+  };
+  ask("Clone a real server", [{ name: "id", label: "Server", type: "select", required: true, value: servers.length === 1 ? servers[0]!.id : "", placeholder: "Choose a server", options: servers.map((g) => [g.id, g.here ? `${g.name} (a copy is here)` : g.name]) }], "Clone", (v) => {
+    const g = servers.find((x) => x.id === v.id)!;
+    return g.here ? confirm(`Replace ${g.name}`, "A copy of this server is already here. All that you changed in it is lost.", "Replace", () => copy(g.id, true)) : copy(g.id);
+  }, false, "It copies roles, channels, permissions and members. Nothing changes on Discord. Messages and pictures do not come along.");
+}
 const fromTemplate = () => ask("Create a server from a template", [{ name: "template", label: "Template code", required: true }, { name: "name", label: "Server name", required: true, max: 100 }], "Create", async (v) => { const g = await control("guild", { template: v.template.trim().split("/").pop(), name: v.name, owner_id: get().me }); await openGuild(g.id); }, false, "Make a template in the settings of a server.");
 const useAnInvite = () => ask("Join a server", [{ name: "code", label: "Invite link or code", required: true }], "Join", (v) => joinByInvite(v.code.trim().split("/").pop()!));
 export const fill = (g: { id: string }) => ask("Fill the server with members", [{ name: "count", label: "How many", type: "number", value: 50, min: 1, max: 5000, required: true }], "Add members", (v) => control("populate", { guild_id: g.id, count: v.count }), false, "They look as if they were always here, so bots get no join events. Bots connect again to read the new list.");
@@ -115,7 +136,7 @@ function Rail() {
       {item("home", "Direct messages", s.view!.dms.map((c) => c.id), <Logo size={28} />)}
       <hr />
       {s.view!.guilds.map((g) => item(g.id, g.name, g.channels.map((c) => c.id), <GuildIcon guild={g} />, guildMenu(g, true)))}
-      <li><button className="server add" aria-label="Add a server" title="Add a server" onClick={(e) => openMenu(e, [{ label: "Create a Server…", onClick: newGuild }, { label: "Create from a Template…", onClick: fromTemplate }, { label: "Join with an Invite…", onClick: useAnInvite }])}><Plus size={24} /></button></li>
+      <li><button className="server add" aria-label="Add a server" title="Add a server" onClick={(e) => openMenu(e, [{ label: "Create a Server…", onClick: newGuild }, { label: "Clone a Real Server…", onClick: cloneServer }, { label: "Create from a Template…", onClick: fromTemplate }, { label: "Join with an Invite…", onClick: useAnInvite }])}><Plus size={24} /></button></li>
     </ul></nav>
   );
 }

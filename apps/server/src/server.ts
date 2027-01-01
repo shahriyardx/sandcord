@@ -146,6 +146,7 @@ export function startServer({ port = 4500, host = "127.0.0.1", dbPath = ":memory
       if (path === "/sandcord/live") return srv.upgrade(req, { data: { kind: "live" } }) ? undefined : new Response("WebSocket needed", { status: 426 });
       const as = /^\/sandcord\/as\/([^/]+)(\/.*)$/.exec(path);
       if (as) return rest.fetch(new Request(new URL(`/api/v10${as[2]}${url.search}`, url.origin), req), { gatewayUrl, as: as[1] });
+      if (path.startsWith("/sandcord/clone")) srv.timeout(req, 0); // Discord can say "wait", and Bun gives up after 10 seconds.
       if (path.startsWith("/sandcord/")) return control.fetch(req);
       const page = pages(path);
       if (page) return page;

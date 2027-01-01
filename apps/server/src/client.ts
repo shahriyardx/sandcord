@@ -1,16 +1,17 @@
 // The commands that control a running sandcord: for people, scripts and AI agents. They use its web API.
 import { basename } from "node:path";
 import { flat } from "./components.ts";
+import { readServer, servers as serversOf, tokenFrom } from "./discord.ts";
+import { Stop } from "./stop.ts";
 
 type Any = Record<string, any>;
-/** 1 is a mistake in the command. 2 means that the bot gave no answer, or not the one that you expect. */
-class Stop extends Error { constructor(message: string, public code: 1 | 2 = 1) { super(message); } }
 
 export const FLAGS = {
   as: { type: "string" }, channel: { type: "string", short: "c" }, server: { type: "string", short: "s" }, url: { type: "string" }, json: { type: "boolean" },
   wait: { type: "boolean", short: "w" }, timeout: { type: "string" }, expect: { type: "string" }, message: { type: "string", short: "m" }, reply: { type: "string" }, file: { type: "string", multiple: true },
   target: { type: "string" }, reason: { type: "string" }, limit: { type: "string" }, bot: { type: "string" }, errors: { type: "boolean" }, follow: { type: "boolean", short: "f" }, remove: { type: "boolean" },
   times: { type: "string" }, for: { type: "string" }, "retry-after": { type: "string" }, code: { type: "string" },
+  replace: { type: "boolean" },
 } as const;
 
 export const HELP = `Look:
@@ -32,6 +33,8 @@ Change the server:
   role <name> <role> [--remove]      nick <name> [new nickname]
   boost <name> [count]               How many boosts a person gives. Default 1. 0 ends it
   bot <name>                         Make a bot and print its token
+  clone [server id or name]          Copy a real server that your bot is in: roles, channels, permissions, members
+                                     It only reads. It takes the token from DISCORD_TOKEN, or asks. --replace makes a new copy
   api <METHOD> <path> [json]         Everything else. With --as it uses Discord's API as that person
 
 Make Discord fail:
@@ -64,6 +67,24 @@ const pair = (x: string): [string, string] => { const i = x.indexOf(":"); if (i 
 const readFile = async (path: string) => { const f = Bun.file(path); if (!(await f.exists())) throw new Stop(`There is no file ${path}.`); return new File([await f.arrayBuffer()], basename(path), { type: f.type }); };
 const dataUri = async (path: string) => { const f = await readFile(path); return { filename: f.name, data: `data:${f.type.split(";")[0]};base64,${Buffer.from(await f.arrayBuffer()).toString("base64")}` }; };
 const SELECT: Record<number, string> = { 3: "text", 5: "user", 6: "role", 7: "any", 8: "channel" }, OPTION = ["", "", "", "text", "number", "true|false", "user", "channel", "role", "user or role", "number", "file"];
+
+/** The token of the real bot. It goes only to Discord: sandcord does not see or keep it. */
+async function botToken(): Promise<string> {
+  const given = tokenFrom();
+  if (given) return given;
+  if (!process.stdin.isTTY) throw new Stop("Put the token of your bot in the environment as DISCORD_TOKEN.");
+  process.stderr.write("Token of your bot (it does not show): ");
+  process.stdin.setRawMode(true);
+  let text = "";
+  try {
+    for await (const part of process.stdin) for (const key of String(part)) {
+      if (key === "\u0003") throw new Stop("Stopped.");
+      if (key === "\r" || key === "\n") { if (tokenFrom(text)) return tokenFrom(text); throw new Stop("There is no token."); }
+      text = key === "\u007f" ? text.slice(0, -1) : text + key;
+    }
+    throw new Stop("There is no token.");
+  } finally { process.stdin.setRawMode(false); process.stderr.write("\n"); }
+}
 
 export async function command(name: string, words: string[], flags: Any, print: (text: string) => void): Promise<number> {
   const given = new URL(flags.url ?? process.env.SANDCORD_URL ?? `http://127.0.0.1:${flags.port ?? process.env.SANDCORD_PORT ?? 4500}`), base = given.origin;
@@ -315,6 +336,19 @@ export async function command(name: string, words: string[], flags: Any, print: 
       return report(since, { user: { id: u.id, name: u.username }, boosts: now.premium_subscription_count, level: now.premium_tier }, `${u.username} gives ${many(count)}. The server has ${many(now.premium_subscription_count)} and level ${now.premium_tier}`, { must: false });
     }
     case "fill": need(1, "fill 20"); await call("POST", "/populate", { guild_id: server().id, count: Number(words[0]) }); show({ ok: true }, [`${words[0]} people joined ${server().name}. Bots connect again to read the new list.`]); return 0;
+    case "clone": {
+      const [wanted] = words, token = await botToken(), here = (g: Any) => state.guilds.some((x: Any) => x.id === g.id);
+      let id = wanted;
+      if (!wanted || !isId(wanted)) {
+        const all = await serversOf(token);
+        if (!wanted) { show(all as Any, all.length ? [...all.map((g) => `${g.id}  ${g.name}${here(g) ? " (a copy is here)" : ""}`), "Copy one: sandcord clone <id>"] : ["Your bot is in no server."]); return 0; }
+        id = pick("server", all, wanted, (g) => [g.id, g.name]).id;
+      }
+      if (here({ id }) && !flags.replace) throw new Stop("A copy of this server is already here. For a new copy, add --replace. Then all that you changed in the old copy is lost.");
+      const copy = await readServer(token, id!), made = await call("POST", "/clone", { ...copy, replace: !!flags.replace }), roles = copy.guild.roles.length - 1, owner = copy.members.find((m) => m.user.id === copy.guild.owner_id)?.user.username;
+      show({ id: made.id, name: made.name, roles, channels: copy.channels.length, members: copy.members.length, owner, sees_all: copy.sees_all }, [`Copied ${made.name}: ${roles} roles, ${copy.channels.length} channels, ${copy.members.length} members. The owner is ${owner}.`, `To see it: click your card in the window, then Switch Accounts, then Manage Accounts, and choose ${owner}.`, "All ids are the same as on Discord. Your bot can use its real token here.", copy.sees_all ? "" : "Discord leaves out the channels that your bot cannot see. If one is missing, give the bot the permission Administrator there for a moment, and use --replace."]);
+      return 0;
+    }
     case "bot": {
       need(1, "bot MyBot");
       const old = state.bots.find((b: Any) => low(state.users.find((u: Any) => u.id === b.id)?.username) === low(words[0]) || b.id === words[0]), made = old ? { id: old.id, ...(await call("POST", "/app/token", { app_id: old.id })) } : await call("POST", "/app", { name: words[0] });

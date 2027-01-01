@@ -85,7 +85,7 @@ export function Dialog({ children, className = "", label, by, place }: { childre
   );
 }
 
-export interface Field { name: string; label: string; type?: "text" | "number" | "textarea" | "select" | "checkbox" | "color" | "datetime-local" | "file" | "multi" | "cards"; value?: any; options?: [string, string][]; /** For cards: a picture and one line of help for each option. */ about?: Record<string, [ReactNode, string]>; /** For "select" and "multi": a small picture for each option. */ icon?: (value: string) => ReactNode; required?: boolean; placeholder?: string; max?: number; min?: number; hint?: string; /** For files */ accept?: string }
+export interface Field { name: string; label: string; type?: "text" | "number" | "textarea" | "select" | "checkbox" | "color" | "datetime-local" | "file" | "multi" | "cards" | "secret"; value?: any; options?: [string, string][]; /** For cards: a picture and one line of help for each option. */ about?: Record<string, [ReactNode, string]>; /** For "select" and "multi": a small picture for each option. */ icon?: (value: string) => ReactNode; required?: boolean; placeholder?: string; max?: number; min?: number; hint?: string; /** For files */ accept?: string }
 /** Asks some questions in a small window. `done` gets the answers. The window stays open if `done` fails. */
 export function ask(title: string, fields: Field[], button: string, done: (values: Record<string, any>) => unknown, danger = false, text?: ReactNode): void {
   set({ question: <Ask key={Math.random()} {...{ title, fields, button, done, danger, text }} />, menu: null });
@@ -128,6 +128,7 @@ export function FieldRow({ field: f, value, onChange, autoFocus }: { field: Fiel
         : f.type === "file" ? <FilePick value={value ?? ""} onChange={onChange} label={f.label} accept={f.accept} />
         : f.type === "color" ? <ColorPick value={value} onChange={onChange} label={f.label} />
         : f.type === "datetime-local" ? <DateTime value={value ?? ""} onChange={onChange} label={f.label} />
+        : f.type === "secret" ? /* Not a password field: the browser would offer to save it. */ <Input {...common} autoComplete="off" spellCheck={false} className="[-webkit-text-security:disc]" value={value ?? ""} onChange={(e) => onChange(e.target.value)} />
         : <Input {...common} type={f.type ?? "text"} min={f.min} max={f.type === "number" ? f.max : undefined} maxLength={f.type === "number" ? undefined : f.max} value={value ?? ""} onChange={(e) => onChange(f.type === "number" ? (e.target.value === "" ? "" : Number(e.target.value)) : e.target.value)} />}
       {f.hint && <small>{f.hint}</small>}
     </div>
