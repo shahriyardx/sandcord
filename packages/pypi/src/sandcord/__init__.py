@@ -1,7 +1,7 @@
 """Points a bot (discord.py, py-cord, disnake, nextcord, hikari) to a local sandcord server.
 
-    import sandcord
-    sandcord.connect()
+import sandcord
+sandcord.connect()
 """
 
 import importlib.abc
@@ -13,7 +13,13 @@ import sys
 import urllib.request
 
 DEFAULT_URL = "http://127.0.0.1:4500"
-_BLOCKED = ("discord.com", "discord.gg", "discordapp.com", "discordapp.net", "discord.media")
+_BLOCKED = (
+    "discord.com",
+    "discord.gg",
+    "discordapp.com",
+    "discordapp.net",
+    "discord.media",
+)
 _connected = False
 
 
@@ -28,7 +34,9 @@ def connect(url: str | None = None) -> None:
         return
     url = (url or os.environ.get("SANDCORD_URL") or DEFAULT_URL).rstrip("/")
     if not _is_running(url):
-        raise SandcordError(f"sandcord is not running at {url}. Start it: run 'sandcord start' in a terminal.")
+        raise SandcordError(
+            f"sandcord is not running at {url}. Start it: run 'sandcord start' in a terminal."
+        )
 
     _block_discord()
     for name, patch in _PATCHES.items():
@@ -51,7 +59,11 @@ def _is_running(url: str) -> bool:
 
 # ---- Safety: this process must not reach real Discord ----
 def _check(host) -> None:
-    name = (host.decode() if isinstance(host, bytes) else str(host or "")).rstrip(".").lower()
+    name = (
+        (host.decode() if isinstance(host, bytes) else str(host or ""))
+        .rstrip(".")
+        .lower()
+    )
     if any(name == b or name.endswith("." + b) for b in _BLOCKED):
         raise SandcordError(f"sandcord blocked a connection to real Discord ({name})")
 
@@ -122,7 +134,9 @@ def _discord_gateway(module, url: str) -> None:
     import yarl
 
     # Only discord.py has a fixed address. The others ask the API for it.
-    module.DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL(url.replace("http", "ws", 1) + "/gateway")
+    module.DiscordWebSocket.DEFAULT_GATEWAY = yarl.URL(
+        url.replace("http", "ws", 1) + "/gateway"
+    )
 
 
 def _discord_asset(module, url: str) -> None:
@@ -137,7 +151,11 @@ _PATCHES = {
     **{
         f"{library}.{part}": patch
         for library in ("discord", "disnake", "nextcord")
-        for part, patch in (("http", _discord_http), ("gateway", _discord_gateway), ("asset", _discord_asset))
+        for part, patch in (
+            ("http", _discord_http),
+            ("gateway", _discord_gateway),
+            ("asset", _discord_asset),
+        )
     },
 }
 

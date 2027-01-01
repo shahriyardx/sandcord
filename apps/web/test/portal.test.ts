@@ -9,7 +9,8 @@ test("the permission list has every permission of Discord, and none that does no
   expect(Object.keys(P).filter((k) => !shown.has(k as any))).toEqual([]);
 });
 test("the address holds the chosen rights only when it adds a bot", () => {
-  const q = (scopes: string[]) => new URL(loginAddress("http://x", "1", scopes, "http://y", "2048")).searchParams;
+  const q = (scopes: string[]) =>
+    new URL(loginAddress("http://x", "1", scopes, "http://y", "2048")).searchParams;
   expect(q(["bot"]).get("permissions")).toBe("2048");
   expect(q(["identify"]).has("permissions")).toBe(false);
 });

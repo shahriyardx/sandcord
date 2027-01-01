@@ -30,6 +30,7 @@ jobs:
       - run: bun install --frozen-lockfile
       - run: uv sync
         working-directory: e2e/py
+      - run: bun run lint
       - run: bun run check
       - run: bun run test:server
       - run: bun run test:helpers

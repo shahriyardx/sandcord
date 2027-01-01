@@ -58,39 +58,100 @@ export const P = {
 /** Every permission that Discord has. */
 export const ALL = Object.values(P).reduce<bigint>((a, b) => a | b, 0n);
 export const DEFAULT_EVERYONE =
-  P.CREATE_INSTANT_INVITE | P.VIEW_CHANNEL | P.SEND_MESSAGES | P.ADD_REACTIONS | P.EMBED_LINKS | P.ATTACH_FILES |
-  P.READ_MESSAGE_HISTORY | P.USE_EXTERNAL_EMOJIS | P.USE_EXTERNAL_STICKERS | P.CONNECT | P.SPEAK | P.STREAM | P.USE_VAD |
-  P.CHANGE_NICKNAME | P.USE_APPLICATION_COMMANDS | P.REQUEST_TO_SPEAK | P.CREATE_PUBLIC_THREADS | P.CREATE_PRIVATE_THREADS |
-  P.SEND_MESSAGES_IN_THREADS | P.USE_EMBEDDED_ACTIVITIES | P.USE_SOUNDBOARD | P.USE_EXTERNAL_SOUNDS |
-  P.SEND_VOICE_MESSAGES | P.SET_VOICE_CHANNEL_STATUS | P.SEND_POLLS | P.USE_EXTERNAL_APPS;
+  P.CREATE_INSTANT_INVITE |
+  P.VIEW_CHANNEL |
+  P.SEND_MESSAGES |
+  P.ADD_REACTIONS |
+  P.EMBED_LINKS |
+  P.ATTACH_FILES |
+  P.READ_MESSAGE_HISTORY |
+  P.USE_EXTERNAL_EMOJIS |
+  P.USE_EXTERNAL_STICKERS |
+  P.CONNECT |
+  P.SPEAK |
+  P.STREAM |
+  P.USE_VAD |
+  P.CHANGE_NICKNAME |
+  P.USE_APPLICATION_COMMANDS |
+  P.REQUEST_TO_SPEAK |
+  P.CREATE_PUBLIC_THREADS |
+  P.CREATE_PRIVATE_THREADS |
+  P.SEND_MESSAGES_IN_THREADS |
+  P.USE_EMBEDDED_ACTIVITIES |
+  P.USE_SOUNDBOARD |
+  P.USE_EXTERNAL_SOUNDS |
+  P.SEND_VOICE_MESSAGES |
+  P.SET_VOICE_CHANNEL_STATUS |
+  P.SEND_POLLS |
+  P.USE_EXTERNAL_APPS;
 /** What two people can do in a direct message. */
 export const DM_PERMISSIONS =
-  P.VIEW_CHANNEL | P.SEND_MESSAGES | P.ADD_REACTIONS | P.EMBED_LINKS | P.ATTACH_FILES | P.READ_MESSAGE_HISTORY |
-  P.USE_EXTERNAL_EMOJIS | P.USE_EXTERNAL_STICKERS | P.PIN_MESSAGES | P.USE_APPLICATION_COMMANDS | P.SEND_VOICE_MESSAGES | P.SEND_POLLS;
+  P.VIEW_CHANNEL |
+  P.SEND_MESSAGES |
+  P.ADD_REACTIONS |
+  P.EMBED_LINKS |
+  P.ATTACH_FILES |
+  P.READ_MESSAGE_HISTORY |
+  P.USE_EXTERNAL_EMOJIS |
+  P.USE_EXTERNAL_STICKERS |
+  P.PIN_MESSAGES |
+  P.USE_APPLICATION_COMMANDS |
+  P.SEND_VOICE_MESSAGES |
+  P.SEND_POLLS;
 
 /** Discord's documented algorithm. `roles` holds all roles of the server. */
-export function computePermissions(guild: Guild, roles: Role[], member: Member, channel?: Channel, implicit = true): bigint {
-  if (guild.owner_id === member.user_id) return ALL;
+export function computePermissions(
+  guild: Guild,
+  roles: Role[],
+  member: Member,
+  channel?: Channel,
+  implicit = true,
+): bigint {
+  if (guild.owner_id === member.user_id) {
+    return ALL;
+  }
   let perms = 0n;
-  for (const r of roles) if (r.id === guild.id || member.roles.includes(r.id)) perms |= BigInt(r.permissions);
-  if (perms & P.ADMINISTRATOR) return ALL;
+  for (const r of roles) {
+    if (r.id === guild.id || member.roles.includes(r.id)) {
+      perms |= BigInt(r.permissions);
+    }
+  }
+  if (perms & P.ADMINISTRATOR) {
+    return ALL;
+  }
 
   if (channel) {
     const find = (id: string) => channel.overwrites.find((o) => o.id === id);
-    const apply = (allow: bigint, deny: bigint) => { perms = (perms & ~deny) | allow; };
+    const apply = (allow: bigint, deny: bigint) => {
+      perms = (perms & ~deny) | allow;
+    };
     const everyone = find(guild.id);
-    if (everyone) apply(BigInt(everyone.allow), BigInt(everyone.deny));
-    let allow = 0n, deny = 0n;
+    if (everyone) {
+      apply(BigInt(everyone.allow), BigInt(everyone.deny));
+    }
+    let allow = 0n;
+    let deny = 0n;
     for (const id of member.roles) {
       const o = find(id);
-      if (o) { allow |= BigInt(o.allow); deny |= BigInt(o.deny); }
+      if (o) {
+        allow |= BigInt(o.allow);
+        deny |= BigInt(o.deny);
+      }
     }
     apply(allow, deny);
     const own = find(member.user_id);
-    if (own) apply(BigInt(own.allow), BigInt(own.deny));
-    if (implicit && !(perms & P.VIEW_CHANNEL)) return 0n;
+    if (own) {
+      apply(BigInt(own.allow), BigInt(own.deny));
+    }
+    if (implicit && !(perms & P.VIEW_CHANNEL)) {
+      return 0n;
+    }
   }
-  if (member.quarantined || member.pending || member.timeout_until && Date.parse(member.timeout_until) > Date.now()) {
+  if (
+    member.quarantined ||
+    member.pending ||
+    (member.timeout_until && Date.parse(member.timeout_until) > Date.now())
+  ) {
     perms &= P.VIEW_CHANNEL | P.READ_MESSAGE_HISTORY;
   }
   return perms;

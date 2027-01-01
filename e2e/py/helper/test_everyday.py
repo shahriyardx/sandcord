@@ -1,4 +1,5 @@
 """The same tests for discord.py and hikari: the helper only sees Discord, so it does not matter which library the bot has."""
+
 import time
 
 import pytest
@@ -8,7 +9,11 @@ from sandcord.testing import NoAnswer
 def test_welcome(sandbox):
     dave = sandbox.join("dave")
     message = dave.sees("Welcome dave!")
-    assert (message.author, message.channel, message.private) == (sandbox.bot.name, "general", False)
+    assert (message.author, message.channel, message.private) == (
+        sandbox.bot.name,
+        "general",
+        False,
+    )
     sandbox.until(lambda: message.reactions == {"👋": 1})
 
 
@@ -24,7 +29,9 @@ def test_command_with_buttons_menu_and_form(sandbox):
     form = panel.click("Open")
     assert form.title == "Form"
     assert form.fields[0] == "Name"
-    answer = form.submit(name="Ann", **({"color": "Red"} if "Color" in form.fields else {}))  # The form of the hikari bot has no menu.
+    answer = form.submit(
+        name="Ann", **({"color": "Red"} if "Color" in form.fields else {})
+    )  # The form of the hikari bot has no menu.
     assert answer.text.startswith("hi Ann")
     assert answer.private
     with pytest.raises(AssertionError):  # Nobody else sees it.
@@ -39,7 +46,11 @@ def test_command_on_a_person(sandbox):
 
 def test_the_next_test_starts_clean(sandbox):
     assert "dave" not in sandbox.server.members
-    assert [m.text for m in sandbox.channel("general").messages() if m.author != sandbox.bot.name and m.text] == []
+    assert [
+        m.text
+        for m in sandbox.channel("general").messages()
+        if m.author != sandbox.bot.name and m.text
+    ] == []
 
 
 def test_private_message_and_files(sandbox):
@@ -62,7 +73,9 @@ def test_an_error_of_discord(sandbox):
     sandbox.fail(500, "POST", "/channels/*/messages")
     sandbox.join("anna").sees("Welcome anna!")  # The library tried again.
     with sandbox.fail(403, "POST", "/channels/*/messages", times=None):
-        with pytest.raises(AssertionError, match="Missing Permissions"):  # The text says what went wrong.
+        with pytest.raises(
+            AssertionError, match="Missing Permissions"
+        ):  # The text says what went wrong.
             sandbox.join("ben").sees("Welcome ben!", timeout=1)
     sandbox.join("carl").sees("Welcome carl!")
 

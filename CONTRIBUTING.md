@@ -33,6 +33,7 @@ what our own pages and commands talk to.
 ## Test
 
 ```bash
+bun run format         # Biome for TypeScript, Black and isort for Python
 bun run check          # types
 bun run test           # everything
 bun run test:server    # the server and the pages only, a few seconds

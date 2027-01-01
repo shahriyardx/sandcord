@@ -19,7 +19,11 @@ def find_bun() -> str | None:
     home = Path(os.environ.get("BUN_INSTALL") or Path.home() / ".bun")
     for folder in [*os.environ.get("PATH", "").split(os.pathsep), str(home / "bin")]:
         program = os.path.join(folder, "bun.exe" if WINDOWS else "bun")
-        if os.path.isabs(folder) and os.path.isfile(program) and os.access(program, os.X_OK):
+        if (
+            os.path.isabs(folder)
+            and os.path.isfile(program)
+            and os.access(program, os.X_OK)
+        ):
             return program
     return None
 

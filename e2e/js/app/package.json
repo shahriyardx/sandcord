@@ -1,1 +1,6 @@
-{ "name": "app", "private": true, "type": "module", "main": "index.mjs" }
+{
+  "name": "app",
+  "private": true,
+  "type": "module",
+  "main": "index.mjs"
+}

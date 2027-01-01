@@ -11,5 +11,7 @@ class AppHook(BuildHookInterface):
             return
         app = Path(self.root).parent / "npm" / "app"
         if not (app / "cli.js").exists():
-            raise RuntimeError("Use 'bun run package' in the sandcord project. It makes the app first.")
+            raise RuntimeError(
+                "Use 'bun run package' in the sandcord project. It makes the app first."
+            )
         build_data["force_include"][str(app)] = "sandcord/app"

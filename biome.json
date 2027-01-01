@@ -1,0 +1,24 @@
+{
+  "$schema": "https://biomejs.dev/schemas/2.6.12/schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true },
+  "files": {
+    "includes": [
+      "**",
+      "!**/*.astro",
+      "!**/*.md",
+      "!**/uv.lock",
+      "!.claude",
+      "!apps/server/src/data",
+      "!apps/server/test/discord-openapi.json",
+      "!apps/server/test/real/answers.json"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 100 },
+  "css": { "parser": { "tailwindDirectives": true } },
+  "linter": {
+    "rules": {
+      "preset": "none",
+      "style": { "useBlockStatements": "on", "useSingleVarDeclarator": "on" }
+    }
+  }
+}

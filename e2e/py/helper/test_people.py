@@ -1,4 +1,5 @@
 """All that people can do. Most of it needs no answer of a bot, so one library is enough."""
+
 import pytest
 from sandcord import SandcordError
 
@@ -8,7 +9,10 @@ def test_write(sandbox, tmp_path):
     note = tmp_path / "note.txt"
     note.write_text("hi")
     m = bob.send("hello @alice in #bot-commands", files=[note])
-    assert m.raw["content"] == f"hello <@{alice.id}> in <#{sandbox.channel('#bot-commands').id}>"
+    assert (
+        m.raw["content"]
+        == f"hello <@{alice.id}> in <#{sandbox.channel('#bot-commands').id}>"
+    )
     assert (m.author, m.files) == ("bob", ["note.txt"])
     answer = alice.send("yes?", reply_to=m)
     assert answer.raw["referenced_message"]["id"] == m.id
@@ -31,7 +35,15 @@ def test_react_vote_and_pin(sandbox):
     assert m.reactions == {"👍": 1}
     alice.pin(m)
     assert m.pinned
-    poll = alice.send(poll={"question": {"text": "Tea?"}, "answers": [{"poll_media": {"text": "Yes"}}, {"poll_media": {"text": "No"}}]})
+    poll = alice.send(
+        poll={
+            "question": {"text": "Tea?"},
+            "answers": [
+                {"poll_media": {"text": "Yes"}},
+                {"poll_media": {"text": "No"}},
+            ],
+        }
+    )
     bob.vote(poll, "Yes")
     assert poll.votes == {"Yes": 1, "No": 0}
     bob.vote(poll)
@@ -117,7 +129,13 @@ def test_voice_and_status(sandbox):
 
 
 def test_time(sandbox):
-    poll = sandbox.person("alice").send(poll={"question": {"text": "?"}, "answers": [{"poll_media": {"text": "a"}}], "duration": 1})
+    poll = sandbox.person("alice").send(
+        poll={
+            "question": {"text": "?"},
+            "answers": [{"poll_media": {"text": "a"}}],
+            "duration": 1,
+        }
+    )
     sandbox.jump(hours=2)
     assert poll.raw["poll"]["results"]["is_finalized"]
 
@@ -125,15 +143,22 @@ def test_time(sandbox):
 def test_everything_else(sandbox):
     bob = sandbox.person("bob")
     assert bob.api("GET", "/users/@me")["username"] == "bob"
-    assert sandbox.api("GET", f"/guilds/{sandbox.server.id}")["name"] == sandbox.server.name
+    assert (
+        sandbox.api("GET", f"/guilds/{sandbox.server.id}")["name"]
+        == sandbox.server.name
+    )
     assert sandbox.control("look", user_id=bob.id)["id"] == bob.id
 
 
 def test_wrong_names_get_a_clear_text(sandbox):
     bob = sandbox.person("bob")
     for wrong, text in [
-        (lambda: sandbox.person("nobody"), 'no person "nobody".*alice'), (lambda: bob.send("x", "nowhere"), 'no channel "nowhere".*general'), (lambda: bob.run("/nope"), 'no command "/nope".*/panel'),
-        (lambda: bob.run("/panel", tpic="x"), 'no option "tpic".*topic'), (lambda: bob.click("Nope"), 'no button or menu "Nope"'), (lambda: bob.give_role(bob, "King"), 'no role "King".*Moderator'),
+        (lambda: sandbox.person("nobody"), 'no person "nobody".*alice'),
+        (lambda: bob.send("x", "nowhere"), 'no channel "nowhere".*general'),
+        (lambda: bob.run("/nope"), 'no command "/nope".*/panel'),
+        (lambda: bob.run("/panel", tpic="x"), 'no option "tpic".*topic'),
+        (lambda: bob.click("Nope"), 'no button or menu "Nope"'),
+        (lambda: bob.give_role(bob, "King"), 'no role "King".*Moderator'),
     ]:
         with pytest.raises(LookupError, match=text):
             wrong()

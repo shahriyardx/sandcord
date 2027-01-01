@@ -1,16 +1,30 @@
 // Slash commands, buttons, menus and forms: what a person sees and presses.
-import { Textarea } from "@/components/ui/textarea";
-import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
-import { Input } from "@/components/ui/input";
-import { Choice, ColorPick, Combo, Tick, Toggle, type Option } from "./controls.tsx";
-import { Button } from "@/components/ui/button";
-import { ExternalLink, File as FileIcon, LoaderCircle, MoreHorizontal, X } from "./icons.tsx";
+
 import { type FormEvent, type ReactNode, useEffect, useRef, useState } from "react";
-import { openBuy, showActivity } from "./apps.tsx";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Textarea } from "@/components/ui/textarea";
 import { control, interact } from "./api.ts";
+import { openBuy, showActivity } from "./apps.tsx";
+import { Choice, ColorPick, Combo, type Option, Tick, Toggle } from "./controls.tsx";
 import { EmojiImg } from "./extras.tsx";
+import { ExternalLink, File as FileIcon, LoaderCircle, MoreHorizontal, X } from "./icons.tsx";
 import { Markdown } from "./markdown.tsx";
-import { type Channel, channelOf, type Command, get, type Guild, guildOf, hex, type MenuItem, type Message, nameOf, toast, useStore } from "./store.ts";
+import {
+  type Channel,
+  type Command,
+  channelOf,
+  type Guild,
+  get,
+  guildOf,
+  hex,
+  type MenuItem,
+  type Message,
+  nameOf,
+  toast,
+  useStore,
+} from "./store.ts";
 import { Avatar, CloseButton, closeModal, Dialog, mediaUrl, openMenu, openModal } from "./ui.tsx";
 
 export type Any = Record<string, any>;
@@ -20,125 +34,543 @@ export async function send(body: Any): Promise<string | null> {
   const s = get();
   try {
     const r = await interact({ user_id: s.me, channel_id: s.channelId, ...body });
-    if (r.result === "failed") return r.text;
-    if (r.result === "modal") openModal(<ModalForm key={r.id} id={r.id} modal={r.modal} bot={s.server?.users.find((u) => u.id === body.app_id)?.username} />);
-    if (r.result === "launch") showActivity(r.activity.instance_id);
+    if (r.result === "failed") {
+      return r.text;
+    }
+    if (r.result === "modal") {
+      openModal(
+        <ModalForm
+          key={r.id}
+          id={r.id}
+          modal={r.modal}
+          bot={s.server?.users.find((u) => u.id === body.app_id)?.username}
+        />,
+      );
+    }
+    if (r.result === "launch") {
+      showActivity(r.activity.instance_id);
+    }
     return null;
-  } catch (e) { return (e as Error).message; }
+  } catch (e) {
+    return (e as Error).message;
+  }
 }
 
 // ---- Choosing one or more things ----
 /** Type numbers are the select menu numbers of Discord: 3 text, 5 people, 6 roles, 7 both, 8 channels. */
-export function choicesFor(type: number, part: Any, guild: Guild | undefined, channel: Channel | undefined): Option[] {
-  if (type === 3) return (part.options as Any[]).map((o) => ({ value: o.value, label: `${o.emoji && !o.emoji.id ? `${o.emoji.name} ` : ""}${o.label}`, ...(o.emoji?.id ? { icon: <EmojiImg e={o.emoji} /> } : {}), note: o.description }));
-  const people = guild ? guild.members.map((m) => m.user) : [...(channel?.recipients ?? []), get().view!.me];
-  const users = people.map((u) => ({ value: u.id, label: nameOf(u, guild), icon: <Avatar user={u} size={20} />, note: u.username }));
-  const roles = (guild?.roles ?? []).map((r) => ({ value: r.id, label: r.name, icon: <i className="dot" style={{ background: r.color ? hex(r.color) : "#99aab5" }} />, note: "role" }));
-  if (type === 5) return users;
-  if (type === 6) return roles;
-  if (type === 7) return [...users, ...roles];
-  return (guild?.channels ?? []).filter((c) => !part.channel_types?.length || part.channel_types.includes(c.type)).map((c) => ({ value: c.id, label: `${c.type === 4 ? "" : "#"}${c.name}` }));
+export function choicesFor(
+  type: number,
+  part: Any,
+  guild: Guild | undefined,
+  channel: Channel | undefined,
+): Option[] {
+  if (type === 3) {
+    return (part.options as Any[]).map((o) => ({
+      value: o.value,
+      label: `${o.emoji && !o.emoji.id ? `${o.emoji.name} ` : ""}${o.label}`,
+      ...(o.emoji?.id ? { icon: <EmojiImg e={o.emoji} /> } : {}),
+      note: o.description,
+    }));
+  }
+  const people = guild
+    ? guild.members.map((m) => m.user)
+    : [...(channel?.recipients ?? []), get().view!.me];
+  const users = people.map((u) => ({
+    value: u.id,
+    label: nameOf(u, guild),
+    icon: <Avatar user={u} size={20} />,
+    note: u.username,
+  }));
+  const roles = (guild?.roles ?? []).map((r) => ({
+    value: r.id,
+    label: r.name,
+    icon: <i className="dot" style={{ background: r.color ? hex(r.color) : "#99aab5" }} />,
+    note: "role",
+  }));
+  if (type === 5) {
+    return users;
+  }
+  if (type === 6) {
+    return roles;
+  }
+  if (type === 7) {
+    return [...users, ...roles];
+  }
+  return (guild?.channels ?? [])
+    .filter((c) => !part.channel_types?.length || part.channel_types.includes(c.type))
+    .map((c) => ({ value: c.id, label: `${c.type === 4 ? "" : "#"}${c.name}` }));
 }
-const defaults = (part: Any): string[] => (part.options ? part.options.filter((o: Any) => o.default).map((o: Any) => o.value) : (part.default_values ?? []).map((d: Any) => d.id));
+const defaults = (part: Any): string[] =>
+  part.options
+    ? part.options.filter((o: Any) => o.default).map((o: Any) => o.value)
+    : (part.default_values ?? []).map((d: Any) => d.id);
 
-export function Select({ part, value, onChange, onClose, label, className }: { part: Any; value: string[]; onChange: (v: string[]) => void; onClose?: (v: string[]) => void; label: string; className?: string }) {
+export function Select({
+  part,
+  value,
+  onChange,
+  onClose,
+  label,
+  className,
+}: {
+  part: Any;
+  value: string[];
+  onChange: (v: string[]) => void;
+  onClose?: (v: string[]) => void;
+  label: string;
+  className?: string;
+}) {
   const s = useStore();
-  return <Combo list={choicesFor(part.type, part, guildOf(s), channelOf(s))} value={value} onChange={onChange} onClose={onClose} max={part.max_values ?? 1} min={part.min_values ?? 1} label={label} placeholder={part.placeholder || "Make a selection"} disabled={part.disabled} className={className} />;
+  return (
+    <Combo
+      list={choicesFor(part.type, part, guildOf(s), channelOf(s))}
+      value={value}
+      onChange={onChange}
+      onClose={onClose}
+      max={part.max_values ?? 1}
+      min={part.min_values ?? 1}
+      label={label}
+      placeholder={part.placeholder || "Make a selection"}
+      disabled={part.disabled}
+      className={className}
+    />
+  );
 }
 
 // ---- Components of a message ----
-const STYLES = ["default", "default", "secondary", "success", "destructive", "secondary", "default"] as const;
+const STYLES = [
+  "default",
+  "default",
+  "secondary",
+  "success",
+  "destructive",
+  "secondary",
+  "default",
+] as const;
 const emojiOf = (e?: Any) => (e ? (e.id ? `:${e.name}:` : e.name) : "");
 
 export function Components({ m }: { m: Message }) {
-  const [busy, setBusy] = useState<string | null>(null), [error, setError] = useState<string | null>(null), alive = useRef(true);
-  useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
   const press = async (part: Any, values?: string[]) => {
-    if (part.style === 6 && part.sku_id) return openBuy(m.author.id, part.sku_id);
-    setBusy(part.custom_id); setError(null);
-    const why = await send({ type: 3, message_id: m.id, custom_id: part.custom_id, values, app_id: m.author.id });
-    if (alive.current) { setBusy(null); setError(why); }
+    if (part.style === 6 && part.sku_id) {
+      return openBuy(m.author.id, part.sku_id);
+    }
+    setBusy(part.custom_id);
+    setError(null);
+    const why = await send({
+      type: 3,
+      message_id: m.id,
+      custom_id: part.custom_id,
+      values,
+      app_id: m.author.id,
+    });
+    if (alive.current) {
+      setBusy(null);
+      setError(why);
+    }
   };
-  return <>
-    <div className={m.flags & 32768 ? "parts new" : "parts"}>{m.components.map((c) => <Part key={c.id} c={c} press={press} busy={busy} />)}</div>
-    {error && <p className="failed" role="alert">This interaction failed: {error}</p>}
-  </>;
+  return (
+    <>
+      <div className={m.flags & 32768 ? "parts new" : "parts"}>
+        {m.components.map((c) => (
+          <Part key={c.id} c={c} press={press} busy={busy} />
+        ))}
+      </div>
+      {error && (
+        <p className="failed" role="alert">
+          This interaction failed: {error}
+        </p>
+      )}
+    </>
+  );
 }
 type Press = (part: Any, values?: string[]) => void;
 function Part({ c, press, busy }: { c: Any; press: Press; busy: string | null }): ReactNode {
-  const inside = (list: Any[]) => list.map((x) => <Part key={x.id} c={x} press={press} busy={busy} />);
+  const inside = (list: Any[]) =>
+    list.map((x) => <Part key={x.id} c={x} press={press} busy={busy} />);
   const [shown, setShown] = useState(!c.spoiler);
   switch (c.type) {
-    case 1: return <div className="row">{inside(c.components)}</div>;
+    case 1:
+      return <div className="row">{inside(c.components)}</div>;
     case 2: {
-      const text = <>{c.emoji && <EmojiImg e={c.emoji} />} {c.label}{c.style === 6 && " Buy"}</>;
-      if (c.style === 5) return c.disabled ? <Button variant="secondary" disabled>{text} <ExternalLink /></Button> : <Button asChild variant="secondary"><a href={c.url} target="_blank" rel="noreferrer">{text} <ExternalLink /></a></Button>;
-      return <Button variant={STYLES[c.style]} disabled={c.disabled || !!c.custom_id && busy === c.custom_id} onClick={() => press(c)}>{c.custom_id && busy === c.custom_id ? <LoaderCircle className="animate-spin" /> : text}</Button>;
+      const text = (
+        <>
+          {c.emoji && <EmojiImg e={c.emoji} />} {c.label}
+          {c.style === 6 && " Buy"}
+        </>
+      );
+      if (c.style === 5) {
+        return c.disabled ? (
+          <Button variant="secondary" disabled>
+            {text} <ExternalLink />
+          </Button>
+        ) : (
+          <Button asChild variant="secondary">
+            <a href={c.url} target="_blank" rel="noreferrer">
+              {text} <ExternalLink />
+            </a>
+          </Button>
+        );
+      }
+      return (
+        <Button
+          variant={STYLES[c.style]}
+          disabled={c.disabled || (!!c.custom_id && busy === c.custom_id)}
+          onClick={() => press(c)}
+        >
+          {c.custom_id && busy === c.custom_id ? <LoaderCircle className="animate-spin" /> : text}
+        </Button>
+      );
     }
-    case 3: case 5: case 6: case 7: case 8: return <MessageSelect c={c} press={press} />;
-    case 9: return <div className="section"><div>{inside(c.components)}</div>{inside([c.accessory])}</div>;
-    case 10: return <div className="content"><Markdown text={c.content} /></div>;
-    case 11: return <Picture item={c} className="thumb" />;
-    case 12: return <div className={`gallery n${Math.min(c.items.length, 3)}`}>{c.items.map((x: Any, i: number) => <Picture key={i} item={x} />)}</div>;
-    case 13: return <div className="file"><FileIcon size={32} /><p>{shown ? <a href={mediaUrl(c.file.url)} target="_blank" rel="noreferrer">{c.name ?? "file"}</a> : <button className="plain" onClick={() => setShown(true)}>Spoiler. Show the file</button>}<small>{c.size} bytes</small></p></div>;
-    case 14: return <hr className={c.divider ? "" : "clear"} style={{ margin: c.spacing === 2 ? "16px 0" : "8px 0" }} />;
-    case 17: return <div className={shown ? "container" : "container covered"} style={{ borderLeftColor: c.accent_color != null ? hex(c.accent_color) : undefined }} onClickCapture={(e) => { if (!shown) { e.preventDefault(); e.stopPropagation(); setShown(true); } }}>{inside(c.components)}</div>;
-    case 24: return <div>{c.items.map((x: Any, i: number) => <details key={i} open={x.expanded}><summary>{x.label}{x.description && <small>{x.description}</small>}</summary>{inside(x.components)}</details>)}</div>;
-    case 25: return <button className="icon" aria-label="More" onClick={(e) => openMenu(e, c.groups.flatMap((g: Any, i: number): MenuItem[] => [...(i ? ["-" as const] : []), ...g.components.map((x: Any) => ({ label: `${emojiOf(x.emoji)} ${x.label}`.trim(), hint: x.description, onClick: () => { if (x.disabled) return; if (x.url) open(x.url, "_blank", "noopener"); else press(x); } }))]))}><MoreHorizontal size={20} /></button>;
-    default: return <p className="failed">sandcord cannot show component type {c.type} yet.</p>;
+    case 3:
+    case 5:
+    case 6:
+    case 7:
+    case 8:
+      return <MessageSelect c={c} press={press} />;
+    case 9:
+      return (
+        <div className="section">
+          <div>{inside(c.components)}</div>
+          {inside([c.accessory])}
+        </div>
+      );
+    case 10:
+      return (
+        <div className="content">
+          <Markdown text={c.content} />
+        </div>
+      );
+    case 11:
+      return <Picture item={c} className="thumb" />;
+    case 12:
+      return (
+        <div className={`gallery n${Math.min(c.items.length, 3)}`}>
+          {c.items.map((x: Any, i: number) => (
+            <Picture key={i} item={x} />
+          ))}
+        </div>
+      );
+    case 13:
+      return (
+        <div className="file">
+          <FileIcon size={32} />
+          <p>
+            {shown ? (
+              <a href={mediaUrl(c.file.url)} target="_blank" rel="noreferrer">
+                {c.name ?? "file"}
+              </a>
+            ) : (
+              <button className="plain" onClick={() => setShown(true)}>
+                Spoiler. Show the file
+              </button>
+            )}
+            <small>{c.size} bytes</small>
+          </p>
+        </div>
+      );
+    case 14:
+      return (
+        <hr
+          className={c.divider ? "" : "clear"}
+          style={{ margin: c.spacing === 2 ? "16px 0" : "8px 0" }}
+        />
+      );
+    case 17:
+      return (
+        <div
+          className={shown ? "container" : "container covered"}
+          style={{ borderLeftColor: c.accent_color != null ? hex(c.accent_color) : undefined }}
+          onClickCapture={(e) => {
+            if (!shown) {
+              e.preventDefault();
+              e.stopPropagation();
+              setShown(true);
+            }
+          }}
+        >
+          {inside(c.components)}
+        </div>
+      );
+    case 24:
+      return (
+        <div>
+          {c.items.map((x: Any, i: number) => (
+            <details key={i} open={x.expanded}>
+              <summary>
+                {x.label}
+                {x.description && <small>{x.description}</small>}
+              </summary>
+              {inside(x.components)}
+            </details>
+          ))}
+        </div>
+      );
+    case 25:
+      return (
+        <button
+          className="icon"
+          aria-label="More"
+          onClick={(e) =>
+            openMenu(
+              e,
+              c.groups.flatMap((g: Any, i: number): MenuItem[] => [
+                ...(i ? ["-" as const] : []),
+                ...g.components.map((x: Any) => ({
+                  label: `${emojiOf(x.emoji)} ${x.label}`.trim(),
+                  hint: x.description,
+                  onClick: () => {
+                    if (x.disabled) {
+                      return;
+                    }
+                    if (x.url) {
+                      open(x.url, "_blank", "noopener");
+                    } else {
+                      press(x);
+                    }
+                  },
+                })),
+              ]),
+            )
+          }
+        >
+          <MoreHorizontal size={20} />
+        </button>
+      );
+    default:
+      return <p className="failed">sandcord cannot show component type {c.type} yet.</p>;
   }
 }
 function MessageSelect({ c, press }: { c: Any; press: Press }) {
-  const first = defaults(c), [value, setValue] = useState(first);
+  const first = defaults(c);
+  const [value, setValue] = useState(first);
   // A menu goes to its start again when the bot changes the message.
   useEffect(() => setValue(defaults(c)), [JSON.stringify(c)]);
-  return <Select className="max-w-100" part={c} value={value} onChange={setValue} label={c.placeholder ?? "Select menu"} onClose={(v) => { if (v.length >= c.min_values && (v.length || c.min_values === 0) && v.join() !== first.join()) press(c, v); else if (v.length && v.length < c.min_values) toast(`Choose at least ${c.min_values}.`, true); }} />;
+  return (
+    <Select
+      className="max-w-100"
+      part={c}
+      value={value}
+      onChange={setValue}
+      label={c.placeholder ?? "Select menu"}
+      onClose={(v) => {
+        if (
+          v.length >= c.min_values &&
+          (v.length || c.min_values === 0) &&
+          v.join() !== first.join()
+        ) {
+          press(c, v);
+        } else if (v.length && v.length < c.min_values) {
+          toast(`Choose at least ${c.min_values}.`, true);
+        }
+      }}
+    />
+  );
 }
 function Picture({ item, className = "" }: { item: Any; className?: string }) {
-  const [shown, setShown] = useState(!item.spoiler), url = mediaUrl(item.media.url);
-  const what = /^video\//.test(item.media.content_type ?? "") ? <video src={url} controls /> : <img src={url} alt={item.description ?? ""} />;
-  return <span className={`${className} picture${shown ? "" : " hidden"}`} title={item.description ?? undefined} onClick={() => setShown(true)}>{what}</span>;
+  const [shown, setShown] = useState(!item.spoiler);
+  const url = mediaUrl(item.media.url);
+  const what = /^video\//.test(item.media.content_type ?? "") ? (
+    <video src={url} controls />
+  ) : (
+    <img src={url} alt={item.description ?? ""} />
+  );
+  return (
+    <span
+      className={`${className} picture${shown ? "" : " hidden"}`}
+      title={item.description ?? undefined}
+      onClick={() => setShown(true)}
+    >
+      {what}
+    </span>
+  );
 }
 
 // ---- Forms ----
-export const readFiles = (list: FileList | null) => Promise.all([...(list ?? [])].map((f) => new Promise<{ filename: string; data: string }>((done, fail) => {
-  const r = new FileReader(); r.onload = () => done({ filename: f.name, data: String(r.result).replace(/^data:;/, "data:application/octet-stream;") }); r.onerror = fail; r.readAsDataURL(f);
-})));
+export const readFiles = (list: FileList | null) =>
+  Promise.all(
+    [...(list ?? [])].map(
+      (f) =>
+        new Promise<{ filename: string; data: string }>((done, fail) => {
+          const r = new FileReader();
+          r.onload = () =>
+            done({
+              filename: f.name,
+              data: String(r.result).replace(/^data:;/, "data:application/octet-stream;"),
+            });
+          r.onerror = fail;
+          r.readAsDataURL(f);
+        }),
+    ),
+  );
 
 function ModalForm({ id, modal, bot }: { id: string; modal: Any; bot?: string }) {
-  const parts: Any[] = modal.components.flatMap((c: Any) => (c.type === 1 ? c.components : c.component ? [c.component] : []));
-  const [values, setValues] = useState<Any>(() => Object.fromEntries(parts.map((p) => [p.custom_id, p.type === 4 ? p.value ?? "" : p.type === 23 ? p.default : p.type === 21 ? defaults(p)[0] ?? null : p.type === 28 ? p.default ?? null : defaults(p)])));
-  const [files, setFiles] = useState<Any>({}), [error, setError] = useState<string | null>(null), [busy, setBusy] = useState(false);
+  const parts: Any[] = modal.components.flatMap((c: Any) =>
+    c.type === 1 ? c.components : c.component ? [c.component] : [],
+  );
+  const [values, setValues] = useState<Any>(() =>
+    Object.fromEntries(
+      parts.map((p) => [
+        p.custom_id,
+        p.type === 4
+          ? (p.value ?? "")
+          : p.type === 23
+            ? p.default
+            : p.type === 21
+              ? (defaults(p)[0] ?? null)
+              : p.type === 28
+                ? (p.default ?? null)
+                : defaults(p),
+      ]),
+    ),
+  );
+  const [files, setFiles] = useState<Any>({});
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
   const submit = async (e: FormEvent) => {
-    e.preventDefault(); setBusy(true); setError(null);
-    const mine = get().modal, why = await send({ type: 5, parent_id: id, values, files });
-    if (why) { setBusy(false); setError(why); } else if (get().modal === mine) closeModal();
+    e.preventDefault();
+    setBusy(true);
+    setError(null);
+    const mine = get().modal;
+    const why = await send({ type: 5, parent_id: id, values, files });
+    if (why) {
+      setBusy(false);
+      setError(why);
+    } else if (get().modal === mine) {
+      closeModal();
+    }
   };
   const field = (p: Any, label: string, hint?: string): ReactNode => {
-    const v = values[p.custom_id], put = (x: unknown) => setValues({ ...values, [p.custom_id]: x });
-    const common = { "aria-label": label, required: p.required, placeholder: p.placeholder, minLength: p.min_length, maxLength: p.max_length ?? 4000, value: v ?? "" };
-    if (p.type === 23) return <Toggle key={p.id} on={v} onChange={(on) => put(on)}>{label}{hint && <small>{hint}</small>}</Toggle>;
+    const v = values[p.custom_id];
+    const put = (x: unknown) => setValues({ ...values, [p.custom_id]: x });
+    const common = {
+      "aria-label": label,
+      required: p.required,
+      placeholder: p.placeholder,
+      minLength: p.min_length,
+      maxLength: p.max_length ?? 4000,
+      value: v ?? "",
+    };
+    if (p.type === 23) {
+      return (
+        <Toggle key={p.id} on={v} onChange={(on) => put(on)}>
+          {label}
+          {hint && <small>{hint}</small>}
+        </Toggle>
+      );
+    }
     return (
-      <div key={p.id} className="field" role="group" aria-label={label}><b>{label}{p.required && <em> *</em>}</b>{hint && <small>{hint}</small>}
-        {p.type === 4 ? (p.style === 2 ? <Textarea rows={4} {...common} onChange={(e) => put(e.target.value)} /> : <Input {...common} onChange={(e) => put(e.target.value)} />)
-          : p.type === 19 ? <Input type="file" aria-label={label} multiple={p.max_values > 1} required={p.required} accept={p.file_types?.join(",")} onChange={async (e) => { const list = await readFiles(e.target.files); setFiles((f: Any) => ({ ...f, [p.custom_id]: list })); }} />
-          : p.type === 21 ? <RadioGroup name={p.custom_id} required={p.required} value={v ?? ""} onValueChange={put} aria-label={label}>{p.options.map((o: Any) => <label key={o.value} className="flex cursor-pointer items-center gap-2.5 font-medium"><RadioGroupItem value={o.value} /><span>{o.label}{o.description && <small className="block font-normal text-muted-foreground">{o.description}</small>}</span></label>)}</RadioGroup>
-          : p.type === 22 ? p.options.map((o: Any) => <Tick key={o.value} on={v.includes(o.value)} onChange={(on) => put(on ? [...v, o.value] : v.filter((x: string) => x !== o.value))}>{o.label}{o.description && <small>{o.description}</small>}</Tick>)
-          : p.type === 28 ? <ColorPick label={label} value={hex(v ?? 0)} onChange={(x) => put(parseInt(x.slice(1), 16))} />
-          : <Select part={p} value={v} onChange={put} label={label} />}
+      <div key={p.id} className="field" role="group" aria-label={label}>
+        <b>
+          {label}
+          {p.required && <em> *</em>}
+        </b>
+        {hint && <small>{hint}</small>}
+        {p.type === 4 ? (
+          p.style === 2 ? (
+            <Textarea rows={4} {...common} onChange={(e) => put(e.target.value)} />
+          ) : (
+            <Input {...common} onChange={(e) => put(e.target.value)} />
+          )
+        ) : p.type === 19 ? (
+          <Input
+            type="file"
+            aria-label={label}
+            multiple={p.max_values > 1}
+            required={p.required}
+            accept={p.file_types?.join(",")}
+            onChange={async (e) => {
+              const list = await readFiles(e.target.files);
+              setFiles((f: Any) => ({ ...f, [p.custom_id]: list }));
+            }}
+          />
+        ) : p.type === 21 ? (
+          <RadioGroup
+            name={p.custom_id}
+            required={p.required}
+            value={v ?? ""}
+            onValueChange={put}
+            aria-label={label}
+          >
+            {p.options.map((o: Any) => (
+              <label key={o.value} className="flex cursor-pointer items-center gap-2.5 font-medium">
+                <RadioGroupItem value={o.value} />
+                <span>
+                  {o.label}
+                  {o.description && (
+                    <small className="block font-normal text-muted-foreground">
+                      {o.description}
+                    </small>
+                  )}
+                </span>
+              </label>
+            ))}
+          </RadioGroup>
+        ) : p.type === 22 ? (
+          p.options.map((o: Any) => (
+            <Tick
+              key={o.value}
+              on={v.includes(o.value)}
+              onChange={(on) => put(on ? [...v, o.value] : v.filter((x: string) => x !== o.value))}
+            >
+              {o.label}
+              {o.description && <small>{o.description}</small>}
+            </Tick>
+          ))
+        ) : p.type === 28 ? (
+          <ColorPick
+            label={label}
+            value={hex(v ?? 0)}
+            onChange={(x) => put(parseInt(x.slice(1), 16))}
+          />
+        ) : (
+          <Select part={p} value={v} onChange={put} label={label} />
+        )}
       </div>
     );
   };
   return (
     <Dialog label={modal.title}>
       <form onSubmit={submit}>
-        <header><h2>{modal.title}</h2><CloseButton /></header>
+        <header>
+          <h2>{modal.title}</h2>
+          <CloseButton />
+        </header>
         <div className="fields">
-          {modal.components.map((c: Any) => (c.type === 10 ? <div key={c.id} className="content"><Markdown text={c.content} /></div> : c.type === 18 ? field(c.component, c.label, c.description) : c.components.map((p: Any) => field(p, p.label))))}
-          {error && <p className="failed" role="alert">{error}</p>}
-          <small className="dim">This form goes to {bot ?? "the bot"}. Do not write passwords in it.</small>
+          {modal.components.map((c: Any) =>
+            c.type === 10 ? (
+              <div key={c.id} className="content">
+                <Markdown text={c.content} />
+              </div>
+            ) : c.type === 18 ? (
+              field(c.component, c.label, c.description)
+            ) : (
+              c.components.map((p: Any) => field(p, p.label))
+            ),
+          )}
+          {error && (
+            <p className="failed" role="alert">
+              {error}
+            </p>
+          )}
+          <small className="dim">
+            This form goes to {bot ?? "the bot"}. Do not write passwords in it.
+          </small>
         </div>
-        <footer><Button type="button" variant="ghost" onClick={closeModal}>Cancel</Button><Button disabled={busy}>{busy ? "…" : "Submit"}</Button></footer>
+        <footer>
+          <Button type="button" variant="ghost" onClick={closeModal}>
+            Cancel
+          </Button>
+          <Button disabled={busy}>{busy ? "…" : "Submit"}</Button>
+        </footer>
       </form>
     </Dialog>
   );
@@ -146,27 +578,73 @@ function ModalForm({ id, modal, bot }: { id: string; modal: Any; bot?: string })
 
 // ---- Slash commands ----
 /** One entry for each command that a person can type. Sub-commands are entries of their own. */
-export interface Slash { command: Command; path: Any[]; name: string; description: string; options: Any[] }
+export interface Slash {
+  command: Command;
+  path: Any[];
+  name: string;
+  description: string;
+  options: Any[];
+}
 export function slashes(commands: Command[]): Slash[] {
   const open = (command: Command, node: Any, path: Any[]): Slash[] => {
     const subs = (node.options ?? []).filter((o: Any) => o.type <= 2);
-    return subs.length ? subs.flatMap((o: Any) => open(command, o, [...path, o])) : [{ command, path, name: [command.name, ...path.map((p) => p.name)].join(" "), description: node.description, options: node.options ?? [] }];
+    return subs.length
+      ? subs.flatMap((o: Any) => open(command, o, [...path, o]))
+      : [
+          {
+            command,
+            path,
+            name: [command.name, ...path.map((p) => p.name)].join(" "),
+            description: node.description,
+            options: node.options ?? [],
+          },
+        ];
   };
   return commands.filter((c) => c.type === 1).flatMap((c) => open(c, c, []));
 }
 
 /** The options as Discord sends them. `typing` is the field that needs suggestions; it goes along even when it is empty. */
 export function packOptions(slash: Slash, values: Any, typing?: string): Any[] {
-  const filled = slash.options.filter((o) => o.name === typing || values[o.name] !== undefined && values[o.name] !== "");
-  const options = filled.map((o) => (o.name === typing ? { name: o.name, value: values[o.name] ?? "", focused: true } : { name: o.name, value: typing ? values[o.name] : cast(o, values[o.name]) }));
+  const filled = slash.options.filter(
+    (o) => o.name === typing || (values[o.name] !== undefined && values[o.name] !== ""),
+  );
+  const options = filled.map((o) =>
+    o.name === typing
+      ? { name: o.name, value: values[o.name] ?? "", focused: true }
+      : { name: o.name, value: typing ? values[o.name] : cast(o, values[o.name]) },
+  );
   return slash.path.reduceRight<Any[]>((inside, p) => [{ name: p.name, options: inside }], options);
 }
 
-const cast = (o: Any, v: any) => (o.type === 5 ? v === "true" : o.type === 4 || o.type === 10 ? Number(v) : v);
+const cast = (o: Any, v: any) =>
+  o.type === 5 ? v === "true" : o.type === 4 || o.type === 10 ? Number(v) : v;
 
 /** The "Apps" part of a right-click menu. Type 2 is for people, type 3 is for messages. */
 export function appItems(type: 2 | 3, target: string): MenuItem[] {
   const list = get().commands.filter((c) => c.type === type);
-  return list.length ? [{ label: "Apps", children: list.map((c) => ({ label: c.name, hint: c.bot.username, onClick: async () => { const why = await send({ type: 2, app_id: c.application_id, command_id: c.id, target_id: target }); if (why) toast(why, true); } })) }, "-"] : [];
+  return list.length
+    ? [
+        {
+          label: "Apps",
+          children: list.map((c) => ({
+            label: c.name,
+            hint: c.bot.username,
+            onClick: async () => {
+              const why = await send({
+                type: 2,
+                app_id: c.application_id,
+                command_id: c.id,
+                target_id: target,
+              });
+              if (why) {
+                toast(why, true);
+              }
+            },
+          })),
+        },
+        "-",
+      ]
+    : [];
 }
-export const dismiss = (m: Message) => control("dismiss", { user_id: get().me, channel_id: m.channel_id, message_id: m.id });
+export const dismiss = (m: Message) =>
+  control("dismiss", { user_id: get().me, channel_id: m.channel_id, message_id: m.id });

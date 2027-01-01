@@ -4,14 +4,46 @@
   "description": "Test your Discord bot on your own computer: a local Discord sandbox with no alt account. For discord.js, discord.py, hikari and more.",
   "license": "MIT",
   "homepage": "https://sandcord.com",
-  "repository": { "type": "git", "url": "git+https://github.com/shahriyardx/sandcord.git", "directory": "packages/npm" },
-  "keywords": ["discord", "discord-bot", "discord.js", "discordjs", "discord-api", "bot", "testing", "test", "sandbox", "simulator", "emulator", "mock", "local", "slash-commands", "discord.py", "hikari", "ci"],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/shahriyardx/sandcord.git",
+    "directory": "packages/npm"
+  },
+  "keywords": [
+    "discord",
+    "discord-bot",
+    "discord.js",
+    "discordjs",
+    "discord-api",
+    "bot",
+    "testing",
+    "test",
+    "sandbox",
+    "simulator",
+    "emulator",
+    "mock",
+    "local",
+    "slash-commands",
+    "discord.py",
+    "hikari",
+    "ci"
+  ],
   "bugs": "https://github.com/shahriyardx/sandcord/issues",
-  "bin": { "sandcord": "bin.cjs" },
+  "bin": {
+    "sandcord": "bin.cjs"
+  },
   "main": "index.cjs",
   "types": "index.d.ts",
-  "files": ["bin.cjs", "app", "index.cjs", "index.d.ts", "PICTURES-LICENSE.md"],
-  "engines": { "node": ">=18" },
+  "files": [
+    "bin.cjs",
+    "app",
+    "index.cjs",
+    "index.d.ts",
+    "PICTURES-LICENSE.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
   "scripts": {
     "test": "node --test"
   }

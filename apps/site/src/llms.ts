@@ -12,10 +12,13 @@ const ABOUT = `# sandcord
 - Every action is also a command, for example \`sandcord join dave --expect "Welcome dave!"\`. Exit code 2 means that the bot did not answer.
 - It is free and open source (MIT). It is not made by Discord and has no connection to it.
 `;
-const pages = async () => (await getCollection("guide")).sort((a, b) => a.data.order - b.data.order);
-const text = (s: string) => new Response(s, { headers: { "content-type": "text/plain; charset=utf-8" } });
+const pages = async () =>
+  (await getCollection("guide")).sort((a, b) => a.data.order - b.data.order);
+const text = (s: string) =>
+  new Response(s, { headers: { "content-type": "text/plain; charset=utf-8" } });
 
-export const short = async () => text(`${ABOUT}
+export const short = async () =>
+  text(`${ABOUT}
 ## Guide
 
 - [Get started](${SITE}/guide/): Install sandcord, start it and connect a bot
@@ -26,4 +29,7 @@ ${(await pages()).map((p) => `- [${p.data.title}](${SITE}/guide/${p.id}/): ${p.d
 - [The whole guide as one text](${SITE}/llms-full.txt)
 - [Source code](https://github.com/shahriyardx/sandcord)
 `);
-export const full = async () => text(`${ABOUT}\n${(await pages()).map((p) => `## ${p.data.title}\n\n${p.body!.replaceAll("](/guide/", `](${SITE}/guide/`)}`).join("\n\n")}\n`);
+export const full = async () =>
+  text(
+    `${ABOUT}\n${(await pages()).map((p) => `## ${p.data.title}\n\n${p.body!.replaceAll("](/guide/", `](${SITE}/guide/`)}`).join("\n\n")}\n`,
+  );

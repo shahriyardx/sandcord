@@ -1,7 +1,4 @@
 {
   "extends": "../tsconfig.base.json",
-  "include": [
-    "*.ts",
-    "../apps/server/src/html.d.ts"
-  ]
+  "include": ["*.ts", "../apps/server/src/html.d.ts"]
 }

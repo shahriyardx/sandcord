@@ -2,13 +2,18 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { P } from "../src/permissions.ts";
 import { BOT, Client, setup } from "./helpers.ts";
 
-const GUILDS = 1, MEMBERS = 2, MESSAGES = 512, CONTENT = 1 << 15;
+const GUILDS = 1;
+const MEMBERS = 2;
+const MESSAGES = 512;
+const CONTENT = 1 << 15;
 let s: ReturnType<typeof setup>;
-beforeEach(() => { s = setup(); });
+beforeEach(() => {
+  s = setup();
+});
 afterEach(() => s.stop());
 const addMember = (name: string) => s.world.join(s.guildId, s.world.createUser(name).id);
 
-for (const compress of [undefined, "zlib-stream", "zstd-stream"] as const)
+for (const compress of [undefined, "zlib-stream", "zstd-stream"] as const) {
   test(`login, server and join event with compression ${compress ?? "off"}`, async () => {
     const c = await new Client(s.url, compress).login(GUILDS | MEMBERS);
     expect((await c.event("READY")).d.user.id).toBe(BOT);
@@ -17,6 +22,7 @@ for (const compress of [undefined, "zlib-stream", "zstd-stream"] as const)
     expect((await c.event("GUILD_MEMBER_ADD")).d.user.username).toBe("dave");
     expect(c.got.filter((p) => p.s).map((p) => p.s)).toEqual([1, 2, 3]);
   });
+}
 
 test("identify compression works", async () => {
   const c = await new Client(s.url).login(GUILDS | MEMBERS, { compress: true });
@@ -34,7 +40,9 @@ test("without the members intent the bot gets no join, and the log says why", as
   const c = await new Client(s.url).login(GUILDS);
   expect((await c.event("GUILD_CREATE")).d.members.map((m: any) => m.user.id)).toEqual([BOT]);
   addMember("dave");
-  expect(s.log.entries.find((e) => e.kind === "event" && e.t === "GUILD_MEMBER_ADD")).toMatchObject({ skipped: "missing intent GUILD_MEMBERS" });
+  expect(s.log.entries.find((e) => e.kind === "event" && e.t === "GUILD_MEMBER_ADD")).toMatchObject(
+    { skipped: "missing intent GUILD_MEMBERS" },
+  );
 });
 
 test("without the content intent text is hidden, but not when the bot is mentioned", async () => {
@@ -51,9 +59,15 @@ test("a bot gets no messages from a channel that it cannot see", async () => {
   await (await new Client(s.url).login(GUILDS | MESSAGES | CONTENT)).event("GUILD_CREATE");
   const c = s.world.channels.get(s.channelId)!;
   const role = s.world.rolesOf(s.guildId).find((r) => r.bot_id === BOT)!;
-  s.world.channels.set(c.id, { ...c, overwrites: [{ id: role.id, type: 0, allow: "0", deny: P.VIEW_CHANNEL.toString() }] });
+  s.world.channels.set(c.id, {
+    ...c,
+    overwrites: [{ id: role.id, type: 0, allow: "0", deny: P.VIEW_CHANNEL.toString() }],
+  });
   s.world.createMessage(s.userId("bob"), s.channelId, { content: "hidden" });
-  expect(s.log.entries.at(-1)).toMatchObject({ t: "MESSAGE_CREATE", skipped: "bot cannot see this channel" });
+  expect(s.log.entries.at(-1)).toMatchObject({
+    t: "MESSAGE_CREATE",
+    skipped: "bot cannot see this channel",
+  });
 });
 
 test("bad logins get Discord's close codes", async () => {
@@ -102,5 +116,7 @@ test("a reset moves an online bot to the new server", async () => {
   await c.event("GUILD_CREATE");
   s.world.reset();
   expect((await c.event("GUILD_DELETE")).d.id).toBe(s.guildId);
-  await c.wait((p) => p.t === "GUILD_CREATE" && p.d.id !== s.guildId && p.d.members[0].user.id === BOT);
+  await c.wait(
+    (p) => p.t === "GUILD_CREATE" && p.d.id !== s.guildId && p.d.members[0].user.id === BOT,
+  );
 });
